@@ -133,6 +133,7 @@ fn migrate_v1_preserves_evidence_and_settings() -> Result<()> {
     let store = Store::open(&db, &project)?;
     assert_eq!(store.history(1)?[0].detail, "old");
     assert_eq!(store.memory(1, "x", 1)?.len(), 1);
+    assert_eq!(store.recall("x", 0, 10, 2048)?[0].goal, Some(1));
     assert_eq!(store.mode()?.unwrap().direct_agent()?, Agent::Claude);
     Ok(())
 }

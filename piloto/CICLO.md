@@ -85,3 +85,7 @@ $bin --project piloto/d013 cycle run 'Corrige la paginación en ambos archivos R
 El ensayo original conservó el proyecto intacto. Pasaron las tres pruebas, pero Clippy detectó `manual_is_multiple_of`. Con un intento se descarta la propuesta y se omite la revisión. Para otro ensayo real hace falta una clave nueva. Si se omite `--worker`, la ruta de equipo sigue seleccionando Claude por compatibilidad y exige que esté habilitado.
 
 Para probar localmente tanto la revisión satisfactoria como el corte por Clippy con CLI simuladas en macOS, usa `cargo test --offline --locked -p legion-cli --test cycle codex -- --include-ignored`.
+
+### Repetición con memoria local
+
+La primera búsqueda en el esquema 5 devolvió una lista vacía. El esquema 6 indexó la regla de Clippy de la ejecución fallida. Antes de repetir el ciclo se retiraron los ejemplos de métodos de la instrucción general. Con el mismo objetivo, esfuerzo bajo y un solo intento, se añadió `--recall paginas` y una clave nueva. DeepSeek mencionó `clippy::manual_is_multiple_of` al delegar. Luna propuso `total.div_ceil(capacidad)`. Las tres pruebas, Clippy y formato pasaron en la copia y DeepSeek dio su visto bueno. La prueba demuestra recuperación y uso del antecedente. Una sola ejecución no permite atribuir todo el cambio de resultado a la memoria.

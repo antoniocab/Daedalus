@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 10 · 16 de diciembre de 2026**\
+**Revisión 13 · 16 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · M0 en curso. CLI Rust con selección por proyecto, objetivos locales y piloto verificable. [Guía de uso](README.md).
 
@@ -9,6 +9,14 @@
 > Abro un proyecto y hablo con Daedalus. Puedo preguntar, encargar un cambio o pedir que lo pruebe en una ventana real. Reviso el resultado en el mismo hilo y decido qué llega a Git.
 
 **Los modelos son reemplazables. El conocimiento pertenece al usuario. La infraestructura es independiente del proveedor.** Estos principios se comprueban con los casos D-004, D-005 y D-006 del piloto. La memoria y los adaptadores se diseñan como partes del motor desde el primer hito.
+
+### Compromisos permanentes
+
+Conservar la prueba de la cabra 🐐 como prueba de independencia del proveedor. Daedalus y Legion tendrán **cero telemetría**. Quedan fuera la analítica remota, los identificadores de seguimiento y el envío automático de errores, incluso anonimizados. D-022 mantiene los contadores en el dispositivo. Para consultar la cuota de una cuenta se utilizará el servicio elegido por el usuario, sin enviarle el historial local de consumo.
+
+Los informes de fallos serán voluntarios. El usuario decide si abre una incidencia y qué comparte. No adjuntar automáticamente registros, rutas, capturas, conversaciones ni archivos. Distinguir las conexiones propias de las que realizan las herramientas externas y documentar sus límites.
+
+**Criterio de aceptación.** Con adaptadores simulados, observar las conexiones salientes al iniciar, abrir un proyecto, ejecutar una tarea, provocar un fallo y reiniciar. Comprobar que no hay intentos de envío ni colas de informes pendientes al recuperar la conexión. Con un proveedor habilitado, comprobar que Daedalus solo contacta con los destinos necesarios para las funciones solicitadas.
 
 ## 1. La pantalla habitual
 
@@ -243,7 +251,7 @@ Al configurar un destino, registrar por modelo el uso de herramientas, visión, 
 
 **Project Discovery en macOS.** [D-014](piloto/DISCOVERY.md) integra detección, verificación aislada y selección de dependientes declarados en la CLI y el ciclo. Se probaron Rust, Python y Node en automático, manual y asistido. Go requiere validación con su toolchain. Quedan los verificadores de otros ecosistemas, el análisis de CI y la inferencia de dependencias.
 
-**Codex como ejecutor en macOS.** El [piloto D-013](piloto/CICLO.md#d-013) comprobó la delegación real desde OpenCode Go a Codex con esfuerzo bajo y un intento. Las pruebas pasaron y Clippy detuvo el ciclo. Queda por comprobar la revisión real de DeepSeek sobre un parche de Codex.
+**Codex como ejecutor en macOS.** El [piloto D-013](piloto/CICLO.md#d-013) comprobó la delegación real desde OpenCode Go a Codex con esfuerzo bajo y un intento. Las pruebas pasaron y Clippy detuvo el ciclo. Al repetir D-013 con recuperación del aviso previo, Luna superó las pruebas y Clippy. DeepSeek revisó favorablemente el parche en el primer intento.
 
 **Ciclo mixto D-012 en macOS.** OpenCode Go con DeepSeek V4.1 Flash Fast planifica y revisa. Claude Code con Sonnet implementa. Legion comprueba el parche en una copia y espera la aprobación humana. [Ensayo reproducible](piloto/CICLO.md#d-012). La variante gratuita devolvió HTTP 429 antes de delegar.
 
@@ -279,7 +287,7 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 3. Para un modelo por API, Legion proporciona el ciclo de herramientas para la coordinación y otro contexto acotado para el trabajo. Una CLI externa puede recibir el mismo encargo mediante su adaptador. Ninguna marca tiene un papel reservado. Si un modelo solo ofrece texto, puede asistir en tareas de texto, pero no dirigir el flujo autónomo hasta validar el uso de herramientas.
 4. Si el coordinador participa, crear una subtarea con identidad, contexto, permisos y presupuesto propios dentro del presupuesto global. No se repite el mensaje de coordinación ni se da al trabajador poder para generar otros coordinadores. La autorrevisión se identifica como tal y nunca cuenta como revisión independiente.
 5. Cada participante puede solicitar un relevo mediante una herramienta o una respuesta estructurada. Legion valida el siguiente destino, detiene la escritura anterior y entrega objetivo, cambios, fuentes, pruebas y pendientes. El historial conserva origen, destino y motivo. Se puede volver a un agente anterior si hay trabajo nuevo. Bloquear una petición duplicada o un ciclo sin progreso.
-6. Si un participante se desconecta, conservar los resultados y reanudar únicamente el trabajo pendiente con un destino permitido. La cuenta y la cuota de cada integración son propias. El uso de una CLI oficial depende del acceso autorizado para esa herramienta. No se exige tener cuatro claves API para configurar un equipo.
+6. Si un participante se desconecta, conservar los resultados y reanudar únicamente el trabajo pendiente con un destino permitido. Varias instancias pueden compartir cuenta y límites de uso. El uso de una CLI oficial depende del acceso autorizado para esa herramienta. No se exige tener cuatro claves API para configurar un equipo.
 
 **La cabra también trabaja.** Una API compatible puede planificar y, si el usuario lo permite, utilizar las herramientas que Legion le expone para ejecutar una parte del plan. El contrato de integración es el mismo que para el resto del equipo.
 
@@ -311,9 +319,31 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **Cuentas y costes.** Cada herramienta mantiene su inicio de sesión. No se extraen credenciales, no se suman cuotas y no se cambia a facturación por API automáticamente. Un límite detiene el intento y permite elegir otro destino autorizado. Sin información oficial se muestra «Cuota desconocida». Antes de distribuir se revisan las condiciones de [OpenAI](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan), [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) y [Google](https://antigravity.google/docs/faq/).
 
+### Varias instancias y consumo por cuenta · D-022
+
+**Planificado.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
+
+Separar la instancia del perfil autenticado y del límite de uso. Permitir cuentas distintas cuando la herramienta admita perfiles aislados oficialmente. Si solo admite una sesión global, indicar esa limitación sin cambiar la cuenta activa de otra instancia. Guardar referencias y alias locales, sin copiar credenciales.
+
+**Panel de consumo y comando `/usage`.** Mostrar las siguientes vistas desde el chat y enlazarlas desde `/status`.
+
+- Por cuenta, presentar porcentaje gastado y restante por ventana o grupo de modelos, momento de reinicio, fuente y última actualización. Identificar con claridad las cuotas compartidas. Si dos instancias muestran el mismo 70 % gastado, la cuenta sigue al 70 %. No sumar porcentajes entre cuentas ni ventanas.
+- Por instancia, proyecto y tarea, registrar invocaciones, reintentos, tokens y coste cuando existan datos fiables. Separar consumo observado por Legion del uso externo incluido en la cuota total. No repartir una variación del saldo entre sesiones simultáneas sin evidencia. Marcar los datos estimados, caducados o ausentes. No confundir la ventana de contexto con la cuota del plan.
+- Permitir configurar alertas y una reserva mínima por cuenta. Coordinar la concurrencia antes de lanzar tareas o reintentos. Si se alcanza la reserva, pausar los nuevos encargos que usen ese límite y ofrecer esperar o elegir otro perfil autorizado. Si el dato está desactualizado, solicitar confirmación cuando haya una reserva configurada. La reserva es orientativa cuando existe consumo externo o hay llamadas en curso.
+
+**Fuentes que debe validar cada adaptador.** [Codex App Server](https://developers.openai.com/codex/app-server/) ofrece `account/rateLimits/read` y eventos de actualización. [Claude Code](https://code.claude.com/docs/en/statusline) expone `rate_limits` en la línea de estado cuando la sesión lo permite. [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) permite consultar su panel interactivo con `/usage` o `/quota`. Si solo hay panel interactivo, ofrecer abrirlo. No iniciar inferencias para refrescar el contador.
+
+**Aceptación.** Simular dos sesiones de una cuenta y otra de una cuenta distinta. Verificar deduplicación, reinicios independientes, consumo externo, datos ausentes, desconexión y bloqueo de reintentos al alcanzar la reserva. Reiniciar Legion sin duplicar registros. Confirmar que medir consumo no invoca modelos.
+
 ## 6. Memoria de grafos por proyecto
 
 **Pregunta de referencia.** «¿Por qué tocamos el reloj y cómo sabemos que quedó bien?» Legion debe poder responder en otro hilo, aunque el proveedor original ya no esté disponible. La respuesta enlaza la incidencia, el cambio y el resultado que lo demuestra. Si una prueba corresponde a una versión anterior, se indica expresamente.
+
+### D-016 · Primera implementación local
+
+La CLI ya guarda relaciones dirigidas por proyecto, indexa evidencias anteriores y nuevas con FTS5 y recupera vecinos en ambos sentidos. El [ensayo D-016](piloto/aceptacion_d016.py) comprueba aislamiento y presupuesto con 15 000 relaciones sintéticas. La identidad sigue ligada a la carpeta hasta D-015. La recuperación para el ciclo es explícita mediante `--recall`. El límite inicial es de 2048 bytes de JSON, sin estimar tokens del proveedor.
+
+Siguen pendientes la vigencia por revisión de Git, la memoria por rama, las sustituciones con trazabilidad y la recuperación semántica. Antes de incorporar un modelo local o afinarlo, medir qué hechos relevantes se pierden con vocabulario alternativo y comparar calidad, latencia y tamaño del contexto frente a esta versión. Los contadores del ensayo permanecen locales.
 
 ### Modelo de conocimiento
 
@@ -404,6 +434,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 | **M0 · Base** | Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma. | Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo. |
 | **M1 · Motor** | SQLite, Git, grafo local, constructor de contexto y adaptadores simulados de agentes y escritorio. | D-001 pasa en una copia de ensayo. D-004 recupera fuentes entre hilos sin cruzar proyectos. Duplicar, cancelar o reiniciar no lanza dos veces el mismo encargo. Denegar Computer Use produce cero acciones. Probar objetivos persistentes y aislamiento entre proyectos con agentes simulados. |
 | **M1.1 · Portabilidad y recuperación** | UUID por proyecto, exportación selectiva, copias cifradas y restauración en una instalación limpia. | D-015 recupera memoria y código opcional en otra ruta, sin mezclar proyectos, repetir tareas ni reutilizar permisos. |
+| **M1.2 · Medición y presupuestos** | D-022, perfiles e instancias simultáneas, consumo por cuenta y reservas. | Dos sesiones comparten un límite sin duplicarlo y un perfil independiente mantiene su propio saldo. |
 | **M2 · Delegación** | Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable. | El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales. |
 | **M3 · macOS** | Chat, Liquid Glass, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
 | **M4 · Computer Use** | Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003. | Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat. |

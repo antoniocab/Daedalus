@@ -160,6 +160,24 @@ Sustituye `1` por el identificador que imprima el piloto. Necesitas Git y Node c
 
 Repetir la misma clave en la misma carpeta recupera el registro sin volver a ejecutar. Si se interrumpió el proceso, puede quedar en `running`. Inspecciona su historial y utiliza otra clave para una ejecución nueva. La aprobación y aplicación se ofrecen en el comando separado `cycle`.
 
+### Memoria de grafos local · D-016
+
+Legion indexa relaciones de las ejecuciones y decisiones explícitas con SQLite FTS5. Busca palabras y recorre relaciones en ambos sentidos, sin iniciar agentes. Cada carpeta de proyecto tiene su propio grafo. Los comandos siguientes guardan dos relaciones de ejemplo y recuperan la segunda a través de la primera.
+
+```sh
+./target/release/legion remember Legion persiste_en SQLite
+./target/release/legion remember SQLite motivo "Trabajo local sin servidor"
+./target/release/legion recall Legion --hops 1
+```
+
+- `remember` devuelve el identificador de la relación. Repetir la misma terna devuelve el mismo identificador.
+- `recall "consulta"` devuelve JSON compacto con ID, fecha, origen, relación, destino y estado. Una observación conserva el ID de la ejecución y su estado actual. Una propuesta en revisión no demuestra que el cambio esté aplicado. Las propuestas rechazadas se excluyen.
+- `--hops 0` limita la búsqueda a coincidencias textuales. Por defecto se admiten dos saltos, doce relaciones y 2048 bytes de JSON. Ajusta `--limit` y `--bytes` para explorar localmente. Una relación que no cabe se omite entera. Un resultado vacío también puede indicar que el presupuesto es insuficiente.
+- `forget ID` retira la relación del grafo y del índice. El historial original sigue disponible con `memory ID_DE_EJECUCIÓN`. Para corregir una decisión retira la anterior y guarda la nueva.
+- Solo al añadir `--recall "consulta"` a `cycle run` se comparten estos antecedentes con los agentes del ciclo. Puedes previsualizarlos con `recall "consulta"` sin opciones. La selección se realiza de nuevo al iniciar el ciclo. Los recuerdos se tratan como datos históricos. No guardes secretos. El límite de 2048 bytes se aplica al bloque de memoria por envío, no al resto del encargo.
+
+El primer acceso con este binario migra la base al esquema 6. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
+
 ### Objetivos y datos locales
 
 ```sh
@@ -198,6 +216,12 @@ El último comando incluye el piloto con Node y Git y las pruebas de aislamiento
 1. **Los modelos son reemplazables.** Cambiar de modelo o de coordinador conserva el hilo del proyecto, el trabajo pendiente y las pruebas ya realizadas.
 2. **El conocimiento pertenece al usuario.** La memoria se guarda localmente por proyecto. El usuario decide qué corregir, exportar, eliminar y compartir.
 3. **La infraestructura es independiente del proveedor.** Legion controla las tareas, Git, la memoria, los permisos y Computer Use. Cada proveedor se conecta mediante un adaptador.
+
+## Cero telemetría
+
+Daedalus y Legion no enviarán estadísticas de uso, identificadores de instalación ni informes automáticos de errores. El historial y los contadores de consumo se gestionan localmente. Los agentes externos que elijas reciben los datos necesarios para sus tareas y tienen sus propias políticas de privacidad.
+
+Si encuentras un fallo, puedes [abrir una incidencia en GitHub](https://github.com/antoniocab/Daedalus/issues/new). Basta con indicar la versión, el sistema operativo, los pasos para reproducirlo y qué esperabas que ocurriera. El repositorio es público. Omite claves, datos personales y código privado.
 
 ## Tu equipo, tus reglas · Diseño previsto
 

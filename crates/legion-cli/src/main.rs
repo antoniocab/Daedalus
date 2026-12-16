@@ -77,6 +77,24 @@ enum Action {
         #[arg(long, default_value_t = 3)]
         depth: u8,
     },
+    /// Guarda una relación explícita en la memoria del proyecto
+    Remember {
+        source: String,
+        relation: String,
+        target: String,
+    },
+    /// Busca recuerdos y vecinos en el proyecto sin llamar a agentes
+    Recall {
+        query: String,
+        #[arg(long, default_value_t = 2)]
+        hops: u8,
+        #[arg(long, default_value_t = 12)]
+        limit: usize,
+        #[arg(long, default_value_t = 2048)]
+        bytes: usize,
+    },
+    /// Retira un recuerdo del grafo y su índice. Conserva el historial de ejecución
+    Forget { id: i64 },
     /// Ejecuta la prueba local D-001 con Cabra en una copia temporal
     Pilot {
         #[arg(long)]
@@ -285,6 +303,24 @@ fn main() -> Result<()> {
             GoalCmd::Cancel { id } => show(&store.change(id, Transition::Cancel)?),
         },
         Action::History { id } => show(&store.history(id)?),
+        Action::Remember {
+            source,
+            relation,
+            target,
+        } => show(&store.remember(&source, &relation, &target)?),
+        Action::Recall {
+            query,
+            hops,
+            limit,
+            bytes,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string(&store.recall(&query, hops, limit, bytes)?)?
+            );
+            Ok(())
+        }
+        Action::Forget { id } => store.forget(id),
         Action::Memory { id, origin, depth } => show(&store.memory(id, &origin, depth)?),
         Action::Pilot { key } => {
             let (goal, started) = store.run_pilot(pilot::OBJECTIVE, key.as_deref(), pilot::run)?;

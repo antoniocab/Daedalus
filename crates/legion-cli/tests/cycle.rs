@@ -204,6 +204,7 @@ fn mixed(worker: &str, model: &str, lint: bool) {
 import sys,json,pathlib
 exe=pathlib.Path(__file__)
 msg=sys.stdin.read()
+assert ("memoria_sintetica" in msg) == (exe.parent/"codex").exists()
 model=sys.argv[sys.argv.index('--model')+1]
 with (exe.parent/'calls').open('a') as log: print(model,file=log)
 if exe.name=='opencode':
@@ -250,8 +251,13 @@ else:
         "--attempts",
         "1",
     ];
+    cli(
+        root,
+        &["remember", "demo", "decision", "memoria_sintetica"],
+        true,
+    );
     if worker == "codex" {
-        args.extend(["--worker", worker]);
+        args.extend(["--worker", worker, "--recall", "demo"]);
     }
     cli(
         root,

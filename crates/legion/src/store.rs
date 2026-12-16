@@ -1,5 +1,7 @@
+mod graph;
 use crate::Edge;
 use anyhow::{Context, Result, bail, ensure};
+pub use graph::Fact;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
@@ -106,7 +108,7 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=4).contains(&version),
+            (0..=6).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
         if version == 0 {
@@ -128,6 +130,17 @@ impl Store {
                 !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
                 "Referencias rotas al migrar ciclos"
             );
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("../migrations/005.sql"))?;
+            ensure!(
+                !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                "Referencias rotas al migrar la memoria"
+            );
+        }
+        if version < 6 {
+            graph::index_failures(&tx, None)?;
+            tx.pragma_update(None, "user_version", 6)?;
         }
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -298,6 +311,9 @@ impl Store {
             "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
             params![g.id, state.name(), detail],
         )?;
+        if kind == "cycle" && state == State::Failed {
+            graph::index_failures(&tx, Some(g.id))?;
+        }
         tx.commit()?;
         g.state = state;
         result.with_context(|| format!("Falló la ejecución #{}", g.id))?;
