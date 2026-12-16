@@ -2,6 +2,8 @@
 
 # Daedalus
 
+[Licencia MIT](LICENSE) · [Clonar y compilar](#clonar-y-compilar) · [Activar Gitleaks](#protección-de-secretos-con-gitleaks)
+
 **Un entorno de desarrollo nativo para macOS, Windows y Linux, con Legion como motor en Rust.**
 
 Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.
@@ -12,7 +14,18 @@ Cada proyecto tiene su pestaña, sus conversaciones, su terminal y su memoria. E
 
 Hoy puedes usar el motor desde la terminal. La interfaz nativa, el chat integrado y los relevos entre equipos completos están en el [plan](PLAN.md). La [maqueta](Mapa.html) muestra el diseño anterior al modo directo.
 
-Desde la raíz del proyecto, compila con Rust estable y Cargo. El primer build puede descargar dependencias. SQLite se compila junto al motor.
+### Clonar y compilar
+
+Necesitas Git, Rust estable y Cargo.
+
+```sh
+git clone https://github.com/antoniocab/Daedalus.git
+cd Daedalus
+```
+
+Si vas a contribuir, [activa Gitleaks](#protección-de-secretos-con-gitleaks) antes del primer commit. Los controles se activan una vez por clon.
+
+Compila desde la raíz del proyecto. El primer build puede descargar dependencias. SQLite se compila junto al motor.
 
 ```sh
 cargo build --locked --release
