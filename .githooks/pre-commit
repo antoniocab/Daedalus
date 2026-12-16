@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+# Some macOS Git clients start without Homebrew on PATH.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "Falta Gitleaks. Instálalo antes de crear el commit." >&2
+    exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --verbose .

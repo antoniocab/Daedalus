@@ -215,3 +215,14 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 - [Computer Use](COMPUTER_USE.md) · Permisos, pruebas visuales y ajustes reversibles.
 - [Piloto](piloto/README.md) · Fallo reproducible, memoria entre sesiones y cambio de proveedor.
 - [Interfaz de referencia](Interfaz-macOS.png) · Chat, explorador y Git en macOS.
+
+## Protección de secretos con Gitleaks
+
+En cada clon, instala [Gitleaks](https://github.com/gitleaks/gitleaks) y activa los controles locales desde la raíz del repositorio. En macOS puedes instalarlo con `brew install gitleaks`.
+
+```sh
+git config --local core.hooksPath .githooks
+gitleaks git --redact --no-banner --log-opts="--all" .
+```
+
+Antes de crear un commit se revisan los cambios preparados. Antes de publicar se revisan los commits que se van a enviar, incluido el historial de las ramas nuevas. Si el análisis falla o detecta un secreto, Git detiene la operación. Retira el secreto de todos los commits afectados antes de volver a intentarlo. Si ya se compartió, revócalo o rótalo.
