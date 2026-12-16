@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 13 · 16 de diciembre de 2026**\
+**Revisión 14 · 16 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · M0 en curso. CLI Rust con selección por proyecto, objetivos locales y piloto verificable. [Guía de uso](README.md).
 
@@ -341,7 +341,7 @@ Separar la instancia del perfil autenticado y del límite de uso. Permitir cuent
 
 ### D-016 · Primera implementación local
 
-La CLI ya guarda relaciones dirigidas por proyecto, indexa evidencias anteriores y nuevas con FTS5 y recupera vecinos en ambos sentidos. El [ensayo D-016](piloto/aceptacion_d016.py) comprueba aislamiento y presupuesto con 15 000 relaciones sintéticas. La identidad sigue ligada a la carpeta hasta D-015. La recuperación para el ciclo es explícita mediante `--recall`. El límite inicial es de 2048 bytes de JSON, sin estimar tokens del proveedor.
+La CLI ya guarda relaciones dirigidas por proyecto, indexa evidencias anteriores y nuevas con FTS5 y recupera vecinos en ambos sentidos. El [ensayo D-016](piloto/aceptacion_d016.py) comprueba aislamiento y presupuesto con 15 000 relaciones sintéticas. D-015 vincula los datos al UUID del proyecto. La recuperación para el ciclo es explícita mediante `--recall`. El límite inicial es de 2048 bytes de JSON, sin estimar tokens del proveedor.
 
 Siguen pendientes la vigencia por revisión de Git, la memoria por rama, las sustituciones con trazabilidad y la recuperación semántica. Antes de incorporar un modelo local o afinarlo, medir qué hechos relevantes se pierden con vocabulario alternativo y comparar calidad, latencia y tamaño del contexto frente a esta versión. Los contadores del ensayo permanecen locales.
 
@@ -401,7 +401,9 @@ La memoria se aísla por identificador local de proyecto, incluso si hay dos rep
 
 ### Memoria portable y copias de seguridad por proyecto · D-015
 
-**Planificado.** Hoy Legion identifica cada proyecto por su ruta absoluta y guarda el estado local en SQLite. El objetivo es que, después de formatear el equipo o cambiar de sistema operativo, el usuario pueda recuperar el código y retomar el trabajo desde la última copia válida. Esta función tendrá prioridad sobre el acceso remoto y los clientes móviles. Funcionará sin cuenta de Daedalus, servidor propio ni K3S.
+**Primera versión local implementada en la CLI.** El esquema 7 asigna UUID por proyecto. Legion permite exportar, verificar, restaurar, trasladar y bifurcar proyectos. La [guía operativa](piloto/PORTABILIDAD.md) recoge los límites de esta versión. La programación requiere un planificador del sistema. Quedan pendientes los controles gráficos, los conectores remotos y la validación entre sistemas operativos. Las conversaciones completas se incorporarán cuando Daedalus las almacene.
+
+El alcance de producto se detalla a continuación.
 
 #### Identidad y contenido
 
@@ -421,7 +423,7 @@ Ofrecer copia manual y programación configurable, inicialmente cada seis horas 
 
 Desde el primer inicio o desde Ajustes, elegir la copia, desbloquearla, comprobar integridad, versión y rutas en una carpeta temporal y previsualizar el contenido. Permitir restaurar en otra ubicación sin sobrescribir trabajo existente. Volver a autenticar los proveedores. Marcar los trabajos activos como interrumpidos y volver a comprobar la base y el parche antes de solicitar otra aprobación. No ejecutar comandos importados ni reanudar tareas automáticamente.
 
-D-015 simulará una instalación limpia con dos proyectos del mismo nombre. Restaurar uno en otra ruta, comparar su grafo, historial y archivos con el origen y comprobar que el otro permanece intacto. Repetir la importación sin duplicados. Probar una clave incorrecta, una copia truncada, una versión incompatible, un destino desconectado y una base de Git distinta. Ningún fallo debe alterar el proyecto existente ni perder la última copia válida. Repetir entre macOS, Windows y Linux al disponer de los clientes.
+El [ensayo D-015](piloto/aceptacion_d015.py) simula una instalación limpia con dos proyectos del mismo nombre. Restaurar uno en otra ruta, comparar su grafo, historial y archivos con el origen y comprobar que el otro permanece intacto. Repetir la importación sin duplicados. Probar una clave incorrecta, una copia truncada, una versión incompatible, un destino desconectado y una base de Git distinta. Ningún fallo debe alterar el proyecto existente ni perder la última copia válida. Repetir entre macOS, Windows y Linux al disponer de los clientes.
 
 ### Estado actual de la aprobación
 

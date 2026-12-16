@@ -199,13 +199,13 @@ fn clean(text: &str) -> String {
         })
         .collect()
 }
-fn token(id: i64, detail: &str) -> Result<String> {
-    Ok(files::digest(format!("{id}\n{detail}").as_bytes())?[..20].into())
+fn token(id: i64, detail: &str, salt: &str) -> Result<String> {
+    Ok(files::digest(format!("{salt}{id}\n{detail}").as_bytes())?[..20].into())
 }
 fn display(store: &Store, id: i64) -> Result<(State, String)> {
     let (state, detail) = store.cycle_review(id)?;
     let receipt: Receipt = serde_json::from_str(&detail)?;
-    let code = token(id, &detail)?;
+    let code = token(id, &detail, &store.approval_salt()?)?;
     let r = receipt.result;
     println!(
         "{}",
@@ -229,9 +229,10 @@ fn display(store: &Store, id: i64) -> Result<(State, String)> {
     Ok((state, code))
 }
 fn approve(store: &mut Store, root: &Path, id: i64, code: &str) -> Result<()> {
+    let salt = store.approval_salt()?;
     store.decide_cycle(id, true, |detail| {
         ensure!(
-            token(id, detail)? == code,
+            token(id, detail, &salt)? == code,
             "Huella incorrecta. Consulta cycle show {id}"
         );
         let receipt: Receipt = serde_json::from_str(detail)?;

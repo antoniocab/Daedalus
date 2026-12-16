@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod adapters;
+mod backup;
 mod cycle;
 mod delegate;
 mod effort;
@@ -26,6 +27,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Copias portables cifradas, identidades y restauración
+    #[command(subcommand)]
+    Backup(backup::Cmd),
     /// Detecta ejecutables sin iniciar agentes
     Doctor,
     /// Inspecciona los componentes y los comandos sin ejecutarlos
@@ -195,9 +199,14 @@ fn main() -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    if let Action::Backup(cmd) = cli.command {
+        return backup::run(cmd, &path, &cli.project);
+    }
     let mut store = Store::open(&path, &cli.project)?;
     match cli.command {
-        Action::Doctor | Action::Discover(_) | Action::Verify(_) => unreachable!(),
+        Action::Backup(_) | Action::Doctor | Action::Discover(_) | Action::Verify(_) => {
+            unreachable!()
+        }
         Action::Cycle(cmd) => cycle::run(&mut store, &cli.project.canonicalize()?, cmd),
         Action::ClaudeTest { key, overrides } => native::run(&mut store, &key, overrides.into()),
         Action::Effort(cmd) => effort::run(&mut store, cmd),

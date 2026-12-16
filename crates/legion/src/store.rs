@@ -1,7 +1,9 @@
 mod graph;
+mod portable;
 use crate::Edge;
 use anyhow::{Context, Result, bail, ensure};
 pub use graph::Fact;
+pub use portable::ProjectData;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
@@ -101,6 +103,15 @@ impl Store {
             .to_str()
             .context("Ruta de proyecto no válida como UTF-8")?
             .to_owned();
+        Self::open_inner(path, Some(project))
+    }
+
+    /// Inspect or export all projects without registering the working directory.
+    pub fn open_catalog(path: &Path) -> Result<Self> {
+        Self::open_inner(path, None)
+    }
+
+    fn open_inner(path: &Path, project: Option<String>) -> Result<Self> {
         let mut db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         // SQLite table rebuilds require foreign keys off outside the transaction.
@@ -108,9 +119,12 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=6).contains(&version),
+            (0..=7).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
+        if (1..7).contains(&version) && path != Path::new(":memory:") {
+            portable::safety_copy(path, version)?;
+        }
         if version == 0 {
             tx.execute_batch(include_str!("../migrations/001.sql"))?;
         }
@@ -142,6 +156,22 @@ impl Store {
             graph::index_failures(&tx, None)?;
             tx.pragma_update(None, "user_version", 6)?;
         }
+        if version < 7 {
+            portable::migrate(&tx)?;
+        }
+        let project = if let Some(project) = project {
+            tx.execute(
+                "INSERT INTO projects(id,root) VALUES(?,?) ON CONFLICT(root) DO NOTHING",
+                params![uuid::Uuid::new_v4().to_string(), project],
+            )?;
+            let project: String =
+                tx.query_row("SELECT id FROM projects WHERE root=?", [&project], |r| {
+                    r.get(0)
+                })?;
+            project
+        } else {
+            String::new()
+        };
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         Ok(Self { db, project })

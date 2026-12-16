@@ -1,0 +1,333 @@
+//! Offline logical exports. Local paths are kept outside the portable record.
+use super::{Connection, Store, TransactionBehavior, params};
+use anyhow::{Context, Result, ensure};
+use rusqlite::backup::{Backup, StepResult};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+fn snapshot(db: &Connection, dest: &mut Connection) -> Result<()> {
+    ensure!(
+        matches!(Backup::new(db, dest)?.step(-1)?, StepResult::Done),
+        "SQLite ocupada. Se canceló la copia."
+    );
+    ensure!(
+        dest.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? == "ok",
+        "Copia SQLite inconsistente"
+    );
+    Ok(())
+}
+
+pub(super) fn safety_copy(path: &Path, version: i64) -> Result<()> {
+    // A second read connection sees the committed schema before migration.
+    let parent = path.parent().context("Ruta de base inválida")?;
+    let file = tempfile::NamedTempFile::new_in(parent)?;
+    let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut dst = Connection::open(file.path())?;
+    snapshot(&source, &mut dst)?;
+    drop(dst);
+    let name = path
+        .file_name()
+        .context("Falta nombre de base")?
+        .to_string_lossy();
+    let dest = parent.join(format!("{name}.pre-v{version}-{}.sqlite3", Uuid::new_v4()));
+    file.as_file().sync_all()?;
+    file.persist_noclobber(&dest)?;
+    eprintln!(
+        "Copia local de seguridad previa a la migración · {}",
+        dest.display()
+    );
+    Ok(())
+}
+
+pub(super) fn migrate(db: &Connection) -> Result<()> {
+    db.execute_batch(include_str!("../../migrations/007.sql"))?;
+    let mut query=db.prepare("SELECT project FROM goals UNION SELECT project FROM facts UNION SELECT project FROM project_settings UNION SELECT project FROM effort_settings")?;
+    let paths = query
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for root in paths {
+        let id = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO projects(id,root) VALUES(?,?)",
+            params![id, root],
+        )?;
+        for table in ["goals", "facts", "project_settings", "effort_settings"] {
+            db.execute(
+                &format!("UPDATE {table} SET project=? WHERE project=?"),
+                params![id, root],
+            )?;
+        }
+    }
+    ensure!(
+        !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+        "Referencias rotas al migrar UUID"
+    );
+    Ok(())
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectData {
+    pub id: Uuid,
+    pub name: String,
+    pub goals: Vec<Task>,
+    pub facts: Vec<Relation>,
+    mode: Option<crate::Mode>,
+    effort: Option<crate::effort::Policy>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Task {
+    id: i64,
+    kind: String,
+    key: Option<String>,
+    objective: String,
+    state: String,
+    events: Vec<(String, String, String)>,
+    evidence: Vec<(String, String, String)>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Relation {
+    goal: Option<i64>,
+    source: String,
+    relation: String,
+    target: String,
+    created: String,
+}
+
+impl Store {
+    pub fn approval_salt(&self) -> Result<String> {
+        Ok(self.db.query_row(
+            "SELECT approval_salt FROM projects WHERE id=?",
+            [&self.project],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn imported(&self, digest: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare("SELECT 1 FROM projects WHERE id=? AND imported=?")?
+            .exists(params![self.project, digest])?)
+    }
+    pub fn project_id(&self) -> &str {
+        &self.project
+    }
+    pub fn projects(&self) -> Result<Vec<(String, PathBuf)>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT id,root FROM projects ORDER BY root")?;
+        Ok(stmt
+            .query_map([], |r| {
+                Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn relocate(&mut self, uuid: Uuid) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let old: String = tx.query_row(
+            "SELECT root FROM projects WHERE id=?",
+            [uuid.to_string()],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            !Path::new(&old).try_exists()?,
+            "La ruta original existe. Usa una bifurcación para una copia."
+        );
+        let new: String = tx.query_row(
+            "SELECT root FROM projects WHERE id=?",
+            [&self.project],
+            |r| r.get(0),
+        )?;
+        vacant(&tx, &self.project)?;
+        tx.execute("DELETE FROM projects WHERE id=?", [&self.project])?;
+        tx.execute(
+            "UPDATE projects SET root=? WHERE id=?",
+            params![new, uuid.to_string()],
+        )?;
+        tx.commit()?;
+        self.project = uuid.to_string();
+        Ok(())
+    }
+
+    pub fn export(&self, all: bool) -> Result<Vec<(PathBuf, ProjectData)>> {
+        let mut copy = Connection::open_in_memory()?;
+        snapshot(&self.db, &mut copy)?;
+        let mut view = Store {
+            db: copy,
+            project: self.project.clone(),
+        };
+        let mut result = Vec::new();
+        for (project, path) in view.projects()? {
+            if !all && project != self.project {
+                continue;
+            }
+            view.project = project.clone();
+            let mut query = view.db.prepare(
+                "SELECT id,kind,request_key,objective,state FROM goals WHERE project=? ORDER BY id",
+            )?;
+            let mut goals = query
+                .query_map([&project], |r| {
+                    Ok(Task {
+                        id: r.get(0)?,
+                        kind: r.get(1)?,
+                        key: r.get(2)?,
+                        objective: r.get(3)?,
+                        state: r.get(4)?,
+                        events: vec![],
+                        evidence: vec![],
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut ev = view
+                .db
+                .prepare("SELECT state,detail,created FROM events WHERE goal=? ORDER BY seq")?;
+            let mut edges=view.db.prepare("SELECT source,relation,target FROM evidence WHERE goal=? ORDER BY source,relation,target")?;
+            for g in &mut goals {
+                g.events = ev
+                    .query_map([g.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                g.evidence = edges
+                    .query_map([g.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+            }
+            let mut stmt = view.db.prepare(
+                "SELECT goal,source,relation,target,created FROM facts WHERE project=? ORDER BY id",
+            )?;
+            let facts = stmt
+                .query_map([&project], |r| {
+                    Ok(Relation {
+                        goal: r.get(0)?,
+                        source: r.get(1)?,
+                        relation: r.get(2)?,
+                        target: r.get(3)?,
+                        created: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let data = ProjectData {
+                id: project.parse()?,
+                name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
+                goals,
+                facts,
+                mode: view.mode()?,
+                effort: if view
+                    .db
+                    .prepare(super::EFFORT_SELECT_SQL)?
+                    .exists([&project])?
+                {
+                    Some(view.effort_policy()?)
+                } else {
+                    None
+                },
+            };
+            result.push((path, data));
+        }
+        ensure!(!result.is_empty(), "No quedan proyectos para exportar");
+        Ok(result)
+    }
+
+    /// The caller publishes only prevalidated files. On replay the callback is skipped.
+    pub fn import(
+        &mut self,
+        data: &ProjectData,
+        digest: &str,
+        fork: bool,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<bool> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous: Option<String> = tx.query_row(
+            "SELECT imported FROM projects WHERE id=?",
+            [&self.project],
+            |r| r.get(0),
+        )?;
+        if previous.as_deref() == Some(digest) {
+            return Ok(false);
+        }
+        vacant(&tx, &self.project)?;
+        let id = if fork { Uuid::new_v4() } else { data.id }.to_string();
+        ensure!(
+            !tx.prepare("SELECT 1 FROM projects WHERE id=?")?
+                .exists([&id])?,
+            "El UUID ya existe. Usa move o --fork, sin sobreescribir el proyecto."
+        );
+        tx.execute(
+            "UPDATE projects SET id=?,imported=?,approval_salt=? WHERE id=?",
+            params![id, digest, Uuid::new_v4().to_string(), self.project],
+        )?;
+        if let Some(mode) = &data.mode {
+            mode.validate()?;
+            tx.execute(
+                "INSERT INTO project_settings VALUES(?,?)",
+                params![id, serde_json::to_string(mode)?],
+            )?;
+        }
+        if let Some(policy) = &data.effort {
+            tx.execute(
+                "INSERT INTO effort_settings VALUES(?,?)",
+                params![id, serde_json::to_string(policy)?],
+            )?;
+        }
+        let mut ids = BTreeMap::new();
+        for g in &data.goals {
+            let state = match g.state.as_str() {
+                "running" => "failed",
+                "queued" => "paused",
+                s => s,
+            };
+            tx.execute(
+                "INSERT INTO goals(project,kind,request_key,objective,state) VALUES(?,?,?,?,?)",
+                params![id, g.kind, g.key, g.objective, state],
+            )?;
+            let new = tx.last_insert_rowid();
+            ensure!(ids.insert(g.id, new).is_none(), "Objetivo repetido");
+            for (s, text, created) in &g.events {
+                tx.execute(
+                    "INSERT INTO events(goal,state,detail,created) VALUES(?,?,?,?)",
+                    params![new, s, text, created],
+                )?;
+            }
+            if state != g.state {
+                tx.execute("INSERT INTO events(goal,state,detail) VALUES(?,?,'Interrumpida al restaurar. Sin reanudación automática.')",params![new,state])?;
+            }
+            for (from, rel, to) in &g.evidence {
+                tx.execute(
+                    "INSERT INTO evidence VALUES(?,?,?,?)",
+                    params![new, from, rel, to],
+                )?;
+            }
+        }
+        // Evidence insertion fires record_evidence. Rebuild exactly the active
+        // projection so forgotten facts do not come back.
+        tx.execute("DELETE FROM facts WHERE project=?", [&id])?;
+        for f in &data.facts {
+            let goal = f
+                .goal
+                .map(|old| ids.get(&old).context("Relación sin objetivo"))
+                .transpose()?;
+            tx.execute("INSERT INTO facts(project,goal,source,relation,target,created) VALUES(?,?,?,?,?,?)",params![id,goal,f.source,f.relation,f.target,f.created])?;
+        }
+        ensure!(
+            !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+            "Referencias inválidas"
+        );
+        publish()?;
+        tx.commit()?;
+        self.project = id;
+        Ok(true)
+    }
+}
+fn vacant(db: &Connection, id: &str) -> Result<()> {
+    ensure!(!db.prepare("SELECT 1 FROM goals WHERE project=?1 UNION ALL SELECT 1 FROM facts WHERE project=?1 UNION ALL SELECT 1 FROM project_settings WHERE project=?1 UNION ALL SELECT 1 FROM effort_settings WHERE project=?1 UNION ALL SELECT 1 FROM projects WHERE id=?1 AND imported IS NOT NULL")?.exists([id])?,"El proyecto de destino ya contiene datos");
+    Ok(())
+}

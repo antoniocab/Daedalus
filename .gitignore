@@ -12,3 +12,5 @@ __pycache__/
 node_modules/
 *.sqlite
 *.sqlite-*
+*.daedalus
+*.daedalus-key

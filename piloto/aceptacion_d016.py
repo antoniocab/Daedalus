@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run("remember", "SQLite", "solo_en_otro", "dato aislado", root=other)
     project = str(Path(tmp).resolve())
     with sqlite3.connect(db) as con:
+        project = con.execute("SELECT id FROM projects WHERE root=?", (project,)).fetchone()[0]
         con.executemany(
             "INSERT INTO facts(project,source,relation,target) VALUES(?,?,?,?)",
             ((project, f"servicio{i}", "depende", f"servicio{i+1}") for i in range(14997)),
