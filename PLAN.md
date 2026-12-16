@@ -1,0 +1,421 @@
+# Daedalus · Plan de desarrollo local
+
+**Revisión 10 · 16 de diciembre de 2026**\
+**Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · M0 en curso. CLI Rust con selección por proyecto, objetivos locales y piloto verificable. [Guía de uso](README.md).
+
+[Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
+
+> Abro un proyecto y hablo con Daedalus. Puedo preguntar, encargar un cambio o pedir que lo pruebe en una ventana real. Reviso el resultado en el mismo hilo y decido qué llega a Git.
+
+**Los modelos son reemplazables. El conocimiento pertenece al usuario. La infraestructura es independiente del proveedor.** Estos principios se comprueban con los casos D-004, D-005 y D-006 del piloto. La memoria y los adaptadores se diseñan como partes del motor desde el primer hito.
+
+## 1. La pantalla habitual
+
+![Maqueta de macOS con el explorador, el historial y una conversación sobre el formato del reloj](Interfaz-macOS.png)
+
+**La conversación ocupa el centro de la ventana.** El usuario puede hablar con el modelo elegido sin crear una tarea, elegir ejecutor ni conceder permisos de escritorio. Los pasos de los agentes aparecen en el mismo hilo, plegados por defecto. Un fallo o una solicitud de permiso se muestra de inmediato. La única vista que sustituye temporalmente al chat es el editor, al abrir de forma explícita un archivo de texto. Las operaciones de archivos, Git y equipo conservan la conversación, el borrador, los adjuntos y la posición de lectura.
+
+| Zona | Comportamiento |
+|---|---|
+| Pestañas de proyecto | Una por raíz de trabajo, con nombre, estado del objetivo, cambios sin guardar y botón de cierre. El botón **+** abre otro proyecto. |
+| Barra lateral plegable | Selector de proyecto, pestañas **Archivos** y **Git**, conversaciones recientes por repositorio y estado de Legion. Se puede ajustar su anchura. Solo la pestaña **Git** contiene el comparador de cambios. |
+| Cabecera | Título del hilo, nueva conversación, terminal y acceso directo a la pestaña Git. Los controles de ventana y atajos siguen las convenciones del sistema. |
+| Conversación | Respuesta progresiva, bloques de código de solo lectura, enlaces a archivos, pasos desplegables, pruebas y botón **Revisar cambios** que selecciona el archivo en la pestaña Git. Cancelar una ejecución deja visible el trabajo realizado. |
+| Compositor | Texto multilínea, adjuntos por botón o arrastre, selector de equipo, coordinador, participación por encargo y nivel de autonomía. Enter envía y Mayús+Enter inserta una línea. Se muestran proyecto y rama. |
+| Comandos | Escribir `/` en el compositor abre un menú filtrable. El progreso de `/goal` aparece encima del compositor del hilo propietario. |
+| Editor contextual | Se abre al elegir un archivo de texto en **Archivos**. Cerrar devuelve al chat conservando el borrador. Sin panel de edición permanente. |
+| Memoria del proyecto | Acceso secundario desde el hilo. **Ver fuentes** abre decisiones, archivos, pruebas y revisiones relacionadas. Se puede fijar, corregir, eliminar o excluir un recuerdo del siguiente envío. |
+| Panel inferior | Terminal interactiva independiente y plegable. Se abre en el proyecto o en la copia de la tarea, con la ruta visible. |
+| Computer Use | Aparece en una tarjeta del hilo al pedir una prueba visual o un ajuste autorizado. Muestra destino, actividad, evidencias y **Detener**. Al terminar queda un resumen plegable. |
+
+**Cómo leer la maqueta.** [Mapa.html](Mapa.html) es documentación interactiva que se puede abrir sin conexión. Representa macOS con datos de ejemplo. En «Formato del reloj» se puede revisar un parche. En «Prueba en ventana» se puede ensayar el permiso, la ejecución y la parada. El selector del compositor permite probar los dos modos de participación con equipos distintos y consultar el contexto del grafo. La aplicación final tendrá ventanas y controles nativos, sin WebView ni navegador integrado. El editor utiliza un control nativo en cada sistema.
+
+### Varias carpetas a la vez
+
+**Un proyecto por pestaña, varias conversaciones por proyecto.** Las pestañas superiores identifican carpetas de trabajo. Los hilos permanecen en la barra lateral. Al pulsar **+**, el cliente abre el selector de carpeta del sistema. Si la misma raíz ya está abierta, se enfoca su pestaña. Dos worktrees diferentes del mismo repositorio pueden abrirse por separado. Mostrar la ruta y la rama cuando coincidan los nombres.
+
+- **Estado propio.** Cada pestaña conserva explorador, rama, índice, diffs, terminal, historial, configuración del equipo, objetivos y permisos. Cada hilo conserva su borrador y adjuntos. El editor conserva archivo, posición y texto sin guardar al cambiar de proyecto.
+- **Trabajo simultáneo.** Legion identifica cada evento por proyecto, hilo, objetivo y tarea. Las pruebas o delegaciones pueden continuar en otra pestaña. Al recibir una respuesta, el cliente la coloca en su hilo de origen y señala actividad o espera de permiso. Cambiar de pestaña nunca redirige una acción ni autoriza el uso de otra ventana.
+- **Límites compartidos.** Presupuesto y concurrencia por proveedor, bloqueo por recurso real de Git y una única sesión de entrada de escritorio. Los cambios de foco que comprometan una prueba visual la pausan. Las aprobaciones indican siempre proyecto y destino.
+- **Cierre y recuperación.** Ofrecer guardar, descartar o cancelar ante una edición pendiente. Si hay actividad, ofrecer dejarla en segundo plano con acceso a Detener, detenerla o cancelar el cierre. Al reiniciar, recuperar pestañas e hilos sin repetir operaciones ni renovar permisos automáticamente.
+- **Atajos previstos en los clientes nativos.** ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.
+
+### Comandos del chat y objetivos persistentes
+
+El menú de comandos pertenece a Daedalus y funciona con independencia del proveedor. La interacción toma como referencia los [comandos de Codex](https://learn.chatgpt.com/docs/reference/slash-commands). La lista siguiente es el contrato propio de Daedalus. Los adaptadores pueden declarar extensiones bajo un prefijo sin reemplazar los comandos comunes.
+
+**Interacción.** Una barra al principio del borrador abre el menú. Filtrar por nombre o descripción, navegar con ↑/↓, completar con Tab, confirmar con Enter y cerrar con Escape. Mayús+Enter inserta una línea. Reconocer solo entradas explícitas del usuario. Una ruta, una cita, un archivo pegado o la respuesta de un agente nunca ejecutan órdenes. Mostrar el motivo si falta una capacidad.
+
+| Comandos | Acción prevista |
+|---|---|
+| `/goal <objetivo>` · `/goal` | Establecer un objetivo persistente o consultar y gestionar el existente. `/goal pause`, `/goal resume`, `/goal edit` y `/goal clear` también están disponibles como controles. |
+| `/plan` · `/review` · `/test` | Preparar un plan, solicitar revisión o ejecutar las pruebas autorizadas de la tarea. |
+| `/new` · `/resume` · `/fork` · `/compact` · `/clear` | Crear, retomar, bifurcar o resumir el hilo. Limpiar el contexto visible conserva el historial y la memoria. Un hilo derivado no hereda tareas activas ni permisos. |
+| `/model` · `/agents` · `/permissions` · `/mcp` | Elegir modelo, configurar el equipo, revisar permisos y ver conexiones MCP. |
+| `/status` · `/memory` · `/help` | Consultar tarea, objetivo, proveedor, cuotas conocidas, fuentes del grafo y catálogo de comandos. |
+| `/git` · `/diff` · `/commit` · `/terminal` | Abrir Git, ver diferencias solo en Git, preparar el mensaje de commit o abrir la terminal del proyecto. Ningún comando publica por sí solo. |
+| `/init` · `/stop` | Proponer un archivo de instrucciones para revisión o detener la ejecución activa del hilo. |
+
+![Menú filtrable de comandos al escribir una barra](Comandos.png)
+
+**Ciclo de /goal.** Por ejemplo, `/goal Corrige el reloj para que 65 segundos se vean como 01:05 y pasen las dos pruebas`. Legion registra la meta y sus criterios de aceptación, prepara pasos y ejecuta los permitidos hasta verificar el resultado o encontrar un bloqueo. El objetivo sigue vinculado al proyecto y al hilo que lo inició aunque otro proyecto esté seleccionado. No se convierte en una instrucción global. Inicialmente habrá un objetivo activo por hilo y una operación de escritura por proyecto.
+
+1. Mostrar progreso, última evidencia, próximos pasos, límites de tiempo, intentos y coste cuando se conozca. Un mensaje posterior puede aclarar el objetivo. Cambiar los criterios invalida únicamente los pasos afectados.
+2. Continuar con el siguiente paso autorizado al recibir el resultado anterior. Pausar ante un presupuesto agotado, falta de progreso, permiso pendiente, conflicto o efecto incierto. Mantener el control de parada disponible.
+3. Guardar un punto de control al completar cada paso. Reanudar desde el último resultado comprobado después de reconciliar el repositorio. Al cambiar de coordinador, conservar objetivo y presupuesto. Una nueva sesión de escritorio necesita autorización.
+4. Declarar el objetivo cumplido con evidencias aplicables a la revisión actual. Si queda una decisión manual, indicarla. Quitar el objetivo detiene su continuidad y conserva los cambios, la conversación y las evidencias. No supone aprobar un parche, commit o push.
+
+![Objetivo activo y controles del hilo en Reloj](Objetivo.png)
+
+**Alcance de la maqueta.** Dos proyectos y un selector de demostración permiten cambiar de contexto, editar texto en memoria y manejar objetivos de ejemplo. La maqueta limita los objetivos a uno por proyecto y conserva el estado mientras la página siga abierta. Los comandos de agentes y sistema solo muestran su intención. No ejecutan herramientas reales. El contenido de la simulación se reinicia al recargar la página.
+
+## 2. Tres clientes nativos, un motor
+
+Legion mantiene la lógica compartida. Cada cliente implementa ventanas, menús, accesibilidad, atajos, selectores de archivo y presentación de la terminal con las herramientas del sistema. La misma batería de pruebas valida los tres clientes.
+
+| Cliente | Interfaz y experiencia | Integración de escritorio | Entrega prevista |
+|---|---|---|---|
+| **macOS** | SwiftUI y AppKit. [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass) en barras, navegación y controles compatibles. Fondos legibles para texto, terminal y diferencias. Respetar reducción de transparencia, contraste y modo claro u oscuro. | [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace) para abrir y revelar en Finder. Terminal sobre PTY. | Aplicación .app para Apple Silicon en la primera validación. Preparar firma y notarización para distribución. |
+| **Windows** | C# y [WinUI 3](https://learn.microsoft.com/windows/apps/winui/winui3/) con Fluent, navegación por teclado y escalado del sistema. | Explorador de archivos, aplicaciones predeterminadas y terminal con [ConPTY](https://learn.microsoft.com/en-us/windows/console/pseudoconsoles). | Paquete MSIX. Probar instalación, actualización y detección de CLI en una cuenta nueva. |
+| **Linux** | Rust y [GTK 4](https://gtk-rs.org/gtk4-rs/). Tema, escala y atajos del entorno. | Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora. | Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado. |
+
+**Orden propuesto.** Validar la experiencia completa primero en Mac. Desde M0 se comprueban compilación y comunicaciones en los tres sistemas. Las aplicaciones Windows y Linux forman parte del producto. La paridad se declara por función comprobada, especialmente en Computer Use. El coste de mantener tres interfaces se limita compartiendo los contratos y la lógica, con pruebas específicas para cada plataforma.
+
+## 3. Qué hace cada pieza
+
+| Pieza | Responsabilidad |
+|---|---|
+| **Daedalus** | Presenta el chat, recoge decisiones del usuario y muestra archivos, Git, terminal y resultados. Conserva el hilo al cambiar de vista. |
+| **Coordinador intercambiable** | Un agente externo como OpenCode o el propio ciclo de herramientas de Legion con un modelo compatible. Interpreta el objetivo, propone un ejecutor y revisa las evidencias. Legion valida cada acción. |
+| **Adaptadores de modelos** | Traducen mensajes y resultados de herramientas entre el formato común de Legion y cada API o servicio local. Las peculiaridades de un proveedor terminan en su adaptador. |
+| **Memoria de Legion** | Conserva el conocimiento del proyecto, relaciona decisiones con evidencias y selecciona el contexto que el usuario autoriza a compartir. |
+| **Legion** | Comprueba alcance y permisos, registra la tarea, supervisa procesos, administra Git, ejecuta pruebas y conserva evidencias. Puede funcionar desde terminal antes de que exista la interfaz. |
+| **Ejecutores** | OpenCode, Codex, Claude Code, Antigravity y cualquier otro adaptador apto. Cada uno recibe el encargo, los archivos necesarios y los límites. Las herramientas oficiales conservan su propio inicio de sesión. |
+| **Computer Use de Legion** | Observa y actúa sobre una aplicación autorizada. Ofrece las mismas operaciones a agentes compatibles, con adaptadores por sistema. Un modelo con visión puede interpretar imágenes si el usuario lo permite. |
+
+La aplicación, la cola y el historial se mantienen en el equipo. El uso de un proveedor externo puede enviarle texto, código o capturas. Antes de delegar se indica qué proveedor participa y qué puede recibir. Ollama es opcional y directo. Esta versión se ejecuta sin infraestructura remota ni otros proyectos del usuario.
+
+### Comunicación local
+
+```text
+Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
+       └────────────────────┴────────────────────┴───────────────────┘
+                                │
+             Comandos, resultados y eventos versionados
+                                │
+                         Legion · Rust
+                    ┌───────────┴────────────┐
+            Estado del proyecto         Coordinación
+              SQLite y grafo          ┌──────┴────────┐
+              Git y terminal       Agente MCP    Modelo por API
+              Computer Use         opcional      local o externa
+                    └───────────┬────────────┘
+                  Herramientas sujetas a permisos
+                   Ejecutores y pruebas de Legion
+```
+
+- **Un propietario de la cola.** El cliente arranca un proceso local de Legion bajo la cuenta del usuario. La CLI de diagnóstico usa el mismo contrato. El motor controla la base de datos, los bloqueos y los procesos hijos. Evitar lanzar dos propietarios para el mismo perfil.
+- **Canal privado.** Propuesta de transporte local con sockets Unix en macOS y Linux y tuberías con nombre en Windows, restringidos a la cuenta y la sesión. Los clientes negocian versión y capacidades antes de escribir. No hay un puerto HTTP de la aplicación.
+- **Coordinador externo opcional.** Si se elige la CLI de OpenCode como coordinador, esta inicia el puente de Legion mediante [entrada y salida estándar](https://opencode.ai/docs/mcp-servers/). El puente valida la identidad de sesión y reenvía solicitudes acotadas al motor. No hereda los permisos del cliente de escritorio. Los ejecutores no reciben capacidad de delegación recursiva.
+- **Coordinación directa.** El motor también puede entregar el contexto a un modelo por API, validar sus llamadas a herramientas y devolverle resultados. Este camino funciona sin OpenCode ni un servidor MCP externo. Ambos caminos utilizan las mismas políticas y el mismo registro de operaciones.
+- **Historial.** Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.
+- **Separación de permisos.** Las decisiones de aprobar, aplicar un parche, crear un commit o publicar pertenecen al cliente del usuario. Un modelo no puede tomarlas a través del puente ni pulsarlas mediante Computer Use.
+
+### Estructura objetivo del repositorio
+
+```text
+daedalus/
+├── README.md                    Principios del proyecto y prueba de la cabra
+├── PLAN.md                      Decisiones, fases y aceptación
+├── COMPUTER_USE.md              Permisos, pruebas y límites
+├── Mapa.html                    Maqueta para revisar el diseño
+├── Interfaz-macOS.png           Vista de referencia
+├── Editor.png                   Edición temporal desde Archivos
+├── Objetivo.png                 Objetivo activo de ejemplo
+├── Comandos.png                 Menú del compositor
+├── Git.png                      Comparación dentro de Git junto al chat
+├── Equipo.png                   Reparto con la cabra y contexto del grafo
+├── Prueba-ventana.png           Ejemplo de resultado en el chat
+├── Cargo.toml                   Workspace del motor y herramientas
+├── Cargo.lock
+├── crates/
+│   ├── legion/                  Tareas, sesiones, políticas, SQLite y eventos
+│   │   ├── migrations/
+│   │   └── src/
+│   │       ├── goals/           Objetivos, límites, evidencia y reanudación
+│   │       ├── commands/        Registro y resolución de comandos por contexto
+│   │       ├── orchestration/   Equipos, roles, participación y relevos
+│   │       ├── providers/       Contrato de modelos, capacidades y adaptadores
+│   │       ├── agents/          Adaptadores de CLI y agentes externos
+│   │       ├── memory/          Grafo, procedencia, búsqueda y contexto
+│   │       ├── workspace/       Proyectos, documentos, Git, worktrees y parches
+│   │       ├── terminal/        Sesiones PTY o ConPTY del usuario
+│   │       └── testing/         Comandos, reintentos y evidencias
+│   ├── legion-protocol/         Mensajes tipados y compatibilidad entre versiones
+│   ├── legion-host/             Proceso local e IPC de cada sistema
+│   ├── legion-cli/              Diagnóstico, piloto y puente MCP
+│   └── legion-computer-use/     Sesiones, observaciones y acciones
+│       └── src/                 common/, macos/, windows/, linux/ y fake/
+├── apps/
+│   ├── macos/                   SwiftUI, AppKit y proyecto Xcode
+│   ├── windows/                 WinUI 3 y solución .NET
+│   └── linux/                   GTK 4 y Rust
+├── tests/
+│   ├── contracts/               Mismos mensajes y eventos para los tres clientes
+│   ├── integration/             Git, procesos y recuperación
+│   └── desktop/                 Aplicación de ensayo y pruebas por sistema
+└── piloto/                      D-001 reproducible con Node
+```
+
+Este árbol describe el objetivo. La entrega actual incluye también los primeros módulos de legion y legion-cli, SQLite, pruebas y un piloto temporal sin worktrees. La aplicación nativa no requiere Node para representar su interfaz. El caso D-001 sí lo utiliza.
+
+## 4. Archivos, Git y terminal
+
+### Explorador
+
+**Archivos** abre un editor temporal al pulsar un archivo de texto del árbol. Un enlace del chat solo selecciona el archivo y ofrece **Editar**, **Abrir con…**, **Mostrar en carpeta** y **Adjuntar al chat**. En Git, pulsar un cambio abre exclusivamente su comparación. Nada de lo que haga un agente abre el editor automáticamente.
+
+### Editor contextual
+
+![Editor temporal de un archivo con las pestañas de proyecto visibles](Editor.png)
+
+- **Entrada y salida.** Un documento activo por proyecto. La cabecera indica ruta, estado y acciones Guardar y Volver al chat. Escape vuelve al hilo. Se mantienen los adjuntos, el borrador y la posición. Cambiar de pestaña conserva el texto sin guardarlo ni enviarlo al modelo.
+- **Edición mínima.** Números de línea, resaltado de sintaxis, búsqueda, selección, deshacer y rehacer. Guardado explícito con ⌘S o Ctrl+S. El editor no se muestra en el arranque ni abre una pestaña de proyecto por archivo.
+- **Integridad.** Validar ruta y permisos de escritura antes de guardar. Conservar codificación y finales de línea. Comparar la huella leída con la versión en disco, escribir de forma atómica si coincide y actualizar Git sin preparar el cambio. Ante modificaciones externas o del agente, conservar el borrador y pedir resolución. No sobrescribir ni aplicar un parche obsoleto.
+- **Protección del trabajo.** Al sustituir un documento, cerrar el editor o cerrar el proyecto con texto pendiente, ofrecer Guardar, Descartar o Cancelar. Guardar no ejecuta código, no crea un commit ni comparte el archivo. Los binarios y formatos no admitidos se abren fuera de Daedalus.
+
+### Acciones del sistema
+
+La apertura externa usa los mecanismos de macOS, Windows o Linux. Si no hay asociación, ofrecer el selector de aplicación del sistema. **Mostrar en carpeta** revela el elemento en Finder, el Explorador de archivos o el gestor de Linux. Si se cancela una acción externa, conservar el chat tal cual.
+
+El menú contextual ofrece **Abrir con…**, **Mostrar en carpeta**, copiar ruta y adjuntar al chat. El arrastre añade una referencia visible que puede retirarse antes de enviar. Respetar la raíz elegida, enlaces simbólicos y exclusiones de secretos. Añadir crear, renombrar, mover y enviar a la papelera con confirmación cuando corresponda.
+
+### Control de versiones al estilo de VS Code
+
+**La comparación de cambios se muestra exclusivamente dentro de la pestaña Git.** Al pulsar **Revisar cambios** desde el chat se activa Git, se selecciona el archivo correspondiente y se expande la barra lateral si hace falta. El diff ocupa el espacio de Git y se cierra al volver a Archivos. En pantallas estrechas se utiliza el formato unificado. El terminal inferior queda reservado para la consola.
+
+![Comparador en la pestaña Git con el chat y el borrador intactos](Git.png)
+
+| Momento | Vista y acción | Garantía |
+|---|---|---|
+| Trabajo del agente | **Revisar cambios** compara la revisión base con la propuesta aislada. El usuario elige **Aplicar**, **Pedir cambios** o **Descartar**. | Aplicar deja el cambio en el árbol de trabajo sin preparar. Descartar conserva la copia principal. |
+| Cambios propios o aplicados | La pestaña **Git** separa *Cambios* y *Preparados*. Muestra añadidos, modificados, eliminados, renombrados y archivos nuevos. | Puede usarse sin agentes conectados. Una modificación local no bloquea la gestión normal de Git. |
+| Diferencias | Dentro de Git, seleccionar un cambio compara el índice con la copia local o HEAD con el índice. Vista en paralelo o unificada según el ancho. | El mismo archivo puede aparecer en las dos listas. Marcar los binarios y explicar cuándo no hay comparación de texto. |
+| Preparar y confirmar | Preparar o retirar por archivo. Editar el mensaje y crear un commit desde la propia barra lateral. | Comprobar de nuevo el índice. Confirmar exclusivamente lo preparado, sin añadir archivos implícitamente. Los errores de firma o hooks quedan visibles. |
+| Sincronizar | Historial, ramas, fetch, pull y push como operaciones independientes. Ofrecer ayuda con conflictos. | Commit y publicación son decisiones separadas. Un conflicto conserva los archivos para revisión. |
+
+El primer cliente debe permitir el flujo completo hasta **commit local**. Después se incorporarán preparación por fragmentos, mensajes sugeridos, historial gráfico y sincronización. Referencias de comportamiento y semántica de Git en [VS Code](https://code.visualstudio.com/docs/sourcecontrol/staging-commits), [git diff](https://git-scm.com/docs/git-diff) y [git commit](https://git-scm.com/docs/git-commit).
+
+### Terminal
+
+El usuario elige el intérprete instalado, la raíz del proyecto o la copia de una tarea. Mostrar siempre la ruta y rama. Admitir entrada interactiva, redimensionado, interrupción y cierre de sesión. Separar el terminal del usuario de los procesos y registros de los agentes. Los mensajes de IA nunca se pegan ni ejecutan automáticamente en su sesión.
+
+## 5. Independencia del proveedor
+
+**Decisión de arquitectura.** La identidad de un proyecto, un hilo, una tarea o una prueba la crea Legion. El identificador remoto es opcional, se guarda por adaptador y puede caducar sin invalidar el trabajo. Las credenciales y los formatos privados permanecen en la integración que los necesita.
+
+### Contratos del motor
+
+| Contrato propuesto | Qué ofrece | Qué queda en Legion |
+|---|---|---|
+| `ModelProvider` | Identificar modelos, declarar capacidades, generar una respuesta, transmitir eventos y cancelar si se admite. | Selección de contexto, presupuesto, validación de llamadas y tratamiento de errores. |
+| `Coordinator` | Proponer un plan, encargar tareas y revisar resultados. Puede ser un agente externo o el ciclo de Legion sobre un modelo. | Cola, políticas, historial de operaciones y decisión de continuar. |
+| `AgentExecutor` | Ejecutar una tarea acotada y devolver eventos, cambios y evidencias. | Worktree, pruebas, verificación de alcance y aprobación. |
+
+Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar los clientes nativos, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.
+
+### Detección de capacidades
+
+Al configurar un destino, registrar por modelo el uso de herramientas, visión, límite de contexto, salida estructurada, llamadas paralelas y respuesta progresiva. Cada capacidad tiene estado **verificada**, **no disponible** o **desconocida**. Combinar la declaración del adaptador con una prueba mínima autorizada sin información del proyecto. Revalidar si cambia el modelo o la versión.
+
+- Con solo texto se permiten conversación y resumen. Para coordinar automáticamente hace falta demostrar una llamada válida y la recepción de su resultado. Una respuesta en texto libre nunca se convierte por sí sola en una orden.
+- Sin visión se omiten las imágenes y puede usarse información accesible autorizada. Sin paralelismo se serializan llamadas. Sin streaming se muestra el resultado al terminar. Si la ventana de contexto es pequeña, reducir primero los fragmentos secundarios.
+- Si falta una capacidad esencial, pausar esa función, explicar el motivo y ofrecer un destino compatible. La selección de un modelo nunca concede permisos nuevos.
+
+### Quién coordina y quién trabaja
+
+**Modo por proyecto.** En Proyecto → Equipo se elegirá entre **Directo** y **Equipo**. En Directo solo se muestra un selector de agente. El proyecto puede usar exclusivamente Claude Code, Codex, Antigravity u OpenCode. No hace falta una API de coordinación. Legion no reparte tareas, no cambia de agente automáticamente ni copia la conversación a otro proveedor. La herramienta seleccionada conserva sus propios permisos. Si falta el ejecutable, se muestra cómo configurarlo. La CLI actual hereda la terminal. La integración nativa del chat queda pendiente.
+
+**Esfuerzo por proyecto.** El selector Manual / Automático conserva los ajustes de ambos modos. En automático, tres niveles de complejidad determinan el esfuerzo del modelo principal y, si existe, del ejecutor. La vista previa muestra el motivo y permite cambiar un nivel solo para ese encargo. El historial conserva la decisión en las rutas gestionadas por Legion. En el chat de terminal, el cálculo se realiza con el mensaje inicial de la sesión. La futura interfaz nativa podrá recalcularlo al enviar cada tarea. [Comandos y límites actuales](README.md#esfuerzo-por-proyecto).
+
+**Directo con roles nativos.** Al elegir Solo Claude, el usuario puede mantener los ajustes originales, elegir modelo principal o añadir un ejecutor. Opus puede coordinar y Sonnet ejecutar dentro de una única sesión de Claude Code. El control de participación permite pedir que el principal también implemente. Se configura mediante el comando `mode direct claude --model opus --executor sonnet`. Cada rol admite su propio esfuerzo. En modo de un solo modelo se ocultan el segundo selector y el control de participación. El chat individual deshabilita Agent. La CLI permite probar ambos perfiles con `claude-test`. [Resultados verificados](piloto/CLAUDE.md). Las demás CLI conservan el modo directo básico.
+
+**Project Discovery en macOS.** [D-014](piloto/DISCOVERY.md) integra detección, verificación aislada y selección de dependientes declarados en la CLI y el ciclo. Se probaron Rust, Python y Node en automático, manual y asistido. Go requiere validación con su toolchain. Quedan los verificadores de otros ecosistemas, el análisis de CI y la inferencia de dependencias.
+
+**Codex como ejecutor en macOS.** El [piloto D-013](piloto/CICLO.md#d-013) comprobó la delegación real desde OpenCode Go a Codex con esfuerzo bajo y un intento. Las pruebas pasaron y Clippy detuvo el ciclo. Queda por comprobar la revisión real de DeepSeek sobre un parche de Codex.
+
+**Ciclo mixto D-012 en macOS.** OpenCode Go con DeepSeek V4.1 Flash Fast planifica y revisa. Claude Code con Sonnet implementa. Legion comprueba el parche en una copia y espera la aprobación humana. [Ensayo reproducible](piloto/CICLO.md#d-012). La variante gratuita devolvió HTTP 429 antes de delegar.
+
+**Primera ruta comprobada en Equipo.** OpenCode Go redactó el encargo D-001. Claude Code propuso los argumentos de padStart y Legion comprobó las dos pruebas en una copia temporal. El comando `delegate` también admite encargos de texto. La revisión del parche sigue en manos del usuario. La planificación de varios pasos y los relevos arbitrarios quedan pendientes.
+
+**En Equipo hay dos decisiones independientes.** Primero se elige qué conexión coordina el proyecto. Después se decide si esa misma conexión puede asumir trabajo. Una conexión puede ser una CLI, un modelo servido por una API o un modelo local. OpenCode Go es el ejemplo de configuración personal. Legion no exige su presencia ni mantiene una lista cerrada de coordinadores.
+
+En **Proyecto → Equipo**, Daedalus muestra el coordinador, un interruptor **Permitir que el coordinador también trabaje** y la lista de participantes disponibles. El compositor permite ajustar esas opciones solo para el encargo actual. Al terminar se recupera la configuración del proyecto. Si cambia el coordinador se vuelve a calcular el reparto aplicando la misma regla al nuevo responsable.
+
+| Modo | Qué hace el coordinador | Quién puede recibir trabajo |
+|---|---|---|
+| **Solo coordinar** · valor inicial propuesto | Descompone la solicitud, distribuye, supervisa el progreso y resume los resultados. | Otros participantes habilitados. El coordinador queda excluido de la implementación, la revisión técnica y las pruebas como agente. |
+| **Coordinar y participar** | Mantiene la coordinación y puede asumir una subtarea si conviene. | Los participantes habilitados y el propio coordinador en un contexto de trabajo separado. Participar es una posibilidad, nunca una obligación. |
+
+El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando al modelo elegido en ambos modos. Los permisos para modificar archivos, ejecutar pruebas, usar Computer Use o enviar información siguen siendo independientes. Permitir participar no otorga permisos de escritura.
+
+![Configuración de equipo con la cabra en ambos papeles y el contexto de la tarea](Equipo.png)
+
+**Ejemplos de reparto**
+
+| Configuración | Ejemplo de recorrido válido |
+|---|---|
+| OpenCode coordina y participa con Claude Code | OpenCode prepara una prueba, Claude Code implementa y devuelve la corrección a OpenCode para la revisión técnica. |
+| OpenCode solo coordina con Claude Code | Claude Code implementa. Legion ejecuta las comprobaciones autorizadas. OpenCode comunica el resultado. Una revisión independiente queda pendiente si no hay otro revisor. |
+| Cabra 🐐 coordina a Codex, Claude Code y Antigravity | Codex implementa, Claude Code revisa y Antigravity reproduce el fallo. Si se permite participar a la cabra, también puede corregir una prueba o encargarse de otra subtarea. |
+| Directo con una conexión | Abrir solo la CLI del agente en la carpeta elegida y conservar la selección al reiniciar. |
+| Equipo con una conexión disponible | Con participación activa, puede coordinar y ejecutar en contextos distintos si tiene capacidad. En modo exclusivo se conserva el plan y se ofrece activar la participación o añadir otro agente. |
+
+**Reglas de Legion**
+
+1. Resolver configuración de proyecto y excepción de tarea. Guardar la política efectiva, el coordinador y la lista de destinos permitidos junto a la tarea. Los trabajos ya iniciados no cambian de rol a mitad de una operación.
+2. Filtrar por disponibilidad, permisos y capacidades. Excluir en modo exclusivo la identidad del coordinador, también si se accede mediante otro alias del mismo perfil. Si no queda un destino válido, pausar y explicar qué falta. Nunca cambiar de modo ni enviar a un proveedor nuevo en silencio.
+3. Para un modelo por API, Legion proporciona el ciclo de herramientas para la coordinación y otro contexto acotado para el trabajo. Una CLI externa puede recibir el mismo encargo mediante su adaptador. Ninguna marca tiene un papel reservado. Si un modelo solo ofrece texto, puede asistir en tareas de texto, pero no dirigir el flujo autónomo hasta validar el uso de herramientas.
+4. Si el coordinador participa, crear una subtarea con identidad, contexto, permisos y presupuesto propios dentro del presupuesto global. No se repite el mensaje de coordinación ni se da al trabajador poder para generar otros coordinadores. La autorrevisión se identifica como tal y nunca cuenta como revisión independiente.
+5. Cada participante puede solicitar un relevo mediante una herramienta o una respuesta estructurada. Legion valida el siguiente destino, detiene la escritura anterior y entrega objetivo, cambios, fuentes, pruebas y pendientes. El historial conserva origen, destino y motivo. Se puede volver a un agente anterior si hay trabajo nuevo. Bloquear una petición duplicada o un ciclo sin progreso.
+6. Si un participante se desconecta, conservar los resultados y reanudar únicamente el trabajo pendiente con un destino permitido. La cuenta y la cuota de cada integración son propias. El uso de una CLI oficial depende del acceso autorizado para esa herramienta. No se exige tener cuatro claves API para configurar un equipo.
+
+**La cabra también trabaja.** Una API compatible puede planificar y, si el usuario lo permite, utilizar las herramientas que Legion le expone para ejecutar una parte del plan. El contrato de integración es el mismo que para el resto del equipo.
+
+### Cambio de modelo o coordinador
+
+1. Detener nuevas delegaciones y comprobar el estado de cada operación en curso. Esperar a que termine, cancelarla de forma verificable o marcarla como incierta. Nunca repetir una acción incierta automáticamente.
+2. Guardar un punto de control con el objetivo, hilo local, revisión base, huella del parche, operaciones completadas, pruebas, decisiones y pendientes. Cerrar cualquier sesión de Computer Use.
+3. Elegir destino, verificar sus capacidades y presentar al usuario el contexto que recibiría. Al pasar de local a externo, solicitar autorización para compartir los datos. Mantener el destino anterior si se cancela antes del envío.
+4. Crear una sesión nueva en el destino y aportar solo el contexto permitido. Conservar los identificadores locales y la clave de cada operación. La sesión privada anterior y sus credenciales no se transfieren.
+5. Reconciliar repositorio, evidencias y tareas antes de continuar. Si el parche ya está verificado, reanudar en revisión. El cambio de modelo no implica ejecutar otra vez ni aprobar.
+
+**Prueba de la cabra 🐐.** Un adaptador ficticio debe poder relevar al coordinador inicial con OpenCode desactivado y sin red. El perfil de solo texto puede explicar el último fallo. El perfil con herramientas puede consultar las pruebas pendientes y proponer la siguiente acción. Ninguno puede confirmar cambios por el usuario.
+
+### Primeros adaptadores
+
+| Conexión | Uso previsto | Validación necesaria |
+|---|---|---|
+| [OpenCode](https://opencode.ai/docs/cli/) con [Go](https://opencode.ai/docs/console/go/) u otro proveedor compatible | Como ejemplo, API Go para el modelo y CLI de OpenCode como agente. Ambos caminos son opcionales y se prueban por separado. | Comprobar que el modelo seleccionado llama correctamente a las herramientas. |
+| [Codex CLI](https://developers.openai.com/codex/noninteractive/) | Implementación, revisión o coordinación si el perfil supera el contrato correspondiente. | Verificar permisos, cancelación, acceso y lectura de resultados. |
+| [Claude Code](https://code.claude.com/docs/en/cli-reference) y [Antigravity CLI](https://antigravity.google/docs/cli/headless/) | Trabajo, revisión y relevos entre CLI oficiales. El rol de coordinación se habilita tras comprobarlo por adaptador. | Integrar y probar cada adaptador por separado, sin depender de funciones exclusivas de sus aplicaciones gráficas. |
+| API configurable | Conexión directa al modelo mediante un adaptador para su protocolo, con URL, modelo y referencia a credenciales. | Probar conversación, herramientas y cancelación sin instalar OpenCode. Una URL por sí sola no garantiza compatibilidad. |
+| [Ollama](https://docs.ollama.com/api/chat) | Modelo local optativo para chat, ejecución, revisión o coordinación según capacidades. Interpretación de imágenes solo con modelos compatibles y validados. | Si está ausente, el chat y el resto de agentes siguen disponibles. |
+
+**Reparto de funciones.** El coordinador solicita una delegación mediante `task_delegate`. Los participantes proponen relevos mediante `task_handoff`. Legion comprueba el identificador de solicitud, el ejecutor, el alcance y la prueba autorizada. Devuelve un identificador de tarea. Las consultas `agents_list`, `task_status` y `task_result` muestran capacidades y evidencias sin volver a ejecutar la tarea.
+
+**Pruebas ordinarias.** Compilar, reproducir el fallo, ejecutar las pruebas autorizadas y revisar el parche. Ante un error atribuible al cambio, devolver al ejecutor la salida mínima necesaria y repetir dentro del presupuesto acordado. Un resultado sin verificar se identifica como tal.
+
+**Pruebas de ventana y ajustes.** Si hay que interactuar con una interfaz, Legion propone una sesión de [Computer Use](COMPUTER_USE.md) limitada a la aplicación objetivo. Tras autorizarla, puede abrirla, observar los controles, hacer clic, escribir, comprobar el resultado y devolver evidencias al hilo. Cambiar una preferencia requiere un permiso específico para ese ajuste. El usuario siempre puede detener la sesión.
+
+**Cuentas y costes.** Cada herramienta mantiene su inicio de sesión. No se extraen credenciales, no se suman cuotas y no se cambia a facturación por API automáticamente. Un límite detiene el intento y permite elegir otro destino autorizado. Sin información oficial se muestra «Cuota desconocida». Antes de distribuir se revisan las condiciones de [OpenAI](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan), [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) y [Google](https://antigravity.google/docs/faq/).
+
+## 6. Memoria de grafos por proyecto
+
+**Pregunta de referencia.** «¿Por qué tocamos el reloj y cómo sabemos que quedó bien?» Legion debe poder responder en otro hilo, aunque el proveedor original ya no esté disponible. La respuesta enlaza la incidencia, el cambio y el resultado que lo demuestra. Si una prueba corresponde a una versión anterior, se indica expresamente.
+
+### Modelo de conocimiento
+
+```text
+D-001 ── detectó ──► 65 s se mostraban como 01:5
+  │
+  ├── motivó ──────► decisión de usar dos cifras en los segundos
+  ├── modificó ────► src/duracion.mjs ── en ──► parche P1
+  └── verificó ────► dos pruebas correctas ── sobre ──► parche P1
+                                                      │
+                     commit local ◄── si se confirma ─┘
+```
+
+El ejemplo distingue una propuesta de un commit real. El vínculo al commit solo se crea tras comprobar qué contenido se confirmó. Una ejecución correcta sobre P1 tampoco prueba automáticamente una versión posterior.
+
+| Capa | Datos y reglas |
+|---|---|
+| Conversación | Mensajes visibles y resúmenes vinculados al proyecto y al hilo. El usuario decide cuánto conservar. |
+| Grafo | Nodos para tareas, errores, archivos, símbolos, decisiones, parches, commits, agentes y resultados de pruebas. Relaciones dirigidas como `MODIFICA`, `DEPENDE_DE`, `VERIFICADO_POR`, `REEMPLAZA` y `CONTRADICE`. |
+| Búsqueda | [SQLite FTS5](https://www.sqlite.org/fts5.html) para nombres y texto cuando esté disponible, con búsqueda básica de respaldo. [Consultas recursivas](https://www.sqlite.org/lang_with.html) para recorrer relaciones con límite de profundidad y control de ciclos. |
+| Semántica opcional | Embeddings locales posteriores para recuperar conceptos afines. Son un índice reconstruible. Cambiar de modelo de embeddings no altera los hechos guardados. |
+
+### Cómo se registra y recupera
+
+1. **Registrar.** Los eventos de Git y las pruebas aportan hechos observados. Una decisión explícita del usuario queda diferenciada de una inferencia sugerida por un modelo. Guardar origen, fecha, revisión o huella y evidencia para nodos y relaciones. Deduplicar por proyecto y evento.
+2. **Mantener la vigencia.** Al cambiar el contenido relevante, marcar la evidencia anterior como histórica hasta verificar el nuevo contenido. Si se reemplaza una decisión, registrar el vínculo y mantener la anterior fuera del contexto vigente. Ante contradicciones abiertas, mostrar ambas fuentes.
+3. **Buscar.** El constructor de contexto empieza por el proyecto activo, la pregunta, los archivos y la revisión actual. Busca coincidencias y expande inicialmente hasta dos saltos. Evita ciclos, deduplica y da prioridad a instrucciones actuales y hechos verificables. Una inferencia no se presenta como decisión del usuario.
+4. **Entregar.** Incluir objetivo, restricciones, decisiones pertinentes, pruebas y trabajo pendiente dentro del presupuesto del modelo. Mostrar **Ver fuentes** y permitir excluir recuerdos. El material recuperado informa al modelo y jamás autoriza herramientas, credenciales ni cambios de permisos.
+5. **Controlar.** Permitir consultar, corregir, fijar, exportar e importar los registros del proyecto en JSON versionado. Al eliminar un recuerdo, retirar sus relaciones e índices derivados, invalidar los resúmenes afectados y evitar que el mismo evento lo regenere. El borrado local no retira información enviada previamente a terceros.
+
+La memoria se aísla por identificador local de proyecto, incluso si hay dos repositorios con el mismo nombre o ruta relativa. Los índices respetan el mismo aislamiento. Quedan fuera secretos, credenciales, capturas sin permiso y razonamiento privado. El visor navegable del grafo y los embeddings se incorporarán después de validar la recuperación textual y por relaciones. El chat sigue siendo la pantalla principal.
+
+## 7. Estado y recuperación
+
+**Flujo de una tarea** · En cola → Preparando → Ejecutando → Verificando → En revisión → Aplicada o descartada.\
+**Estados alternativos** · Esperando permiso, bloqueada, interrumpida, fallida o cancelada. Un chat normal puede terminar con una respuesta sin crear una tarea.
+
+| SQLite | Datos mínimos |
+|---|---|
+| `projects`, `sessions`, `messages` | Raíz, rama, título, hilo local, mensajes visibles y referencias a adjuntos. Eliminación del historial por conversación. |
+| `team_profiles`, `task_policies`, `handoffs` | Coordinador, participación, excepción de tarea, integrantes autorizados, origen, destino, motivo y huella de cada entrega. |
+| `workspace_tabs`, `drafts` | Proyecto, raíz, rama, hilo, panel y documento activo. Recuperación local de borradores según preferencias. Sin mezclar contextos de trabajo. |
+| `goals`, `goal_steps` | Proyecto, hilo, objetivo, criterios, estado, límite, intento, puntos de control, tarea vinculada y evidencias. |
+| `provider_sessions`, `checkpoints` | Vínculos opcionales del hilo local a sesiones externas. Último estado coherente, operaciones realizadas y pasos pendientes. |
+| `memory_nodes`, `memory_edges`, `memory_sources` | Proyecto, entidades, relaciones tipadas, origen, revisión, vigencia y nivel de verificación. Claves compuestas que impiden enlaces entre proyectos. |
+| `tasks`, `attempts` | Objetivo, alcance, clave de deduplicación, ejecutor, revisión base, worktree y tiempos. Una escritura activa por proyecto inicialmente. |
+| `events`, `artifacts` | Secuencia ordenada, parche, resultado de pruebas y referencias a evidencias autorizadas. Cambios de estado y evento en la misma transacción. |
+| `approvals`, `desktop_sessions` | Tipo de decisión, objetivo, vigencia, huella del parche o ventana autorizada. Los permisos de escritorio activos caducan al cerrar el proceso. |
+
+- **Cambios locales.** Si hay trabajo pendiente en el árbol principal, se permite conversar, inspeccionar y usar Git. El piloto de escritura necesita una base limpia. No apartar cambios automáticamente.
+- **Aislamiento.** Un [worktree de Git](https://git-scm.com/docs/git-worktree) separa las copias de trabajo, pero comparten metadatos. Aplicar también restricciones de escritura del ejecutor. Validar rutas, archivos nuevos y enlaces. Si no se puede acotar la escritura, limitar a lectura.
+- **Aplicación de parches.** Bloquear la operación, comprobar rama, HEAD, limpieza y huella del parche. Validar con `git apply --check`. Una base modificada exige revisar de nuevo. D-001 opera sobre un archivo. D-011 admite varios archivos Rust existentes.
+- **Interrupción.** Detener procesos propios y acciones de escritorio, verificar su salida y liberar los bloqueos. Si hay dudas, conservar las evidencias y recuperar como interrumpida. Nunca repetir acciones o consumos a ciegas al reiniciar.
+- **Privacidad.** Datos del usuario separados del repositorio. Guardar la conversación visible según sus preferencias. Excluir tokens, claves, trazas internas y capturas completas del historial por defecto.
+
+### Memoria portable y copias de seguridad por proyecto · D-015
+
+**Planificado.** Hoy Legion identifica cada proyecto por su ruta absoluta y guarda el estado local en SQLite. El objetivo es que, después de formatear el equipo o cambiar de sistema operativo, el usuario pueda recuperar el código y retomar el trabajo desde la última copia válida. Esta función tendrá prioridad sobre el acceso remoto y los clientes móviles. Funcionará sin cuenta de Daedalus, servidor propio ni K3S.
+
+#### Identidad y contenido
+
+- Asignar un UUID estable a cada proyecto y migrar las relaciones existentes en una transacción, con copia previa y opción de reversión. Registrar por separado la ruta de cada equipo. Al mover un proyecto, vincular su UUID a la carpeta nueva. Si una copia es una bifurcación, ofrecer una identidad nueva. Nunca fusionar proyectos por nombre o por compartir un remoto.
+- Permitir exportar un solo proyecto y hacer copias de todos. Incluir un manifiesto versionado, fecha, UUID, revisión de Git, inventario y huellas de integridad. Exportar en JSON versionado la memoria del grafo con sus fuentes, las conversaciones visibles conservadas por Daedalus, objetivos, decisiones, tareas, evidencias, parches pendientes, perfiles de agentes y ajustes de Project Discovery. Reconstruir los índices al importar.
+- Ofrecer una opción explícita para incluir el repositorio, historial de Git, cambios preparados y sin preparar y archivos nuevos seleccionados. Mostrar qué queda fuera antes de guardar. Si se respalda solo la memoria, indicar que habrá que recuperar el código por separado. Excluir credenciales, sesiones de autenticación, permisos activos, secretos y cachés. No prometer la recuperación de conversaciones que solo conserve un proveedor externo.
+
+#### Protección y destinos
+
+Crear instantáneas consistentes con la API de copia de SQLite y exportar desde ellas solo los datos del alcance elegido. Mantener la base activa en el disco local. Cifrar y autenticar cada paquete antes de enviarlo al destino. Proporcionar una clave de recuperación que pueda guardarse fuera del equipo y advertir si su pérdida impediría restaurar la copia.
+
+Empezar por carpetas locales, discos externos y carpetas sincronizadas por el usuario. Añadir después WebDAV/Nextcloud, NAS y almacenamiento compatible con S3. Distinguir una copia local de una transferencia externa confirmada. Avisar si la única copia sigue en el disco de origen.
+
+Ofrecer copia manual y programación configurable, inicialmente cada seis horas con treinta días de retención al activarla. Validar cada paquete antes de rotar versiones. Conservar la última copia válida si falla el destino o se interrumpe la escritura. Mostrar fecha, alcance, destino y resultado de la última verificación.
+
+#### Restauración y aceptación
+
+Desde el primer inicio o desde Ajustes, elegir la copia, desbloquearla, comprobar integridad, versión y rutas en una carpeta temporal y previsualizar el contenido. Permitir restaurar en otra ubicación sin sobrescribir trabajo existente. Volver a autenticar los proveedores. Marcar los trabajos activos como interrumpidos y volver a comprobar la base y el parche antes de solicitar otra aprobación. No ejecutar comandos importados ni reanudar tareas automáticamente.
+
+D-015 simulará una instalación limpia con dos proyectos del mismo nombre. Restaurar uno en otra ruta, comparar su grafo, historial y archivos con el origen y comprobar que el otro permanece intacto. Repetir la importación sin duplicados. Probar una clave incorrecta, una copia truncada, una versión incompatible, un destino desconectado y una base de Git distinta. Ningún fallo debe alterar el proyecto existente ni perder la última copia válida. Repetir entre macOS, Windows y Linux al disponer de los clientes.
+
+### Estado actual de la aprobación
+
+El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan mediante una transacción SQLite que conserva el otro rol. El [ciclo D-011](piloto/CICLO.md) incorpora planificación, delegación, compilación, pruebas, revisión, corrección acotada y decisión humana en la CLI. D-014 amplía la verificación a proyectos mixtos en macOS. El usuario marca el alcance antes de iniciar. El verificador usa una copia temporal filtrada y conserva el original hasta la aprobación. Las propuestas se identifican mediante una huella y se resuelven una sola vez por proyecto. Quedan pendientes los otros sistemas operativos, los cambios estructurales de archivos y la integración del ciclo en el chat nativo.
+
+## 8. Hoja de ruta y criterios de entrega
+
+| Hito | Entrega | Criterio de aceptación |
+|---|---|---|
+| **M0 · Base** | Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma. | Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo. |
+| **M1 · Motor** | SQLite, Git, grafo local, constructor de contexto y adaptadores simulados de agentes y escritorio. | D-001 pasa en una copia de ensayo. D-004 recupera fuentes entre hilos sin cruzar proyectos. Duplicar, cancelar o reiniciar no lanza dos veces el mismo encargo. Denegar Computer Use produce cero acciones. Probar objetivos persistentes y aislamiento entre proyectos con agentes simulados. |
+| **M1.1 · Portabilidad y recuperación** | UUID por proyecto, exportación selectiva, copias cifradas y restauración en una instalación limpia. | D-015 recupera memoria y código opcional en otra ruta, sin mezclar proyectos, repetir tareas ni reutilizar permisos. |
+| **M2 · Delegación** | Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable. | El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales. |
+| **M3 · macOS** | Chat, Liquid Glass, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
+| **M4 · Computer Use** | Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003. | Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat. |
+| **M5 · Windows y Linux** | Clientes completos WinUI 3 y GTK 4, permisos y adaptadores locales. Desarrollo en paralelo tras estabilizar el contrato. | Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita. |
+| **M6 · Ampliación** | Ollama opcional, visor de grafos, búsqueda semántica optativa y funciones avanzadas de Git. | Probar cada adaptador sin los otros, comprobar fallos de autenticación y validar que nunca se publica un commit sin la acción del usuario. |
+
+**Primera demostración.** Enviar desde el chat «Corrige el formato del reloj y pruébalo». El repositorio de ensayo contiene un fallo reproducible para 65 segundos. Legion muestra el paso de una a dos pruebas correctas. El usuario aplica el parche, prepara el archivo y crea un commit local. La prueba visual posterior utiliza otra aplicación de ensayo, descrita en [D-002](COMPUTER_USE.md).
+
+**Pruebas de independencia.** Los recorridos [D-004, D-005 y D-006](piloto/README.md) forman parte de la aceptación del motor. El cambio de proveedor se valida primero con adaptadores simulados y después con dos integraciones reales autorizadas.
+
+## 9. Punto de partida y decisiones pendientes
+
+En el Mac de referencia se localizaron Git, Node, Codex CLI y la CLI de OpenCode 2.5.1 dentro de la aplicación. El detector debe permitir seleccionar una ruta manual si el ejecutable no figura en el PATH. En M0 se instaló Rust con Homebrew. El detector local encuentra también Claude Code en la extensión de VS Code.
+
+Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. El piloto actual persiste evidencias por ejecución. D-012 validó el relevo de OpenCode a Claude Code y la revisión de vuelta. Quedan por validar otras combinaciones de agentes, la memoria entre objetivos, las aplicaciones nativas y el control del escritorio.

@@ -1,0 +1,710 @@
+diff --git a/crates/legion/src/atomic.rs b/crates/legion/src/atomic.rs
+new file mode 100644
+index 0000000..9fa3c14
+--- /dev/null
++++ b/crates/legion/src/atomic.rs
+@@ -0,0 +1,256 @@
++//! Actualización atómica de un JSON almacenado en SQLite.
++
++use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
++
++/// Lee, edita y guarda un texto JSON dentro de una transacción `IMMEDIATE`.
++///
++/// La transacción se abre antes de leer, de modo que dos conexiones no pueden
++/// intercalar lectura y escritura. `edit` se llama una vez tras leer correctamente con el
++/// valor anterior (o `None` si no hay fila) y devuelve el
++/// nuevo texto junto con un valor `T` que se retorna solo tras el commit.
++///
++/// `select_sql` y `upsert_sql` deben ser constantes estáticas de confianza del
++/// llamante, nunca entradas de usuario. `select_sql` recibe un parámetro (la
++/// clave) y devuelve como máximo una fila con una columna TEXT; `upsert_sql`
++/// recibe dos parámetros (clave, JSON).
++///
++/// No modifica PRAGMAs ni `busy_timeout`, y no reintenta.
++///
++/// # Errors
++///
++/// Devuelve error si no se puede abrir la transacción, si falla la consulta
++/// (cualquier error distinto de ausencia de fila), si `edit` falla, si falla
++/// el upsert o si falla el commit. En todos los casos se hace rollback.
++pub fn update_json<T>(
++    conn: &mut Connection,
++    key: &str,
++    select_sql: &str,
++    upsert_sql: &str,
++    edit: impl FnOnce(Option<String>) -> anyhow::Result<(String, T)>,
++) -> anyhow::Result<T> {
++    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
++    let previous: Option<String> = tx
++        .query_row(select_sql, [key], |row| row.get::<_, String>(0))
++        .optional()?;
++    let (json, out) = edit(previous)?;
++    anyhow::ensure!(
++        tx.execute(upsert_sql, params![key, json])? == 1,
++        "La escritura debe afectar exactamente a una fila"
++    );
++    tx.commit()?;
++    Ok(out)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::update_json;
++    use rusqlite::{Connection, OptionalExtension};
++    use std::path::Path;
++    use std::sync::Barrier;
++    use std::time::Duration;
++
++    const SELECT: &str = "SELECT value FROM settings WHERE key = ?1";
++    const UPSERT: &str = "INSERT INTO settings(key, value) VALUES (?1, ?2) \
++                          ON CONFLICT(key) DO UPDATE SET value = excluded.value";
++
++    fn setup(conn: &Connection) {
++        conn.execute_batch(
++            "CREATE TABLE settings (
++                key TEXT PRIMARY KEY,
++                value TEXT NOT NULL CHECK (length(value) <= 64)
++            );",
++        )
++        .expect("schema");
++    }
++
++    fn get(conn: &Connection, key: &str) -> Option<String> {
++        conn.query_row(SELECT, [key], |r| r.get(0))
++            .optional()
++            .expect("select")
++    }
++
++    #[test]
++    fn insert_then_update() {
++        let mut conn = Connection::open_in_memory().expect("open");
++        setup(&conn);
++        conn.execute("INSERT INTO settings VALUES ('other', 'keep')", [])
++            .expect("seed");
++
++        let out = update_json(&mut conn, "k", SELECT, UPSERT, |prev| {
++            assert_eq!(prev, None);
++            Ok(("v1".to_owned(), 1))
++        })
++        .expect("insert");
++        assert_eq!(out, 1);
++        assert_eq!(get(&conn, "k").as_deref(), Some("v1"));
++
++        let out = update_json(&mut conn, "k", SELECT, UPSERT, |prev| {
++            assert_eq!(prev.as_deref(), Some("v1"));
++            Ok(("v2".to_owned(), "done"))
++        })
++        .expect("update");
++        assert_eq!(out, "done");
++        assert_eq!(get(&conn, "k").as_deref(), Some("v2"));
++        assert_eq!(get(&conn, "other").as_deref(), Some("keep"));
++    }
++
++    #[test]
++    fn rollback_when_edit_fails() {
++        let mut conn = Connection::open_in_memory().expect("open");
++        setup(&conn);
++        update_json(&mut conn, "k", SELECT, UPSERT, |_| {
++            Ok(("old".to_owned(), ()))
++        })
++        .expect("seed");
++
++        let res: anyhow::Result<()> = update_json(&mut conn, "k", SELECT, UPSERT, |_| {
++            Err(anyhow::anyhow!("boom"))
++        });
++        assert!(res.is_err());
++        assert!(conn.is_autocommit());
++        assert_eq!(get(&conn, "k").as_deref(), Some("old"));
++
++        update_json(&mut conn, "k", SELECT, UPSERT, |_| {
++            Ok(("new".to_owned(), ()))
++        })
++        .expect("reuse");
++        assert_eq!(get(&conn, "k").as_deref(), Some("new"));
++    }
++
++    #[test]
++    fn rollback_when_upsert_fails() {
++        let mut conn = Connection::open_in_memory().expect("open");
++        setup(&conn);
++        update_json(&mut conn, "k", SELECT, UPSERT, |_| {
++            Ok(("old".to_owned(), ()))
++        })
++        .expect("seed");
++
++        let res = update_json(&mut conn, "k", SELECT, UPSERT, |_| Ok(("x".repeat(100), 7)));
++        assert!(res.is_err());
++        assert!(conn.is_autocommit());
++        assert_eq!(get(&conn, "k").as_deref(), Some("old"));
++    }
++
++    #[test]
++    fn select_error_is_propagated() {
++        let mut conn = Connection::open_in_memory().expect("open");
++        setup(&conn);
++        let mut called = false;
++        let res = update_json(
++            &mut conn,
++            "k",
++            "SELECT value FROM missing_table WHERE key = ?1",
++            UPSERT,
++            |_| {
++                called = true;
++                Ok((String::new(), ()))
++            },
++        );
++        assert!(res.is_err());
++        assert!(!called);
++    }
++
++    #[test]
++    fn deferred_constraint_failure_rolls_back_at_commit() -> anyhow::Result<()> {
++        let mut conn = Connection::open_in_memory()?;
++        conn.execute_batch("PRAGMA foreign_keys=ON;
++          CREATE TABLE allowed (name TEXT PRIMARY KEY);
++          CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL REFERENCES allowed(name) DEFERRABLE INITIALLY DEFERRED);
++          INSERT INTO allowed VALUES ('valid');
++          INSERT INTO settings VALUES ('k','valid');")?;
++        let err = update_json(&mut conn, "k", SELECT, UPSERT, |_| {
++            Ok(("invalid".into(), ()))
++        })
++        .unwrap_err();
++        assert_eq!(
++            err.downcast_ref::<rusqlite::Error>()
++                .and_then(|e| e.sqlite_error_code()),
++            Some(rusqlite::ErrorCode::ConstraintViolation)
++        );
++        assert!(conn.is_autocommit());
++        assert_eq!(get(&conn, "k").as_deref(), Some("valid"));
++        Ok(())
++    }
++
++    #[test]
++    fn rejects_silent_no_op() -> anyhow::Result<()> {
++        let mut conn = Connection::open_in_memory()?;
++        setup(&conn);
++        let skipped = update_json(
++            &mut conn,
++            "missing",
++            SELECT,
++            "UPDATE settings SET value=?2 WHERE key=?1",
++            |_| Ok(("x".into(), ())),
++        );
++        assert!(skipped.is_err());
++        assert!(conn.is_autocommit());
++        assert!(get(&conn, "missing").is_none());
++        Ok(())
++    }
++
++    /// Valor de prueba "a:b"; incrementa el contador indicado por `idx`.
++    fn bump(prev: Option<String>, idx: usize) -> anyhow::Result<(String, ())> {
++        let text = prev.ok_or_else(|| anyhow::anyhow!("missing row"))?;
++        let (a, b) = text
++            .split_once(':')
++            .ok_or_else(|| anyhow::anyhow!("bad format"))?;
++        let mut counters = [a.parse::<u32>()?, b.parse::<u32>()?];
++        counters[idx] += 1;
++        Ok((format!("{}:{}", counters[0], counters[1]), ()))
++    }
++
++    fn open_shared(path: &Path) -> Connection {
++        let conn = Connection::open(path).expect("open");
++        conn.busy_timeout(Duration::from_secs(60)).expect("timeout");
++        conn
++    }
++
++    #[test]
++    fn concurrent_connections_keep_all_changes() {
++        const ITERS: u32 = 50;
++        let dir = tempfile::tempdir().expect("tempdir");
++        let path = dir.path().join("db.sqlite");
++        {
++            let conn = open_shared(&path);
++            setup(&conn);
++            conn.execute("INSERT INTO settings VALUES ('k', '0:0')", [])
++                .expect("seed");
++        }
++
++        let connections = [open_shared(&path), open_shared(&path)];
++        let barrier = Barrier::new(2);
++        let results: Vec<anyhow::Result<()>> = std::thread::scope(|s| {
++            let handles: Vec<_> = connections
++                .into_iter()
++                .enumerate()
++                .map(|(idx, mut conn)| {
++                    let barrier = &barrier;
++                    s.spawn(move || {
++                        let mut first_err = Ok(());
++                        for _ in 0..ITERS {
++                            barrier.wait();
++                            let r =
++                                update_json(&mut conn, "k", SELECT, UPSERT, |prev| bump(prev, idx));
++                            if first_err.is_ok() {
++                                first_err = r;
++                            }
++                        }
++                        first_err
++                    })
++                })
++                .collect();
++            handles
++                .into_iter()
++                .map(|h| h.join().expect("thread panicked"))
++                .collect()
++        });
++        for r in results {
++            r.expect("update_json failed");
++        }
++
++        let conn = open_shared(&path);
++        assert_eq!(get(&conn, "k"), Some(format!("{ITERS}:{ITERS}")));
++    }
++}
+diff --git a/crates/legion/src/effort.rs b/crates/legion/src/effort.rs
+index 7198a48..001e585 100644
+--- a/crates/legion/src/effort.rs
++++ b/crates/legion/src/effort.rs
+@@ -314,6 +314,19 @@ fn classify(task: &str) -> (Complexity, &'static str) {
+     )
+ }
+ 
++impl Levels {
++    /// Aplica solo los valores presentes. Con `reset` se borran ambos.
++    pub fn update(&mut self, new: Levels, reset: bool) {
++        crate::pair::merge_pair(
++            &mut self.effort,
++            &mut self.executor_effort,
++            new.effort,
++            new.executor_effort,
++            reset,
++        );
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/legion/src/lib.rs b/crates/legion/src/lib.rs
+index 6693ae0..e88890d 100644
+--- a/crates/legion/src/lib.rs
++++ b/crates/legion/src/lib.rs
+@@ -1,8 +1,10 @@
+ //! Motor local de Daedalus. Las decisiones de ejecución pertenecen a Legion.
+ #![forbid(unsafe_code)]
+ 
++mod atomic;
+ pub mod delegation;
+ pub mod effort;
++mod pair;
+ mod store;
+ pub use store::{Event, Goal, State, Store, Transition};
+ 
+diff --git a/crates/legion/src/pair.rs b/crates/legion/src/pair.rs
+new file mode 100644
+index 0000000..6ad2532
+--- /dev/null
++++ b/crates/legion/src/pair.rs
+@@ -0,0 +1,93 @@
++//! Fusión de un par de preferencias opcionales.
++
++/// Actualiza un par de valores opcionales de forma independiente.
++///
++/// - Si `reset` es `true`, ambos quedan en `None` (prevalece sobre los valores nuevos).
++/// - Si no, solo se sustituyen los campos para los que llega un valor nuevo.
++/// - Sin valores nuevos, ambos se conservan.
++pub fn merge_pair<T>(
++    left: &mut Option<T>,
++    right: &mut Option<T>,
++    new_left: Option<T>,
++    new_right: Option<T>,
++    reset: bool,
++) {
++    if reset {
++        *left = None;
++        *right = None;
++        return;
++    }
++    if new_left.is_some() {
++        *left = new_left;
++    }
++    if new_right.is_some() {
++        *right = new_right;
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::merge_pair;
++
++    #[derive(Debug, PartialEq, Eq)]
++    struct NoCopy(String);
++
++    #[test]
++    fn only_left_keeps_right() {
++        let mut l = Some(1);
++        let mut r = Some(2);
++        merge_pair(&mut l, &mut r, Some(10), None, false);
++        assert_eq!((l, r), (Some(10), Some(2)));
++    }
++
++    #[test]
++    fn only_right_keeps_left() {
++        let mut l = Some(1);
++        let mut r = Some(2);
++        merge_pair(&mut l, &mut r, None, Some(20), false);
++        assert_eq!((l, r), (Some(1), Some(20)));
++    }
++
++    #[test]
++    fn both_changed() {
++        let mut l = None;
++        let mut r = Some(2);
++        merge_pair(&mut l, &mut r, Some(10), Some(20), false);
++        assert_eq!((l, r), (Some(10), Some(20)));
++    }
++
++    #[test]
++    fn no_new_values_keeps_both() {
++        let mut l = Some(1);
++        let mut r = None;
++        merge_pair(&mut l, &mut r, None, None, false);
++        assert_eq!((l, r), (Some(1), None));
++    }
++
++    #[test]
++    fn reset_clears_both() {
++        let mut l = Some(1);
++        let mut r = Some(2);
++        merge_pair(&mut l, &mut r, None, None, true);
++        assert_eq!((l, r), (None, None));
++    }
++
++    #[test]
++    fn reset_wins_over_new_values() {
++        let mut l = Some(1);
++        let mut r = Some(2);
++        merge_pair(&mut l, &mut r, Some(10), Some(20), true);
++        assert_eq!((l, r), (None, None));
++    }
++
++    #[test]
++    fn works_with_non_copy_types() {
++        let mut l = Some(NoCopy("a".to_owned()));
++        let mut r = Some(NoCopy("b".to_owned()));
++        merge_pair(&mut l, &mut r, Some(NoCopy("c".to_owned())), None, false);
++        assert_eq!(l, Some(NoCopy("c".to_owned())));
++        assert_eq!(r, Some(NoCopy("b".to_owned())));
++        merge_pair(&mut l, &mut r, None, None, true);
++        assert_eq!((l, r), (None, None));
++    }
++}
+diff --git a/crates/legion/src/store.rs b/crates/legion/src/store.rs
+index 332c597..b93db5a 100644
+--- a/crates/legion/src/store.rs
++++ b/crates/legion/src/store.rs
+@@ -335,23 +335,47 @@ impl Store {
+     }
+ }
+ 
++const EFFORT_SELECT_SQL: &str = "SELECT policy_json FROM effort_settings WHERE project=?";
++const EFFORT_UPSERT_SQL: &str = "INSERT INTO effort_settings(project,policy_json) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET policy_json=excluded.policy_json";
++
++fn decode_effort_policy(raw: Option<String>) -> Result<crate::effort::Policy> {
++    Ok(raw
++        .map(|s| serde_json::from_str(&s).context("Configuración de esfuerzo inválida"))
++        .transpose()?
++        .unwrap_or_default())
++}
++
+ impl Store {
+     pub fn effort_policy(&self) -> Result<crate::effort::Policy> {
+         let raw: Option<String> = self
+             .db
+-            .query_row(
+-                "SELECT policy_json FROM effort_settings WHERE project=?",
+-                [&self.project],
+-                |r| r.get(0),
+-            )
++            .query_row(EFFORT_SELECT_SQL, [&self.project], |r| r.get(0))
+             .optional()?;
+-        Ok(raw
+-            .map(|s| serde_json::from_str(&s).context("Configuración de esfuerzo inválida"))
+-            .transpose()?
+-            .unwrap_or_default())
++        decode_effort_policy(raw)
+     }
+     pub fn set_effort_policy(&self, policy: &crate::effort::Policy) -> Result<()> {
+-        self.db.execute("INSERT INTO effort_settings(project,policy_json) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET policy_json=excluded.policy_json",params![self.project,serde_json::to_string(policy)?])?;
++        self.db.execute(
++            EFFORT_UPSERT_SQL,
++            params![self.project, serde_json::to_string(policy)?],
++        )?;
+         Ok(())
+     }
++    /// Lectura, edición y escritura atómicas de la política. Devuelve la política confirmada.
++    pub fn update_effort_policy(
++        &mut self,
++        edit: impl FnOnce(&mut crate::effort::Policy) -> Result<()>,
++    ) -> Result<crate::effort::Policy> {
++        let project = &self.project;
++        crate::atomic::update_json(
++            &mut self.db,
++            project,
++            EFFORT_SELECT_SQL,
++            EFFORT_UPSERT_SQL,
++            |raw| {
++                let mut policy = decode_effort_policy(raw)?;
++                edit(&mut policy)?;
++                Ok((serde_json::to_string(&policy)?, policy))
++            },
++        )
++    }
+ }
+diff --git a/crates/legion/tests/core.rs b/crates/legion/tests/core.rs
+index 984d8be..0234e63 100644
+--- a/crates/legion/tests/core.rs
++++ b/crates/legion/tests/core.rs
+@@ -136,3 +136,61 @@ fn migrate_v1_preserves_evidence_and_settings() -> Result<()> {
+     assert_eq!(store.mode()?.unwrap().direct_agent()?, Agent::Claude);
+     Ok(())
+ }
++
++#[test]
++fn effort_changes_are_atomic_across_two_stores() -> Result<()> {
++    use legion::{Effort, effort::Levels};
++    let project = tempfile::tempdir()?;
++    let db = project.path().join("two-stores.sqlite3");
++    let left = Store::open(&db, project.path())?;
++    let right = Store::open(&db, project.path())?;
++    let barrier = std::sync::Barrier::new(2);
++    std::thread::scope(|scope| {
++        let start = &barrier;
++        let tasks = [
++            (
++                left,
++                Levels {
++                    effort: Some(Effort::High),
++                    executor_effort: None,
++                },
++            ),
++            (
++                right,
++                Levels {
++                    effort: None,
++                    executor_effort: Some(Effort::Low),
++                },
++            ),
++        ]
++        .map(|(mut store, change)| {
++            scope.spawn(move || {
++                start.wait();
++                store.update_effort_policy(|policy| {
++                    policy.manual.update(change, false);
++                    Ok(())
++                })
++            })
++        });
++        for task in tasks {
++            task.join().unwrap()?;
++        }
++        Ok::<(), anyhow::Error>(())
++    })?;
++    let mut store = Store::open(&db, project.path())?;
++    let saved = store.effort_policy()?;
++    assert_eq!(
++        saved.manual,
++        Levels {
++            effort: Some(Effort::High),
++            executor_effort: Some(Effort::Low)
++        }
++    );
++    let failed = store.update_effort_policy(|policy| {
++        policy.manual = Levels::default();
++        anyhow::bail!("error de edición")
++    });
++    assert!(failed.is_err());
++    assert_eq!(store.effort_policy()?, saved);
++    Ok(())
++}
+diff --git a/crates/legion-cli/src/effort.rs b/crates/legion-cli/src/effort.rs
+index a2b8c5a..30eb626 100644
+--- a/crates/legion-cli/src/effort.rs
++++ b/crates/legion-cli/src/effort.rs
+@@ -57,15 +57,18 @@ pub enum Cmd {
+         overrides: Overrides,
+     },
+ }
+-pub fn run(store: &Store, cmd: Cmd) -> Result<()> {
+-    let mut policy = store.effort_policy()?;
+-    match cmd {
+-        Cmd::Show => return show(&policy),
++pub fn run(store: &mut Store, cmd: Cmd) -> Result<()> {
++    let policy = match cmd {
++        Cmd::Show => return show(&store.effort_policy()?),
++        Cmd::Preview { task, overrides } => {
++            let mode = store.mode()?;
++            return show(&decide(store, mode.as_ref(), &task, overrides.into())?);
++        }
+         Cmd::Auto {
+             levels,
+             executor_levels,
+             same_levels,
+-        } => {
++        } => store.update_effort_policy(move |policy| {
+             policy.automatic = true;
+             if let Some(levels) = levels {
+                 policy.levels = levels;
+@@ -73,26 +76,24 @@ pub fn run(store: &Store, cmd: Cmd) -> Result<()> {
+             if same_levels || executor_levels.is_some() {
+                 policy.executor_levels = executor_levels;
+             }
+-        }
++            Ok(())
++        })?,
+         Cmd::Manual {
+             profile,
+             effort,
+             executor_effort,
+-        } => {
++        } => store.update_effort_policy(move |policy| {
+             policy.automatic = false;
+-            if profile || effort.is_some() || executor_effort.is_some() {
+-                policy.manual = Levels {
++            policy.manual.update(
++                Levels {
+                     effort,
+                     executor_effort,
+-                };
+-            }
+-        }
+-        Cmd::Preview { task, overrides } => {
+-            let mode = store.mode()?;
+-            return show(&decide(store, mode.as_ref(), &task, overrides.into())?);
+-        }
+-    }
+-    store.set_effort_policy(&policy)?;
++                },
++                profile,
++            );
++            Ok(())
++        })?,
++    };
+     show(&policy)
+ }
+ 
+diff --git a/crates/legion-cli/src/main.rs b/crates/legion-cli/src/main.rs
+index 791d788..6e272f2 100644
+--- a/crates/legion-cli/src/main.rs
++++ b/crates/legion-cli/src/main.rs
+@@ -164,7 +164,7 @@ fn main() -> Result<()> {
+     match cli.command {
+         Action::Doctor => unreachable!(),
+         Action::ClaudeTest { key, overrides } => native::run(&mut store, &key, overrides.into()),
+-        Action::Effort(cmd) => effort::run(&store, cmd),
++        Action::Effort(cmd) => effort::run(&mut store, cmd),
+         Action::Delegate(job) => delegate::run(&mut store, job),
+         Action::Mode(cmd) => {
+             let saving = !matches!(cmd, ModeCmd::Show);
+diff --git a/crates/legion-cli/tests/cli.rs b/crates/legion-cli/tests/cli.rs
+index 62b763a..41d3f67 100644
+--- a/crates/legion-cli/tests/cli.rs
++++ b/crates/legion-cli/tests/cli.rs
+@@ -543,3 +543,98 @@ JSON"#,
+     assert!(replay.status.success());
+     assert!(String::from_utf8_lossy(&replay.stdout).contains("sin repetir"));
+ }
++
++fn effort_json(dir: &Path, args: &[&str]) -> serde_json::Value {
++    let out = cli(dir)
++        .arg("effort")
++        .args(args)
++        .output()
++        .expect("no se pudo ejecutar legion");
++    assert!(
++        out.status.success(),
++        "fallo en effort {args:?}: {}",
++        String::from_utf8_lossy(&out.stderr)
++    );
++    serde_json::from_slice(&out.stdout).expect("la salida no es JSON válido")
++}
++
++#[test]
++fn effort_manual_partial_updates_preserve_other_level_and_scales() {
++    let tmp = tempfile::tempdir().unwrap();
++    let dir = tmp.path();
++
++    let auto = effort_json(
++        dir,
++        &[
++            "auto",
++            "--levels",
++            "low,low,high",
++            "--executor-levels",
++            "medium,high,high",
++        ],
++    );
++    assert_eq!(auto["automatic"], serde_json::json!(true));
++    let levels = auto["levels"].clone();
++    let executor_levels = auto["executor_levels"].clone();
++    assert_eq!(levels, serde_json::json!(["low", "low", "high"]));
++    assert_eq!(
++        executor_levels,
++        serde_json::json!(["medium", "high", "high"])
++    );
++
++    let p = effort_json(
++        dir,
++        &["manual", "--effort", "high", "--executor-effort", "low"],
++    );
++    assert_eq!(p["automatic"], serde_json::json!(false));
++    assert_eq!(p["manual"]["effort"], serde_json::json!("high"));
++    assert_eq!(p["manual"]["executor_effort"], serde_json::json!("low"));
++
++    // Sentido 1: solo el principal; el ejecutor se conserva.
++    let p = effort_json(dir, &["manual", "--effort", "medium"]);
++    assert_eq!(p["manual"]["effort"], serde_json::json!("medium"));
++    assert_eq!(p["manual"]["executor_effort"], serde_json::json!("low"));
++    assert_eq!(p["levels"], levels);
++    assert_eq!(p["executor_levels"], executor_levels);
++
++    // Sentido 2: solo el ejecutor; el principal se conserva.
++    let p = effort_json(dir, &["manual", "--executor-effort", "high"]);
++    assert_eq!(p["manual"]["effort"], serde_json::json!("medium"));
++    assert_eq!(p["manual"]["executor_effort"], serde_json::json!("high"));
++
++    // Auto conserva los niveles manuales.
++    let p = effort_json(dir, &["auto"]);
++    assert_eq!(p["automatic"], serde_json::json!(true));
++    assert_eq!(p["manual"]["effort"], serde_json::json!("medium"));
++    assert_eq!(p["manual"]["executor_effort"], serde_json::json!("high"));
++    assert_eq!(p["levels"], levels);
++    assert_eq!(p["executor_levels"], executor_levels);
++
++    // Manual sin opciones recupera el último ajuste.
++    let p = effort_json(dir, &["manual"]);
++    assert_eq!(p["automatic"], serde_json::json!(false));
++    assert_eq!(p["manual"]["effort"], serde_json::json!("medium"));
++    assert_eq!(p["manual"]["executor_effort"], serde_json::json!("high"));
++    assert_eq!(effort_json(dir, &["show"]), p);
++
++    // Preview es de solo lectura.
++    let out = cli(dir)
++        .args(["effort", "preview", "corrige un typo"])
++        .output()
++        .unwrap();
++    assert!(
++        out.status.success(),
++        "{}",
++        String::from_utf8_lossy(&out.stderr)
++    );
++    assert_eq!(effort_json(dir, &["show"]), p);
++
++    // --profile borra ambos niveles y conserva las escalas.
++    let p = effort_json(dir, &["manual", "--profile"]);
++    assert_eq!(p["automatic"], serde_json::json!(false));
++    assert!(p["manual"]["effort"].is_null());
++    assert!(p["manual"]["executor_effort"].is_null());
++    assert_eq!(p["levels"], levels);
++    assert_eq!(p["executor_levels"], executor_levels);
++    assert_eq!(effort_json(dir, &["show"]), p);
++}

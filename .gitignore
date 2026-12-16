@@ -1,0 +1,14 @@
+target/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite3-*
+/.legion/
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+*.sqlite
+*.sqlite-*

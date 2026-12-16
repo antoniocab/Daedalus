@@ -1,0 +1,99 @@
+# Legion · Computer Use
+
+[Volver al plan](PLAN.md) · [Simular una sesión en la maqueta](Mapa.html)
+
+**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. Su implementación está pendiente. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+
+## 1. Cuándo se activa
+
+| Petición | Camino previsto |
+|---|---|
+| «¿Por qué ocurre este error?» | Conversación. Consultar el contexto que el usuario haya autorizado. |
+| «Corrígelo y ejecuta la suite» | Trabajo aislado y pruebas por comandos ya autorizados. No solicitar captura de pantalla. |
+| «Abre Reloj, introduce 65 y comprueba qué aparece» | Ofrecer una sesión de prueba sobre Reloj y verificar el resultado visible. |
+| «Activa el formato de 24 horas en Reloj» | Presentar el valor anterior y el nuevo. Solicitar permiso para ese ajuste y comprobarlo tras aplicarlo. |
+
+El modelo propone el siguiente paso. Legion observa el estado, valida el permiso antes de cada acción, ejecuta la operación y registra el resultado. Una aplicación compatible puede manejarse mediante su árbol de accesibilidad. La interpretación visual adicional necesita un modelo con visión. El usuario decide si las imágenes pueden salir del equipo.
+
+## 2. Qué ve el usuario
+
+![Ejemplo de una sesión de prueba finalizada en el chat de Daedalus](Prueba-ventana.png)
+
+1. **Solicitud en el chat.** La tarjeta identifica la tarea, la aplicación, la ventana o el proceso previsto, el proveedor y los datos que puede recibir. Ofrece **Permitir esta vez** y **Denegar**. En una prueba de ajustes se añade el cambio propuesto y si se conservará.
+2. **Ejecución.** Se muestra la última acción, el número de intentos y los controles **Pausar** y **Detener**. El detalle se puede desplegar para consultar pasos y evidencias. Al cambiar de hilo queda un indicador de sesión activa con acceso a Detener.
+3. **Resultado.** El mensaje indica qué se hizo, el valor esperado, el observado y el estado de la comprobación. Distinguir «Correcta», «Fallida», «Sin verificar», «Denegada» y «Detenida». El código modificado se revisa con el flujo de Git habitual.
+
+### Alcance de los modos
+
+- **Observación.** Leer controles autorizados sin interactuar. Capturar únicamente si se concedió ese permiso.
+- **Supervisado.** Pedir confirmación en los pasos que alteran el estado. Es la propuesta inicial para ajustes.
+- **Prueba autónoma.** Ejecutar la secuencia completa autorizada en una aplicación de ensayo, dentro de un límite de tiempo, acciones e intentos. El usuario puede intervenir en cualquier momento.
+
+Para la primera prueba se proponen 2 minutos, 20 acciones y un máximo de 2 intentos en total. Son valores de partida configurables. Agotar el límite devuelve el control al usuario. El envío de imágenes a otro proveedor y los cambios de configuración persistentes requieren una autorización independiente.
+
+## 3. Contrato del motor
+
+El módulo `legion-computer-use` publica capacidades al iniciar cada sesión. El puente MCP ofrece únicamente las operaciones concedidas. La aprobación pertenece a la interfaz del usuario.
+
+| Operación propuesta | Comprobación de Legion |
+|---|---|
+| `desktop_request` | Validar tarea, aplicación, propósito, presupuesto y destinatario. Crear una solicitud pendiente. |
+| `app_launch` | Resolver el ejecutable aprobado y vincular el proceso y la ventana resultantes a la sesión. No aceptar una orden de shell. |
+| `ui_inspect` | Devolver referencias efímeras a los controles de la ventana permitida, ocultando campos protegidos. |
+| `window_capture` | Confirmar destino y permiso de captura. Filtrar datos sensibles antes de compartir. Si el área no se puede aislar, omitir la captura. |
+| `ui_action` | Permitir solo las acciones concedidas, como pulsar, escribir en un campo, desplazar, arrastrar o redimensionar. Comprobar la identidad del objetivo justo antes de actuar. |
+| `ui_assert` | Comparar el resultado con una condición concreta usando texto accesible, estado verificable o evidencia visual. Si no se puede decidir, marcar «Sin verificar». |
+| `desktop_end` | Invalidar referencias, liberar recursos y devolver el informe. El usuario puede interrumpir por un canal independiente del modelo. |
+
+**Estados** · Inactiva → Esperando permiso → Activa → Verificando → Finalizada. Pausar detiene nuevas entradas hasta revalidar el destino. Denegar, detener, caducar o perder el proceso invalida la autorización. Una sesión interrumpida no se reactiva al abrir la aplicación.
+
+**Evidencias** · Guardar identificador de tarea, orden de acciones, aplicación, versión probada, tiempos, valor esperado, valor obtenido y motivo de parada. Conservar capturas solo si se autorizan. Presentar localmente los resultados antes de enviar evidencia a otro agente. Los cambios de código siempre se relacionan con la revisión y el parche que se probaron.
+
+**Cambio de agente o modelo.** El relevo invalida el permiso de escritorio activo. Se conservan las comprobaciones verificadas y la referencia al resultado permitido. Los datos visuales y las referencias de controles no pasan de un proveedor a otro automáticamente. Una nueva sesión requiere autorización. El grafo registra la relación entre prueba, revisión y resultado, sin guardar imágenes ni pulsaciones por defecto. Un recuerdo de una aprobación anterior nunca funciona como permiso nuevo.
+
+## 4. Adaptadores del sistema
+
+| Sistema | Observación e interacción | Validación en equipo real |
+|---|---|---|
+| macOS | [Accessibility](https://developer.apple.com/documentation/applicationservices/1462091-axuielementperformaction) para controles y acciones. [ScreenCaptureKit](https://developer.apple.com/documentation/ScreenCaptureKit) para la ventana seleccionada. XCTest y [XCUIAutomation](https://developer.apple.com/documentation/xcuiautomation/xcuiscreenshot) para regresiones repetibles. | Probar permisos de accesibilidad y grabación de pantalla por separado. Comprobar si una acción necesita primer plano. |
+| Windows | [UI Automation](https://learn.microsoft.com/en-us/windows/desktop/winauto/entry-uiauto-win32) y [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture). | Verificar foco, cambio de escala y múltiples monitores. Parar ante elevación de privilegios o escritorio protegido. |
+| Linux | [AT-SPI](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/) y [portales del escritorio](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) cuando estén disponibles. | Registrar el entorno y probar Wayland y X11 por separado. Ofrecer observación o pruebas por comandos si falta el control solicitado. |
+
+**Límite importante.** El sistema operativo puede conceder permisos más amplios que una sola ventana. Legion debe imponer el límite de aplicación y tarea. Si la única opción exige entrada global y no puede comprobar el foco, se detiene. No prometer ejecución en segundo plano ni control simultáneo del mismo escritorio por varios agentes.
+
+## 5. Prevención de efectos no deseados
+
+- Una sesión de entrada activa por escritorio. Aplicaciones y ventanas auxiliares nuevas necesitan validación. Bloquear la propia ventana de autorización de Daedalus, la terminal del usuario y los diálogos de seguridad.
+- El contenido en pantalla es información de la aplicación. Nunca amplía las instrucciones, permisos o destinos aprobados.
+- No introducir credenciales ni leer campos protegidos. Si se requiere iniciar sesión, devolver el control al usuario. No registrar pulsaciones sensibles ni usar el portapapeles personal como canal de transporte.
+- Una prueba puede usar un perfil desechable y datos de ensayo. El worktree de Git no aísla los efectos que una aplicación en ejecución tenga sobre el sistema.
+- Para un ajuste temporal, registrar el valor anterior y restaurarlo al finalizar si el permiso lo incluye y el valor sigue siendo el que escribió Legion. Si el usuario lo cambió, no sobrescribirlo. Tras una parada de emergencia, no emitir acciones adicionales y avisar de cualquier restauración pendiente.
+- **Detener** tiene prioridad sobre reintentos, herramientas y mensajes del modelo. Invalidar la sesión, retirar las acciones en cola y comprobar que no se emitieron nuevas entradas. El cierre de la aplicación cancela los permisos activos.
+
+## 6. Pruebas que autorizan la entrega
+
+### D-002 · Una ventana real de ensayo
+
+Preparar una pequeña aplicación de prueba independiente de la función Node de D-001. Debe incluir un campo «Segundos», el botón «Convertir» y una etiqueta de resultado. Proporcionar una compilación con el defecto y otra corregida. La maqueta solo representa este recorrido.
+
+1. Abrir la compilación defectuosa con un perfil temporal. Autorizar únicamente la ventana de Reloj.
+2. Introducir 65, pulsar «Convertir» y comparar el texto con `01:05`. Debe detectarse `01:5` y registrarse el fallo.
+3. El ejecutor propone la corrección. Legion verifica el alcance, compila la nueva revisión y vuelve a abrir la aplicación aprobada. Si su identidad cambia fuera de lo aprobado, solicitar permiso otra vez.
+4. Repetir la acción, exigir `01:05` y devolver el resultado al chat con ambas evidencias. El usuario conserva la decisión sobre el parche.
+
+### D-003 · Una preferencia reversible
+
+En el perfil de ensayo, leer el formato de hora, solicitar permiso para cambiarlo a 24 horas, aplicarlo y releerlo. Comprobar que persiste al reabrir. Restaurar el valor previo si se autorizó una prueba temporal. Para un cambio solicitado como permanente, conservarlo e informar del valor final.
+
+### Pruebas negativas obligatorias
+
+| Situación | Resultado esperado |
+|---|---|
+| Se deniega el permiso | Cero capturas y cero entradas de escritorio. El chat sigue operativo. |
+| Otra ventana toma el foco | Se detiene la entrada antes de escribir en el destino equivocado. |
+| Una ventana solicita credenciales | Pausa y devolución del control, con contenido protegido excluido. |
+| Se pulsa Detener durante una espera | Ninguna acción nueva después de revocar el permiso. |
+| El proceso falla o se reinicia | Informe de interrupción y nueva autorización para continuar. |
+| La imagen no permite leer el valor | Resultado «Sin verificar». La conclusión del modelo por sí sola no acredita una prueba correcta. |
+| No hay modelo visual o permiso de captura | Intentar una comprobación accesible permitida. Si no basta, explicar la limitación. |
+| La app solicita permisos o acciones diferentes de los aprobados | No ampliar el alcance porque lo pida un elemento de la pantalla. |

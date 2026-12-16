@@ -1,0 +1,8 @@
+{
+  "depends": {"python:backend":["rust:core"], "node:frontend":["python:backend"]},
+  "verification": {
+    "node:frontend":{"commands":[["node","--check","src/total.js"],["node","--test","--test-reporter=tap"]]},
+    "python:backend":{"commands":[["python3","-B","-m","unittest","discover","-s","tests","-v"]]},
+    "rust:core":{"commands":[["cargo","test","--offline","--locked"],["cargo","clippy","--offline","--locked","--","-D","warnings"]]}
+  }
+}

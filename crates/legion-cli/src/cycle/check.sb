@@ -1,0 +1,10 @@
+(version 1)
+(deny default)
+(allow process* sysctl-read file-read-metadata mach-lookup)
+(allow file-read*
+    (literal "/") (subpath "/usr") (subpath "/System") (subpath "/opt/homebrew")
+    (subpath "/Library/Developer") (subpath "/Applications/Xcode.app")
+    (subpath "/private/etc") (subpath "/dev")
+    (subpath (param "SOURCE")) (subpath (param "CACHE"))
+    (subpath (param "REGISTRY")) (subpath (param "RUSTUP")))
+(allow file-write* (subpath (param "CACHE")) (literal "/dev/null"))

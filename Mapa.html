@@ -1,0 +1,1826 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<link rel="icon" type="image/jpeg" href="logo.jpeg">
+<title>Daedalus · Diseño de escritorio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:light-dark(#eff1f5,#131417);color:light-dark(#1d2027,#efeff3);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1130px;margin:auto;padding:14px 22px 26px}header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 6px 18px;font-size:13px}header strong{font-size:13px;letter-spacing:1.75px}header span{opacity:.68}nav{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}nav a{padding:6px 13px;border-radius:20px;text-decoration:none;color:inherit}nav a[aria-current=page]{background:light-dark(#fff,#33353c);font-weight:550;box-shadow:0 2px 6px #00000014}nav a:hover{background:#88888820}
+[hidden]{display:none!important}.read{max-width:960px;margin:auto;background:light-dark(white,#1e2025);border:1px solid #88888830;border-radius:20px;padding:clamp(18px,4vw,48px);overflow-wrap:anywhere}h1,h2,h3{letter-spacing:-.03em;line-height:1.22}h1{font-size:clamp(25px,3vw,34px);margin-top:0}h2{font-size:23px;margin-top:1.6em}h3{font-size:18px}.read a{color:light-dark(#175fba,#9fcbff);text-underline-offset:3px}blockquote{margin:20px 0;padding:1px 18px;border-left:3px solid #c08055;background:#d39f6e12}pre{overflow:auto;background:#88888812;padding:18px;border-radius:12px;font:12px/1.65 Menlo,monospace}code{font-size:.91em}.overflow{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}td,th{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #84848a40}th{background:#88888814}td:first-child{min-width:120px}li{margin:8px 0}
+.legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 9px;color:light-dark(#565b68,#b2b4c0);font-size:13px}.legend button{font:inherit;font-weight:550;background:none;color:light-dark(#1857ac,#91bdff);border:0;padding:5px 0}button,summary{cursor:pointer}button:disabled{cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #407fd9;outline-offset:1px}@media(max-width:720px){main{padding:8px}header{gap:7px;padding-bottom:10px}nav{margin-left:0}nav a{padding:5px 8px}header span{font-size:11px}}
+</style></head>
+<body><main><header><strong>DAEDALUS</strong><span>Plan local · Revisión 4</span><nav><a href="#demo">Interfaz</a><a href="#readme">README</a><a href="#plan">Plan</a><a href="#cu">Computer Use</a><a href="#qa">Piloto</a></nav></header>
+<div id="demo" data-panel><div id="dchat" aria-label="Daedalus · Vista de conversación en macOS">
+<style>
+#dchat{--paper:light-dark(#fff,#1d1e20);--fg:light-dark(#1d2027,#f1f0ee);--sub:light-dark(#5c6170,#adaeb6);--hair:light-dark(#2e38481c,#e8ebfd1e);--blue:light-dark(#1763b9,#83bdff);--hot:light-dark(#a6541d,#f6b380);--good:light-dark(#167442,#94d5a5);--bad:light-dark(#b43639,#fea095);--soft:light-dark(#f4f4f6,#2b2c2f);--active:light-dark(#ffffffbb,#f1f2ff20);--glass:light-dark(#ffffff6b,#e4e6ff0b);--shine:light-dark(#ffffffed,#fcfcff29);--mono:ui-monospace,SFMono-Regular,Menlo,monospace;font:14px/1.53 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;letter-spacing:-.12px;color:var(--fg);container-type:inline-size}
+#dchat *{box-sizing:border-box}
+#dchat [hidden]{display:none!important}
+#dchat .window{border-radius:24px;padding:7px;display:grid;grid-template-columns:clamp(207px,24.5%,249px) minmax(0,1fr);background:radial-gradient(ellipse at 2% 5%,light-dark(#c1d7f0,#384352),transparent 47%),radial-gradient(ellipse at 6% 87%,light-dark(#f7cdb5,#543b34),transparent 41%),radial-gradient(ellipse at 28% 71%,light-dark(#e9d8fa,#343245),transparent 39%),var(--paper);box-shadow:inset 0 0 0 1px var(--hair);isolation:isolate}
+#dchat .window.closed{grid-template-columns:minmax(0,1fr)}
+#dchat .closed .rail{display:none}
+#dchat .rail{background:var(--glass);border-radius:18px;padding:0 10px 12px;box-shadow:0 3px 14px #0000000a,inset 0 1px 1px var(--shine),inset 0 0 0 1px var(--hair);backdrop-filter:blur(20px) saturate(135%);display:flex;flex-direction:column;min-width:0;font-size:13px;gap:3px}
+#dchat .body{background:var(--paper);border-radius:18px;min-width:0;margin-left:6px;display:flex;flex-direction:column;min-height:624px;overflow:hidden}
+#dchat .closed .body{margin-left:0}
+#dchat .flex,#dchat button,#dchat summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#dchat button,#dchat textarea,#dchat input{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:transparent;padding:0;min-width:0}
+#dchat button,#dchat summary{padding:6px 8px;border-radius:9px;text-align:left;overflow-wrap:anywhere}
+#dchat button:hover:not(:disabled),#dchat summary:hover{background:var(--hair)}
+#dchat button:disabled{opacity:.52}
+#dchat .end{margin-left:auto}
+#dchat .lights{display:flex;gap:7px;padding-left:9px}
+#dchat .lights i{width:12px;height:12px;border-radius:50%;background:#ff5e57;box-shadow:inset 0 0 0 1px #00000013}
+#dchat .lights i:nth-child(2){background:#ffbe2f}
+#dchat .lights i:last-child{background:#27c840}
+#dchat .cap{min-height:48px;display:flex;align-items:center;gap:3px}
+#dchat .tool{padding:7px;border-radius:50%}
+#dchat .glass{background:linear-gradient(165deg,var(--glass),transparent),var(--glass);border:1px solid var(--hair);box-shadow:inset 0 1px 0 var(--shine),0 1px 3px #00000009;border-radius:22px}
+#dchat .project{font-weight:600;gap:9px;font-size:15px;margin:6px 8px 10px}
+#dchat .mark{display:block;width:32px;height:32px;overflow:hidden;flex:none;border-radius:8px;box-shadow:0 2px 6px #00000029}
+#dchat .mark img{display:block;width:100%;height:100%;transform:scale(1.43)}
+#dchat .muted,#dchat .label{font-size:12px;color:var(--sub)}
+#dchat .label{font-weight:550;margin:12px 8px 3px}
+#dchat .selected{background:var(--active);box-shadow:inset 0 1px 0 var(--shine),0 1px 4px #00000006}
+#dchat .seg{flex-wrap:nowrap;gap:2px;padding:3px;background:light-dark(#27364d0d,#1111112e);border-radius:12px;margin:0 0 8px}
+#dchat .seg button{flex:1;justify-content:center;gap:5px;font-weight:500;padding:5px 4px}
+#dchat button[aria-pressed=true]:not(.tool){background:var(--active);box-shadow:0 1px 4px #00000011,inset 0 1px var(--shine)}
+#dchat .tree button,#dchat .tree summary,#dchat .thread{width:100%;min-height:30px;padding:5px 8px;flex-wrap:nowrap}
+#dchat .tree summary{list-style:none}#dchat .tree summary::-webkit-details-marker{display:none}
+#dchat .tree details:not([open]) summary svg:first-child{transform:rotate(-90deg)}
+#dchat .tree summary svg+svg{color:var(--blue);fill:light-dark(#93caff,#438aca)}
+#dchat .tree details button{padding-left:34px}
+#dchat .tree small{margin-left:auto;font:11px var(--mono);color:var(--hot)}
+#dchat .fileicon{font:600 10px var(--mono);width:16px;text-align:center;color:var(--hot)}
+#dchat .divider{height:1px;background:var(--hair);margin:13px 5px 0}
+#dchat .railfoot{margin-top:auto;padding:20px 6px 1px}
+#dchat .dot{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px light-dark(#39b77618,#75cb9624)}
+#dchat .top{padding:10px 15px 10px 17px;gap:8px}
+#dchat .top strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+#dchat .top .glass{gap:0;padding:2px 4px;flex-wrap:nowrap}
+#dchat .top .tool[aria-pressed=true]{color:var(--blue);background:var(--hair)}
+#dchat .work{width:100%;max-width:746px;margin:0 auto;padding:24px clamp(17px,4.2cqw,52px) 25px;flex:1;overflow-wrap:anywhere}
+#dchat .bubble{width:fit-content;max-width:91%;border-radius:21px 21px 6px 21px;background:var(--soft);padding:11px 16px;margin:0 0 21px auto}
+#dchat .answer{line-height:1.64;font-size:14px}
+#dchat .answer p{margin:0 0 10px}
+#dchat .answer strong{font-weight:600}
+#dchat .inline{font:12px/1.5 var(--mono);border-radius:5px;padding:2px 4px;background:var(--soft)}
+#dchat .ref{display:inline-flex;color:var(--blue);padding:0 3px;vertical-align:baseline;font:12px var(--mono);border-radius:4px;gap:4px}
+#dchat .actions{margin:3px 0 22px;gap:4px}
+#dchat .activity{margin:0 0 8px -6px;font-size:12px;color:var(--sub)}
+#dchat .activity summary{width:fit-content;padding:4px 6px}
+#dchat .activity div{padding:6px 0 6px 13px;border-left:1px solid var(--hair);margin-left:12px}
+#dchat .patch{border-radius:14px;border:1px solid var(--hair);padding:9px 10px 9px 14px;margin-top:14px;gap:7px;font-size:13px}
+#dchat .flat{padding:5px 10px;background:var(--soft);border-radius:16px;font-weight:500;font-size:12px}
+#dchat .green{color:var(--good)}#dchat .red{color:var(--bad)}
+#dchat .dock{padding:0 clamp(12px,3cqw,32px) 13px;margin:0 auto;width:100%;max-width:774px}
+#dchat .composer{padding:12px 13px 10px;border:1px solid var(--hair);box-shadow:inset 0 1px 1px var(--shine),0 3px 15px #00000009;border-radius:23px;background:linear-gradient(167deg,var(--paper),var(--soft))}
+#dchat textarea{width:100%;resize:none;padding:2px 6px;display:block;margin:0 0 8px}
+#dchat textarea::placeholder{color:var(--sub)}
+#dchat .send{background:var(--fg);color:var(--paper);padding:8px;border-radius:50%;margin-left:auto}
+#dchat .send:hover:not(:disabled){background:var(--blue);color:var(--paper)}
+#dchat .dock .foot{margin:10px 7px 0;gap:7px;font-size:12px;color:var(--sub)}
+#dchat .term{background:var(--soft);border-top:1px solid var(--hair);padding:13px 20px;font:12px/1.7 var(--mono);overflow-wrap:anywhere}
+#dchat .code{background:var(--soft);padding:12px;border-radius:10px;font:12px/1.75 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0}
+#dchat .gitbox{margin:10px 0;display:grid;gap:9px}
+#dchat .gitbox input{border-radius:8px;padding:8px;background:var(--active);border:1px solid var(--hair);width:100%}
+#dchat .primary{border-radius:20px;background:#156bd6;color:white;justify-content:center}
+#dchat .primary:hover:not(:disabled){background:#0855b7}
+#dchat .count{font-size:11px;line-height:16px;min-width:16px;text-align:center;background:var(--hair);border-radius:8px}
+#dchat .large{font-size:19px;font-weight:600;letter-spacing:-.4px;margin:15px 0 8px}
+#dchat .note{font-size:12px;color:var(--sub);padding:8px}
+@container(max-width:735px){#dchat .work{padding:16px 18px}#dchat .dock{padding:0 12px 12px}#dchat .wideonly{display:none}#dchat .top{padding:10px}}
+@container(max-width:580px){#dchat .window{display:flex;flex-direction:column}#dchat .rail{display:none}#dchat .window.draw .rail{display:flex}#dchat .body{margin:0;min-height:540px}#dchat .railfoot{display:none}#dchat .work{padding:16px 13px}#dchat .top strong{font-size:13px}#dchat .bubble{max-width:96%}#dchat .composer .flex{gap:3px}#dchat .dock{padding:0 8px 12px}#dchat .top .glass{margin-left:0}#dchat .composer{padding:10px}#dchat textarea{font-size:16px}}
+#dchat #dc-projectbar,#dchat #dc-tabs,#dchat .tabitem{display:flex;align-items:center;gap:4px;min-width:0}
+#dchat #dc-projectbar{padding:10px 13px 9px;background:var(--soft);border-bottom:1px solid var(--hair)}
+#dchat #dc-tabs{flex-wrap:wrap}
+#dchat .tabitem{padding:0 3px;border-radius:10px;font-size:13px;border:1px solid transparent;color:var(--sub)}
+#dchat .tabitem.chosen{color:var(--fg);background:var(--paper);border-color:var(--hair);box-shadow:0 2px 6px #0000000c}
+#dchat .tabitem button:first-child{padding:5px 9px}
+#dchat .tabitem button:last-child{padding:2px 6px;color:var(--sub);font-size:15px}
+#dchat .tabitem button span.flag{color:var(--hot);font-size:11px}
+#dchat .window.writing .body>:is(.top,.work,.dock,.term){display:none}
+#dchat #dc-editor{display:flex;flex-direction:column;flex:1;min-width:0}
+#dchat .edtop,#dchat .edpath,#dchat .edfoot,#dchat #dc-findrow{padding:13px 17px}
+#dchat .edpath{font:13px var(--mono);background:var(--soft);overflow-wrap:anywhere}
+#dchat .edfoot{font-size:12px;border-top:1px solid var(--hair)}
+#dchat #dc-find{border:1px solid var(--hair);padding:5px 9px}
+#dchat #dc-codebox{display:grid;grid-template-columns:45px minmax(0,1fr);flex:1;min-height:320px}
+#dchat .surface{position:relative;overflow:hidden}
+#dchat #dc-nums,#dchat #dc-source,#dchat #dc-syntax{font:13px/24px var(--mono);tab-size:2;letter-spacing:0;font-variant-ligatures:none;padding:17px 12px;white-space:pre;border:0;margin:0;border-radius:0;text-align:left}
+#dchat #dc-source,#dchat #dc-syntax{inset:0;position:absolute;display:block;width:100%;height:100%;overflow:auto}
+#dchat #dc-nums{position:relative;overflow:hidden;color:var(--sub);text-align:right;background:var(--soft);border-right:1px solid var(--hair)}
+#dchat #dc-nums span{position:absolute;top:17px;right:11px;line-height:24px}
+#dchat #dc-source{resize:none;color:transparent;caret-color:var(--fg);outline-offset:-2px;outline-color:var(--hair);z-index:1}
+#dchat #dc-syntax{pointer-events:none;overflow:hidden;color:var(--fg)}
+#dchat #dc-source::selection{background:#528be458}
+#dchat .kw{color:light-dark(#a43586,#efa8d3)}#dchat .lit{color:var(--good)}#dchat .com{color:var(--sub);font-style:italic}#dchat .num{color:var(--hot)}
+#dchat .float{background:var(--paper);color:var(--fg);padding:20px;border:1px solid var(--hair);border-radius:16px;width:min(410px,93vw);box-shadow:0 10px 60px #0004}
+#dchat .float::backdrop{background:#1b213266;backdrop-filter:blur(4px)}
+#dchat #dc-catalog button{width:100%;margin-bottom:5px}
+#dchat #dc-goal{padding:12px 15px;border-radius:16px;margin-bottom:10px;border:1px solid var(--hair);background:var(--soft);overflow-wrap:anywhere}
+#dchat #dc-gname{margin:6px 0}
+#dchat .cmds button{color:var(--blue);font-size:12px;padding:4px 0;margin-right:8px}
+#dchat #dc-menu{border:1px solid var(--hair);background:var(--paper);border-radius:16px;box-shadow:0 3px 20px #0001;padding:6px;margin:0 0 8px;max-height:236px;overflow:auto}
+#dchat #dc-menu button{width:100%;display:grid;grid-template-columns:minmax(94px,27%) 1fr;gap:10px;padding:7px 12px;font-size:13px}
+#dchat #dc-menu button.on{background:var(--soft)}
+#dchat #dc-menu button b{font:600 13px var(--mono);color:var(--blue)}
+#dchat #dc-menu button span{color:var(--sub)}
+#dchat #dc-local{min-width:0;overflow-wrap:anywhere}
+#dchat #dc-local button{width:100%;font-size:13px}
+#dchat #dc-local .code{white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;padding:8px}
+#dchat #dc-tree button.unsaved::after{content:"●";color:var(--hot);margin-left:auto;font-size:10px}
+#dchat #dc-tree button.modified::after{content:"M";color:var(--hot);margin-left:auto;font:11px var(--mono)}
+#dchat #dc-menu:empty,#dchat #dc-local:empty{display:none}
+@container(max-width:580px){#dchat .tabitem button:first-child{padding:4px 5px}#dchat .tabitem{gap:0}#dchat #dc-projectbar{padding:8px 5px}#dchat #dc-projectbar>button{padding:5px}#dchat .edpath{font-size:12px}#dchat .edtop,#dchat .edfoot{padding:10px}#dchat #dc-codebox{min-height:300px}}
+@media(forced-colors:active){#dchat #dc-source{color:CanvasText}#dchat #dc-syntax{display:none}}
+
+#dchat .symbol{flex:none}
+#dchat .trial{border:1px solid var(--hair);border-radius:16px;padding:17px;margin-top:19px}
+#dchat .testline{padding:14px 15px;background:var(--soft);border-radius:12px;margin:12px 0;font-weight:500}
+#dchat #dc-log{font:12px/1.75 var(--mono);white-space:pre-wrap;padding:10px}
+#dchat .tree .fileicon{flex:none}
+#dchat .railfoot{padding-top:12px}
+#dchat .window{box-shadow:inset 0 0 0 1px var(--hair),0 12px 32px #0000000c}
+#dchat .rail{min-height:0}
+#dchat .source{overflow-wrap:anywhere;padding:10px 0}
+#dchat .code{font-size:12px}
+#dchat .term{white-space:pre-wrap}
+#dchat .rail .thread{gap:7px}
+#dchat .answer{font-size:15px}
+#dchat .patch{border-radius:15px}
+#dchat .body{min-height:650px}
+#dchat .activity[open] svg{transform:rotate(90deg)}
+@container(max-width:580px){#dchat .body{min-height:0}}
+#dchat .teamrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,184px),1fr));gap:15px}
+#dchat .teamrow label{min-width:0;font-size:13px;font-weight:550}
+#dchat .teamrow select{font:inherit;width:100%;margin-top:5px;border:1px solid var(--hair);background:var(--soft);border-radius:9px;padding:8px;color:var(--fg)}
+#dchat .partline,#dchat #dc-people label{display:flex;align-items:center;gap:7px;cursor:pointer}
+#dchat .partline{margin:19px 0 3px}
+#dchat #dc-people label{border:1px solid var(--hair);border-radius:12px;padding:6px 9px;font-size:13px}
+#dchat #dc-team input{width:16px;height:16px;flex-shrink:0;accent-color:#156bd6}
+#dchat #dc-route{padding:9px 0;font-size:13px;line-height:1.75;white-space:pre-line}
+#dchat #dc-memory{border-top:1px solid var(--hair);padding-top:6px;font-size:13px}
+#dchat #dc-memory summary{padding-left:0}
+#dchat #dc-sources{white-space:pre-line;line-height:1.8}
+#dchat #dc-team{padding:3px 0}
+#dchat #dc-team button{font-size:13px}
+#dchat #dc-team{color:var(--fg);background:var(--paper);border:1px solid var(--hair);border-radius:20px;padding:22px;width:min(610px,94vw);max-height:92vh;box-shadow:0 12px 80px #00000029;font-size:14px;}
+#dchat #dc-team::backdrop{background:#12141955;backdrop-filter:blur(4px)}
+#dchat #dc-fileactions,#dchat #dc-inspect{background:var(--glass);padding:10px;border-radius:12px;overflow-wrap:anywhere;border:1px solid var(--hair)}
+#dchat #dc-fileactions>button{width:100%}
+#dchat .compare:not(.closed){grid-template-columns:clamp(265px,36%,385px) minmax(0,1fr)}
+#dchat #dc-inspect .code{margin:8px 0;padding:4px 8px;white-space:pre-wrap;word-break:break-word}
+#dchat #dc-inspect .source{padding:7px 0}
+#dchat .rail .thread{overflow-wrap:anywhere}
+
+#dchat .writing [data-action=editFile]{display:none}
+</style>
+<div class="window">
+<aside class="rail">
+<div class="cap"><div class="lights"><i></i><i></i><i></i></div><button class="tool end" data-action="rail" aria-label="Ocultar barra lateral"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg></button><button class="tool" data-action="new" aria-label="Nueva conversación"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" /></svg></button></div>
+<div class="flex project"><span class="mark"><img src="logo.jpeg" alt=""></span>Daedalus</div>
+<div class="flex seg"><button data-action="files" aria-pressed="true"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" /><path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z" /><path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1" /></svg>Archivos</button><button data-action="git" aria-pressed="false"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /></svg>Git <span class="count" id="dc-count">1</span></button></div>
+<div class="tree" id="dc-tree">
+<div class="sub flex" style="padding:3px 7px 7px"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><b id="dc-rootname">Reloj</b></div>
+<details open><summary><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>src</summary>
+<button data-file="app.js"><span class="fileicon">JS</span>app.js</button>
+<button data-file="duracion.mjs"><span class="fileicon">JS</span>duracion.mjs<small id="dc-m">M</small></button>
+<button data-file="reloj.css"><span class="fileicon" style="color:var(--blue)">#</span>reloj.css</button></details>
+<details><summary><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>test</summary><button data-file="duracion.test.mjs"><span class="fileicon">JS</span>duracion.test.mjs</button></details>
+<button data-file="package.json"><span class="fileicon">{ }</span>package.json</button>
+<button data-file="README.md"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14" /><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></svg>README.md</button>
+</div>
+<div id="dc-fileactions" hidden><div class="flex"><strong id="dc-path"></strong><button class="end" data-action="return" aria-label="Cerrar acciones">×</button></div>
+<button data-action="default">Abrir externamente</button><button data-action="editFile">Editar</button><button data-action="open">Abrir con…</button><button data-action="finder">Mostrar en Finder</button><button data-action="attach">Adjuntar al chat</button>
+<div id="dc-filehint" class="muted" aria-live="polite"></div></div>
+<div id="dc-git" hidden><div class="label" id="dc-group">Cambios</div><div class="gitbox">
+<button data-action="diff"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M9 10h6" /><path d="M12 13V7" /><path d="M9 17h6" /></svg>duracion.mjs</button>
+<section id="dc-inspect" hidden><div class="flex"><strong>Diferencias</strong><button class="end" data-action="return" aria-label="Cerrar diferencias">×</button></div><div class="muted" id="dc-desc"></div><div id="dc-code" class="code"></div><div id="dc-apply" class="flex"><button class="primary" data-action="apply">Aplicar al proyecto</button><button class="flat" data-action="ask">Pedir cambios</button><button class="flat" data-action="reject">Descartar</button></div>
+</section><button data-action="stage" class="selected" id="dc-stage">＋ Preparar cambio</button>
+<div id="dc-local"></div><input id="dc-msg" aria-label="Mensaje del commit de ejemplo" value="Corrige los segundos">
+<button data-action="commit" class="primary" id="dc-commit" disabled>Commit local</button><div class="muted" id="dc-gitstatus">Simulación de Git</div>
+</div></div>
+<div class="divider"></div>
+<div class="label">Conversaciones</div>
+<button class="thread selected" data-chat="0"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /></svg>Formato del reloj</button>
+<button class="thread" data-chat="1"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /></svg>Prueba en ventana</button>
+<button class="thread" data-chat="2"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /></svg>Modo oscuro</button>
+<div class="railfoot muted flex"><span class="dot"></span>Legion local<span class="end" id="dc-railname">Reloj</span></div>
+</aside>
+<section class="body"><div id="dc-projectbar" aria-label="Proyectos abiertos">
+<div id="dc-tabs"></div>
+<button data-action="plusProject" aria-label="Abrir proyecto" title="Abrir proyecto"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+</div>
+<section id="dc-editor" hidden>
+<div class="flex edtop"><button data-action="backChat" class="flat"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>Volver al chat</button><button class="tool end" data-action="findText" aria-label="Buscar en el archivo"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg></button><button class="primary" data-action="saveText" id="dc-saveText">Guardar</button></div>
+<div class="flex edpath"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z" /><path d="M14.487 7.858A1 1 0 0 1 14 7V2" /><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516" /><path d="M8 18h1" /></svg><b id="dc-filename"></b><span id="dc-dirty" class="end muted"></span></div>
+<div id="dc-findrow" class="flex" hidden><input id="dc-find" type="search" placeholder="Buscar en el archivo" aria-label="Buscar en el archivo"><button data-action="findNext">Siguiente</button><button data-action="findText">Cerrar</button><span class="muted" id="dc-found"></span></div>
+<div id="dc-codebox"><div id="dc-nums" aria-hidden="true"></div><div class="surface"><div id="dc-syntax" aria-hidden="true"></div><textarea id="dc-source" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" wrap="off" aria-label="Contenido del archivo de ejemplo"></textarea></div></div>
+<div class="flex muted edfoot"><span id="dc-loc"></span><span class="end">UTF-8</span>·<span id="dc-lang"></span></div>
+<div class="flex edfoot"><span class="muted" id="dc-savehint" aria-live="polite">Los cambios se guardan en la maqueta.</span><button class="flat end" data-action="git">Ir a Git</button></div>
+</section>
+
+<div class="top flex">
+<button class="tool" id="dc-show" data-action="rail" aria-label="Explorador y Git"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg></button>
+<strong id="dc-title">Formato del reloj</strong>
+<div class="end flex glass"><button class="tool" data-action="new" aria-label="Nuevo chat"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" /></svg></button><button class="tool" data-action="terminal" aria-label="Terminal" aria-pressed="false"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /></svg></button><button aria-label="Ver diferencias en Git" class="tool" data-action="diff"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="3" /><path d="M12 6h5a2 2 0 0 1 2 2v7" /><path d="m15 9-3-3 3-3" /><circle cx="19" cy="18" r="3" /><path d="M12 18H7a2 2 0 0 1-2-2V9" /><path d="m9 15 3 3-3 3" /></svg></button></div>
+</div>
+<div class="work">
+
+<div id="dc-first">
+<div class="bubble">¿Por qué el reloj muestra 01:5 en vez de 01:05?</div>
+<div class="answer"><p>En <button class="ref" data-file="duracion.mjs"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 12.5 8 15l2 2.5" /><path d="m14 12.5 2 2.5-2 2.5" /></svg>duracion.mjs</button> los minutos se rellenan con un cero a la izquierda, pero los segundos se muestran tal cual.</p>
+<p>Por eso solo ocurre durante los primeros diez segundos de cada minuto.</p></div>
+<div style="height:25px"></div>
+<div class="bubble">Vale, corrígelo y comprueba que funciona.</div>
+<details class="activity"><summary><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>3 pasos · 12 s</summary><div>OpenCode · Revisó el formato<br>Claude Code · Modificó duracion.mjs<br>Legion · Ejecutó las pruebas locales</div></details>
+<div class="answer">La corrección está lista para revisar. Ahora 65 segundos se muestran como <strong>01:05</strong>. Las dos pruebas pasan, incluida la de los segundos de una sola cifra.</div>
+<div class="patch flex" id="dc-patch"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 12.5 8 15l2 2.5" /><path d="m14 12.5 2 2.5-2 2.5" /></svg><span>duracion.mjs</span><span class="green">+1</span><span class="red">−1</span><button class="flat end" data-action="diff">Revisar cambios <svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10" /><path d="M7 17 17 7" /></svg></button></div>
+</div>
+<div id="dc-other" hidden><div id="dc-question" class="bubble"></div><div id="dc-reply" class="answer"></div></div>
+<div id="dc-run" hidden>
+<div class="bubble">Abre Reloj, introduce 65 segundos y comprueba que muestra 01:05.</div>
+<p class="answer">Puedo comprobarlo en la ventana de ensayo y dejar el resultado en esta conversación.</p>
+<div class="trial">
+<div class="flex"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg><strong>Computer Use</strong><span class="end muted">Legion · Simulación</span></div>
+<p class="muted">Solo Reloj · Perfil temporal · Sin enviar imágenes</p>
+<div class="flex testline" id="dc-step" aria-live="polite"></div>
+<div id="dc-permission" class="flex"><button class="primary" data-action="permit">Permitir esta vez</button><button class="flat" data-action="deny">Denegar</button></div>
+<div id="dc-working" class="flex" hidden><button data-action="pause" id="dc-pause" class="flat">Pausar</button><button class="flat red" data-action="stop">Detener</button></div>
+<details id="dc-evidence" hidden><summary>Ver pasos y resultado</summary><div id="dc-log"></div></details>
+<button id="dc-again" class="flat" data-action="again" hidden>Repetir simulación</button>
+</div>
+</div>
+<div id="dc-sent" class="bubble" style="margin-top:20px" hidden></div></div>
+<div class="dock">
+<div class="note" id="dc-note" aria-live="polite" hidden></div>
+<div id="dc-goal" hidden>
+<div class="flex"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></svg><strong id="dc-gstate"></strong><small id="dc-gphase" class="muted end"></small></div>
+<div id="dc-gname"></div>
+<div class="flex cmds"><button data-action="toggleGoal" id="dc-toggle"></button><button data-action="editGoal">Editar</button><button data-action="clearGoal">Quitar objetivo</button></div>
+</div>
+<div id="dc-menu" hidden aria-label="Comandos disponibles"></div>
+<div class="composer">
+<button id="dc-chip" class="flat" data-action="unclip" hidden></button>
+<textarea rows="2" aria-label="Mensaje de ejemplo" id="dc-input" placeholder="Pregunta o escribe / para ver los comandos…"></textarea>
+<div class="flex">
+<button class="tool" data-action="add" aria-label="Adjuntar archivo del proyecto"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+<button class="flat" data-action="model" id="dc-model">OpenCode Go <svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+<span class="muted wideonly">Automático</span>
+<button class="send" aria-label="Simular envío" data-action="send" id="dc-send" disabled><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></svg></button>
+</div></div>
+<div class="foot flex"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg><span id="dc-projname">Reloj</span><span>·</span><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /></svg><span id="dc-branch">main</span><span class="end">Simulación · macOS</span></div>
+</div>
+<div class="term" id="dc-term" hidden><div class="flex">zsh <button class="end tool" data-action="terminal" aria-label="Cerrar terminal"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><span id="dc-shell"></span><br>Reloj % ▏</div>
+</section></div>
+<dialog id="dc-exit" class="float">
+<strong id="dc-exittext"></strong>
+<p class="muted">Si descartas la edición se recuperará el último texto guardado.</p>
+<div class="flex"><button data-action="abortExit">Cancelar</button><button class="red" data-action="dropExit">Descartar</button><button class="primary" data-action="saveExit">Guardar</button></div>
+</dialog>
+<dialog id="dc-picker" class="float">
+<strong>Abrir proyecto</strong><p class="muted">Carpetas de ejemplo · Sin acceso al disco</p>
+<div id="dc-catalog"></div><button data-action="closePicker" class="flat">Cancelar</button>
+</dialog>
+<dialog id="dc-team" aria-label="Configuración de equipo">
+<div class="flex"><strong>Equipo y memoria</strong><button class="flat end" data-action="closeTeam">Volver al chat</button></div>
+<p class="muted">Simulación local · Reloj · Los cambios solo duran mientras esta página está abierta.</p>
+<div class="teamrow"><label>Coordinador<select id="dc-lead"></select></label><label>Guardar para<select id="dc-target"><option value="task">Solo este encargo</option><option value="project">Todo el proyecto</option></select></label></div>
+<label class="partline"><input type="checkbox" id="dc-join"><strong>Permitir que el coordinador también trabaje</strong></label>
+<div id="dc-mode" class="muted"></div>
+<div class="label" style="margin-left:0">Participantes habilitados</div>
+<div id="dc-people" class="flex"></div>
+<div class="trial" style="margin:15px 0">
+<div class="flex"><strong>Reparto de ejemplo</strong><span class="muted end">D-006</span></div>
+<div id="dc-route" aria-live="polite"></div>
+<details id="dc-memory"><summary>Ver contexto del grafo · Reloj</summary><div id="dc-sources" class="muted"></div></details>
+</div>
+<div class="flex"><button data-action="saveTeam" class="primary" id="dc-save">Usar para este encargo</button><button data-action="baseTeam" class="flat">Recuperar valores del proyecto</button></div>
+<div id="dc-current" class="note"></div>
+</dialog></div>
+<div class="legend"><span>Maqueta local · Los cambios se pierden al recargar.</span><button id="try-cmd">Comandos /</button><button id="try-team">Equipo y memoria →</button><button id="try-test">Probar Computer Use →</button><button id="restart">Reiniciar</button></div></div>
+<article class="read" id="readme" data-panel hidden><img src="logo.jpeg" alt="Logo de Daedalus" width="128" height="128" style="border-radius:24px"><h1>Daedalus</h1>
+<p><strong>Un entorno de desarrollo nativo para macOS, Windows y Linux, con Legion como motor en Rust.</strong></p>
+<p>Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.</p>
+<p>Cada proyecto tiene su pestaña, sus conversaciones, su terminal y su memoria. El chat es la vista habitual. Pulsa un archivo de texto en <strong>Archivos</strong> para editarlo y vuelve al mismo hilo al terminar. Las diferencias solo aparecen en <strong>Git</strong>.</p>
+<h2>Probar el diseño</h2>
+<ol>
+<li>Abre la <a href="#demo">maqueta</a>, escribe <code>/</code> en el chat y filtra por <code>goal</code>. Prueba <code>/goal Corregir el reloj y verificar el formato 01:05</code>. Puedes pausar y reanudar el objetivo de ejemplo.</li>
+<li>Pulsa <strong>src → duracion.mjs</strong> en Reloj. Cambia una línea y selecciona la pestaña <strong>Brújula</strong>. Cuando vuelvas a Reloj, la edición seguirá allí.</li>
+<li>Guarda con ⌘S o Ctrl+S, vuelve al chat y abre <strong>Git</strong>. Guardar modifica la copia de ejemplo en memoria. Recargar la página restablece los datos y descarta las ediciones de la simulación.</li>
+</ol>
+<h2>Tres principios</h2>
+<ol>
+<li><strong>Los modelos son reemplazables.</strong> Cambiar de modelo o de coordinador conserva el hilo del proyecto, el trabajo pendiente y las pruebas ya realizadas.</li>
+<li><strong>El conocimiento pertenece al usuario.</strong> La memoria se guarda localmente por proyecto. El usuario decide qué corregir, exportar, eliminar y compartir.</li>
+<li><strong>La infraestructura es independiente del proveedor.</strong> Legion controla las tareas, Git, la memoria, los permisos y Computer Use. Cada proveedor se conecta mediante un adaptador.</li>
+</ol>
+<h2>Tu equipo, tus reglas</h2>
+<p>OpenCode, Codex, Claude Code y Antigravity pueden pasarse tareas mediante Legion. Habilita solo las conexiones que utilices. Una API compatible también puede coordinar o trabajar mediante las herramientas del motor.</p>
+<ul>
+<li><strong>Solo coordinar.</strong> El coordinador reparte la tarea y recoge los resultados de los demás.</li>
+<li><strong>Coordinar y participar.</strong> También puede encargarse de implementar, comprobar o revisar una parte del trabajo si dispone de las capacidades necesarias.</li>
+</ul>
+<p>Puedes guardar la elección por proyecto o cambiarla para un solo encargo. Con OpenCode y Claude Code basta para ensayar el reparto en ambas direcciones. Puedes sustituir OpenCode por cualquier conexión que cumpla el contrato.</p>
+<h2>La prueba de la cabra 🐐</h2>
+<blockquote>
+<p>Si la cabra te sirve un LLM, bienvenida al equipo.</p>
+</blockquote>
+<p>La cabra puede conversar si su adaptador sabe intercambiar mensajes. Para coordinar tendrá que demostrar que sabe usar herramientas. Y por muy buena que sea la cabra, el botón de publicar sigue siendo tuyo.</p>
+<p>En la <a href="#demo">maqueta interactiva</a>, pulsa <strong>OpenCode Go</strong> y elige <strong>Cabra 🐐</strong>. Activa <strong>Permitir que el coordinador también trabaje</strong> y compara el reparto. La cabra puede dirigir la reunión y luego ponerse a picar código. El grafo conserva las decisiones aunque la cabra se vaya al monte. Es una simulación local, sin credenciales ni llamadas a modelos.</p>
+<h2>Qué recordará Legion</h2>
+<p>Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará la decisión con el fallo de los 65 segundos, el archivo afectado, la corrección y las pruebas. Podrás abrir las fuentes y ver para qué revisión se verificó el resultado. Si cambias de proveedor, Legion podrá reconstruir el contexto pertinente a partir de esos registros.</p>
+<h2>Estado del proyecto</h2>
+<p><strong>Fase de diseño y validación.</strong> El paquete contiene documentación, una maqueta y casos de prueba. La aplicación nativa y el motor de producción están pendientes de implementación.</p>
+<ul>
+<li><a href="#plan">Plan de desarrollo</a> · Arquitectura, memoria, adaptadores y criterios de entrega.</li>
+<li><a href="#cu">Computer Use</a> · Permisos, pruebas visuales y ajustes reversibles.</li>
+<li><a href="#qa">Piloto</a> · Fallo reproducible, memoria entre sesiones y cambio de proveedor.</li>
+<li><a href="#demo">Interfaz de referencia</a> · Chat, explorador y Git en macOS.</li>
+</ul>
+</article>
+<article class="read" id="plan"  data-panel hidden><h1>Daedalus · Plan de desarrollo local</h1>
+<p><strong>Revisión 4 · 16 de diciembre de 2026</strong><br><strong>Producto</strong> · Aplicación de escritorio gratuita para macOS, Windows y Linux.<br><strong>Motor</strong> · Legion en Rust. <strong>Coordinación</strong> · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. <strong>Estado</strong> · Diseño aprobado, maqueta interactiva y caso de prueba. Implementación pendiente.</p>
+<p><a href="#readme">Principios y prueba de la cabra</a> · <a href="#demo">Explorar la interfaz</a> · <a href="#cu">Especificación de Computer Use</a> · <a href="#qa">Piloto y pruebas de aceptación</a></p>
+<blockquote>
+<p>Abro un proyecto y hablo con Daedalus. Puedo preguntar, encargar un cambio o pedir que lo pruebe en una ventana real. Reviso el resultado en el mismo hilo y decido qué llega a Git.</p>
+</blockquote>
+<p><strong>Los modelos son reemplazables. El conocimiento pertenece al usuario. La infraestructura es independiente del proveedor.</strong> Estos principios se comprueban con los casos D-004, D-005 y D-006 del piloto. La memoria y los adaptadores se diseñan como partes del motor desde el primer hito.</p>
+<h2>1. La pantalla habitual</h2>
+<p><a href="#demo">Ver el diseño interactivo</a></p>
+<p><strong>La conversación ocupa el centro de la ventana.</strong> El usuario puede hablar con el modelo elegido sin crear una tarea, elegir ejecutor ni conceder permisos de escritorio. Los pasos de los agentes aparecen en el mismo hilo, plegados por defecto. Un fallo o una solicitud de permiso se muestra de inmediato. La única vista que sustituye temporalmente al chat es el editor, al abrir de forma explícita un archivo de texto. Las operaciones de archivos, Git y equipo conservan la conversación, el borrador, los adjuntos y la posición de lectura.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Zona</th>
+<th>Comportamiento</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pestañas de proyecto</td>
+<td>Una por raíz de trabajo, con nombre, estado del objetivo, cambios sin guardar y botón de cierre. El botón <strong>+</strong> abre otro proyecto.</td>
+</tr>
+<tr>
+<td>Barra lateral plegable</td>
+<td>Selector de proyecto, pestañas <strong>Archivos</strong> y <strong>Git</strong>, conversaciones recientes por repositorio y estado de Legion. Se puede ajustar su anchura. Solo la pestaña <strong>Git</strong> contiene el comparador de cambios.</td>
+</tr>
+<tr>
+<td>Cabecera</td>
+<td>Título del hilo, nueva conversación, terminal y acceso directo a la pestaña Git. Los controles de ventana y atajos siguen las convenciones del sistema.</td>
+</tr>
+<tr>
+<td>Conversación</td>
+<td>Respuesta progresiva, bloques de código de solo lectura, enlaces a archivos, pasos desplegables, pruebas y botón <strong>Revisar cambios</strong> que selecciona el archivo en la pestaña Git. Cancelar una ejecución deja visible el trabajo realizado.</td>
+</tr>
+<tr>
+<td>Compositor</td>
+<td>Texto multilínea, adjuntos por botón o arrastre, selector de equipo, coordinador, participación por encargo y nivel de autonomía. Enter envía y Mayús+Enter inserta una línea. Se muestran proyecto y rama.</td>
+</tr>
+<tr>
+<td>Comandos</td>
+<td>Escribir <code>/</code> en el compositor abre un menú filtrable. El progreso de <code>/goal</code> aparece encima del compositor del hilo propietario.</td>
+</tr>
+<tr>
+<td>Editor contextual</td>
+<td>Se abre al elegir un archivo de texto en <strong>Archivos</strong>. Cerrar devuelve al chat conservando el borrador. Sin panel de edición permanente.</td>
+</tr>
+<tr>
+<td>Memoria del proyecto</td>
+<td>Acceso secundario desde el hilo. <strong>Ver fuentes</strong> abre decisiones, archivos, pruebas y revisiones relacionadas. Se puede fijar, corregir, eliminar o excluir un recuerdo del siguiente envío.</td>
+</tr>
+<tr>
+<td>Panel inferior</td>
+<td>Terminal interactiva independiente y plegable. Se abre en el proyecto o en la copia de la tarea, con la ruta visible.</td>
+</tr>
+<tr>
+<td>Computer Use</td>
+<td>Aparece en una tarjeta del hilo al pedir una prueba visual o un ajuste autorizado. Muestra destino, actividad, evidencias y <strong>Detener</strong>. Al terminar queda un resumen plegable.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Cómo leer la maqueta.</strong> <a href="#demo">Mapa.html</a> es documentación interactiva que se puede abrir sin conexión. Representa macOS con datos de ejemplo. En «Formato del reloj» se puede revisar un parche. En «Prueba en ventana» se puede ensayar el permiso, la ejecución y la parada. El selector del compositor permite probar los dos modos de participación con equipos distintos y consultar el contexto del grafo. La aplicación final tendrá ventanas y controles nativos, sin WebView ni navegador integrado. El editor utiliza un control nativo en cada sistema.</p>
+<h3>Varias carpetas a la vez</h3>
+<p><strong>Un proyecto por pestaña, varias conversaciones por proyecto.</strong> Las pestañas superiores identifican carpetas de trabajo. Los hilos permanecen en la barra lateral. Al pulsar <strong>+</strong>, el cliente abre el selector de carpeta del sistema. Si la misma raíz ya está abierta, se enfoca su pestaña. Dos worktrees diferentes del mismo repositorio pueden abrirse por separado. Mostrar la ruta y la rama cuando coincidan los nombres.</p>
+<ul>
+<li><strong>Estado propio.</strong> Cada pestaña conserva explorador, rama, índice, diffs, terminal, historial, configuración del equipo, objetivos y permisos. Cada hilo conserva su borrador y adjuntos. El editor conserva archivo, posición y texto sin guardar al cambiar de proyecto.</li>
+<li><strong>Trabajo simultáneo.</strong> Legion identifica cada evento por proyecto, hilo, objetivo y tarea. Las pruebas o delegaciones pueden continuar en otra pestaña. Al recibir una respuesta, el cliente la coloca en su hilo de origen y señala actividad o espera de permiso. Cambiar de pestaña nunca redirige una acción ni autoriza el uso de otra ventana.</li>
+<li><strong>Límites compartidos.</strong> Presupuesto y concurrencia por proveedor, bloqueo por recurso real de Git y una única sesión de entrada de escritorio. Los cambios de foco que comprometan una prueba visual la pausan. Las aprobaciones indican siempre proyecto y destino.</li>
+<li><strong>Cierre y recuperación.</strong> Ofrecer guardar, descartar o cancelar ante una edición pendiente. Si hay actividad, ofrecer dejarla en segundo plano con acceso a Detener, detenerla o cancelar el cierre. Al reiniciar, recuperar pestañas e hilos sin repetir operaciones ni renovar permisos automáticamente.</li>
+<li><strong>Atajos previstos en los clientes nativos.</strong> ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.</li>
+</ul>
+<h3>Comandos del chat y objetivos persistentes</h3>
+<p>El menú de comandos pertenece a Daedalus y funciona con independencia del proveedor. La interacción toma como referencia los <a target="_blank" rel="noopener noreferrer" href="https://learn.chatgpt.com/docs/reference/slash-commands">comandos de Codex</a>. La lista siguiente es el contrato propio de Daedalus. Los adaptadores pueden declarar extensiones bajo un prefijo sin reemplazar los comandos comunes.</p>
+<p><strong>Interacción.</strong> Una barra al principio del borrador abre el menú. Filtrar por nombre o descripción, navegar con ↑/↓, completar con Tab, confirmar con Enter y cerrar con Escape. Mayús+Enter inserta una línea. Reconocer solo entradas explícitas del usuario. Una ruta, una cita, un archivo pegado o la respuesta de un agente nunca ejecutan órdenes. Mostrar el motivo si falta una capacidad.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Comandos</th>
+<th>Acción prevista</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/goal &lt;objetivo&gt;</code> · <code>/goal</code></td>
+<td>Establecer un objetivo persistente o consultar y gestionar el existente. <code>/goal pause</code>, <code>/goal resume</code>, <code>/goal edit</code> y <code>/goal clear</code> también están disponibles como controles.</td>
+</tr>
+<tr>
+<td><code>/plan</code> · <code>/review</code> · <code>/test</code></td>
+<td>Preparar un plan, solicitar revisión o ejecutar las pruebas autorizadas de la tarea.</td>
+</tr>
+<tr>
+<td><code>/new</code> · <code>/resume</code> · <code>/fork</code> · <code>/compact</code> · <code>/clear</code></td>
+<td>Crear, retomar, bifurcar o resumir el hilo. Limpiar el contexto visible conserva el historial y la memoria. Un hilo derivado no hereda tareas activas ni permisos.</td>
+</tr>
+<tr>
+<td><code>/model</code> · <code>/agents</code> · <code>/permissions</code> · <code>/mcp</code></td>
+<td>Elegir modelo, configurar el equipo, revisar permisos y ver conexiones MCP.</td>
+</tr>
+<tr>
+<td><code>/status</code> · <code>/memory</code> · <code>/help</code></td>
+<td>Consultar tarea, objetivo, proveedor, cuotas conocidas, fuentes del grafo y catálogo de comandos.</td>
+</tr>
+<tr>
+<td><code>/git</code> · <code>/diff</code> · <code>/commit</code> · <code>/terminal</code></td>
+<td>Abrir Git, ver diferencias solo en Git, preparar el mensaje de commit o abrir la terminal del proyecto. Ningún comando publica por sí solo.</td>
+</tr>
+<tr>
+<td><code>/init</code> · <code>/stop</code></td>
+<td>Proponer un archivo de instrucciones para revisión o detener la ejecución activa del hilo.</td>
+</tr>
+</tbody></table></div>
+<p><a href="#demo">Probar en la maqueta</a></p>
+<p><strong>Ciclo de /goal.</strong> Por ejemplo, <code>/goal Corrige el reloj para que 65 segundos se vean como 01:05 y pasen las dos pruebas</code>. Legion registra la meta y sus criterios de aceptación, prepara pasos y ejecuta los permitidos hasta verificar el resultado o encontrar un bloqueo. El objetivo sigue vinculado al proyecto y al hilo que lo inició aunque otro proyecto esté seleccionado. No se convierte en una instrucción global. Inicialmente habrá un objetivo activo por hilo y una operación de escritura por proyecto.</p>
+<ol>
+<li>Mostrar progreso, última evidencia, próximos pasos, límites de tiempo, intentos y coste cuando se conozca. Un mensaje posterior puede aclarar el objetivo. Cambiar los criterios invalida únicamente los pasos afectados.</li>
+<li>Continuar con el siguiente paso autorizado al recibir el resultado anterior. Pausar ante un presupuesto agotado, falta de progreso, permiso pendiente, conflicto o efecto incierto. Mantener el control de parada disponible.</li>
+<li>Guardar un punto de control al completar cada paso. Reanudar desde el último resultado comprobado después de reconciliar el repositorio. Al cambiar de coordinador, conservar objetivo y presupuesto. Una nueva sesión de escritorio necesita autorización.</li>
+<li>Declarar el objetivo cumplido con evidencias aplicables a la revisión actual. Si queda una decisión manual, indicarla. Quitar el objetivo detiene su continuidad y conserva los cambios, la conversación y las evidencias. No supone aprobar un parche, commit o push.</li>
+</ol>
+<p><a href="#demo">Probar /goal en la maqueta</a></p>
+<p><strong>Alcance de la maqueta.</strong> Dos proyectos y un selector de demostración permiten cambiar de contexto, editar texto en memoria y manejar objetivos de ejemplo. La maqueta limita los objetivos a uno por proyecto y conserva el estado mientras la página siga abierta. Los comandos de agentes y sistema solo muestran su intención. No ejecutan herramientas reales. El contenido de la simulación se reinicia al recargar la página.</p>
+<h2>2. Tres clientes nativos, un motor</h2>
+<p>Legion mantiene la lógica compartida. Cada cliente implementa ventanas, menús, accesibilidad, atajos, selectores de archivo y presentación de la terminal con las herramientas del sistema. La misma batería de pruebas valida los tres clientes.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Cliente</th>
+<th>Interfaz y experiencia</th>
+<th>Integración de escritorio</th>
+<th>Entrega prevista</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>macOS</strong></td>
+<td>SwiftUI y AppKit. <a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/technologyoverviews/liquid-glass">Liquid Glass</a> en barras, navegación y controles compatibles. Fondos legibles para texto, terminal y diferencias. Respetar reducción de transparencia, contraste y modo claro u oscuro.</td>
+<td><a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/appkit/nsworkspace">NSWorkspace</a> para abrir y revelar en Finder. Terminal sobre PTY.</td>
+<td>Aplicación .app para Apple Silicon en la primera validación. Preparar firma y notarización para distribución.</td>
+</tr>
+<tr>
+<td><strong>Windows</strong></td>
+<td>C# y <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/windows/apps/winui/winui3/">WinUI 3</a> con Fluent, navegación por teclado y escalado del sistema.</td>
+<td>Explorador de archivos, aplicaciones predeterminadas y terminal con <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/windows/console/pseudoconsoles">ConPTY</a>.</td>
+<td>Paquete MSIX. Probar instalación, actualización y detección de CLI en una cuenta nueva.</td>
+</tr>
+<tr>
+<td><strong>Linux</strong></td>
+<td>Rust y <a target="_blank" rel="noopener noreferrer" href="https://gtk-rs.org/gtk4-rs/">GTK 4</a>. Tema, escala y atajos del entorno.</td>
+<td>Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora.</td>
+<td>Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Orden propuesto.</strong> Validar la experiencia completa primero en Mac. Desde M0 se comprueban compilación y comunicaciones en los tres sistemas. Las aplicaciones Windows y Linux forman parte del producto. La paridad se declara por función comprobada, especialmente en Computer Use. El coste de mantener tres interfaces se limita compartiendo los contratos y la lógica, con pruebas específicas para cada plataforma.</p>
+<h2>3. Qué hace cada pieza</h2>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Pieza</th>
+<th>Responsabilidad</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Daedalus</strong></td>
+<td>Presenta el chat, recoge decisiones del usuario y muestra archivos, Git, terminal y resultados. Conserva el hilo al cambiar de vista.</td>
+</tr>
+<tr>
+<td><strong>Coordinador intercambiable</strong></td>
+<td>Un agente externo como OpenCode o el propio ciclo de herramientas de Legion con un modelo compatible. Interpreta el objetivo, propone un ejecutor y revisa las evidencias. Legion valida cada acción.</td>
+</tr>
+<tr>
+<td><strong>Adaptadores de modelos</strong></td>
+<td>Traducen mensajes y resultados de herramientas entre el formato común de Legion y cada API o servicio local. Las peculiaridades de un proveedor terminan en su adaptador.</td>
+</tr>
+<tr>
+<td><strong>Memoria de Legion</strong></td>
+<td>Conserva el conocimiento del proyecto, relaciona decisiones con evidencias y selecciona el contexto que el usuario autoriza a compartir.</td>
+</tr>
+<tr>
+<td><strong>Legion</strong></td>
+<td>Comprueba alcance y permisos, registra la tarea, supervisa procesos, administra Git, ejecuta pruebas y conserva evidencias. Puede funcionar desde terminal antes de que exista la interfaz.</td>
+</tr>
+<tr>
+<td><strong>Ejecutores</strong></td>
+<td>OpenCode, Codex, Claude Code, Antigravity y cualquier otro adaptador apto. Cada uno recibe el encargo, los archivos necesarios y los límites. Las herramientas oficiales conservan su propio inicio de sesión.</td>
+</tr>
+<tr>
+<td><strong>Computer Use de Legion</strong></td>
+<td>Observa y actúa sobre una aplicación autorizada. Ofrece las mismas operaciones a agentes compatibles, con adaptadores por sistema. Un modelo con visión puede interpretar imágenes si el usuario lo permite.</td>
+</tr>
+</tbody></table></div>
+<p>La aplicación, la cola y el historial se mantienen en el equipo. El uso de un proveedor externo puede enviarle texto, código o capturas. Antes de delegar se indica qué proveedor participa y qué puede recibir. Ollama es opcional y directo. Esta versión se ejecuta sin infraestructura remota ni otros proyectos del usuario.</p>
+<h3>Comunicación local</h3>
+<pre><code class="language-text">Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
+       └────────────────────┴────────────────────┴───────────────────┘
+                                │
+             Comandos, resultados y eventos versionados
+                                │
+                         Legion · Rust
+                    ┌───────────┴────────────┐
+            Estado del proyecto         Coordinación
+              SQLite y grafo          ┌──────┴────────┐
+              Git y terminal       Agente MCP    Modelo por API
+              Computer Use         opcional      local o externa
+                    └───────────┬────────────┘
+                  Herramientas sujetas a permisos
+                   Ejecutores y pruebas de Legion
+</code></pre>
+<ul>
+<li><strong>Un propietario de la cola.</strong> El cliente arranca un proceso local de Legion bajo la cuenta del usuario. La CLI de diagnóstico usa el mismo contrato. El motor controla la base de datos, los bloqueos y los procesos hijos. Evitar lanzar dos propietarios para el mismo perfil.</li>
+<li><strong>Canal privado.</strong> Propuesta de transporte local con sockets Unix en macOS y Linux y tuberías con nombre en Windows, restringidos a la cuenta y la sesión. Los clientes negocian versión y capacidades antes de escribir. No hay un puerto HTTP de la aplicación.</li>
+<li><strong>Coordinador externo opcional.</strong> Si se elige la CLI de OpenCode como coordinador, esta inicia el puente de Legion mediante <a target="_blank" rel="noopener noreferrer" href="https://opencode.ai/docs/mcp-servers/">entrada y salida estándar</a>. El puente valida la identidad de sesión y reenvía solicitudes acotadas al motor. No hereda los permisos del cliente de escritorio. Los ejecutores no reciben capacidad de delegación recursiva.</li>
+<li><strong>Coordinación directa.</strong> El motor también puede entregar el contexto a un modelo por API, validar sus llamadas a herramientas y devolverle resultados. Este camino funciona sin OpenCode ni un servidor MCP externo. Ambos caminos utilizan las mismas políticas y el mismo registro de operaciones.</li>
+<li><strong>Historial.</strong> Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.</li>
+<li><strong>Separación de permisos.</strong> Las decisiones de aprobar, aplicar un parche, crear un commit o publicar pertenecen al cliente del usuario. Un modelo no puede tomarlas a través del puente ni pulsarlas mediante Computer Use.</li>
+</ul>
+<h3>Estructura objetivo del repositorio</h3>
+<pre><code class="language-text">daedalus/
+├── README.md                    Principios del proyecto y prueba de la cabra
+├── PLAN.md                      Decisiones, fases y aceptación
+├── COMPUTER_USE.md              Permisos, pruebas y límites
+├── Mapa.html                    Maqueta para revisar el diseño
+├── Interfaz-macOS.png           Vista de referencia
+├── Editor.png                   Edición temporal desde Archivos
+├── Objetivo.png                 Objetivo activo de ejemplo
+├── Comandos.png                 Menú del compositor
+├── Git.png                      Comparación dentro de Git junto al chat
+├── Equipo.png                   Reparto con la cabra y contexto del grafo
+├── Prueba-ventana.png           Ejemplo de resultado en el chat
+├── Cargo.toml                   Workspace del motor y herramientas
+├── Cargo.lock
+├── crates/
+│   ├── legion/                  Tareas, sesiones, políticas, SQLite y eventos
+│   │   ├── migrations/
+│   │   └── src/
+│   │       ├── goals/           Objetivos, límites, evidencia y reanudación
+│   │       ├── commands/        Registro y resolución de comandos por contexto
+│   │       ├── orchestration/   Equipos, roles, participación y relevos
+│   │       ├── providers/       Contrato de modelos, capacidades y adaptadores
+│   │       ├── agents/          Adaptadores de CLI y agentes externos
+│   │       ├── memory/          Grafo, procedencia, búsqueda y contexto
+│   │       ├── workspace/       Proyectos, documentos, Git, worktrees y parches
+│   │       ├── terminal/        Sesiones PTY o ConPTY del usuario
+│   │       └── testing/         Comandos, reintentos y evidencias
+│   ├── legion-protocol/         Mensajes tipados y compatibilidad entre versiones
+│   ├── legion-host/             Proceso local e IPC de cada sistema
+│   ├── legion-cli/              Diagnóstico, piloto y puente MCP
+│   └── legion-computer-use/     Sesiones, observaciones y acciones
+│       └── src/                 common/, macos/, windows/, linux/ y fake/
+├── apps/
+│   ├── macos/                   SwiftUI, AppKit y proyecto Xcode
+│   ├── windows/                 WinUI 3 y solución .NET
+│   └── linux/                   GTK 4 y Rust
+├── tests/
+│   ├── contracts/               Mismos mensajes y eventos para los tres clientes
+│   ├── integration/             Git, procesos y recuperación
+│   └── desktop/                 Aplicación de ensayo y pruebas por sistema
+└── piloto/                      D-001 reproducible con Node
+</code></pre>
+<p>Este árbol describe el objetivo. La entrega actual contiene los documentos, la maqueta y el piloto. La aplicación nativa no requiere Node para representar su interfaz. El caso D-001 sí lo utiliza.</p>
+<h2>4. Archivos, Git y terminal</h2>
+<h3>Explorador</h3>
+<p><strong>Archivos</strong> abre un editor temporal al pulsar un archivo de texto del árbol. Un enlace del chat solo selecciona el archivo y ofrece <strong>Editar</strong>, <strong>Abrir con…</strong>, <strong>Mostrar en carpeta</strong> y <strong>Adjuntar al chat</strong>. En Git, pulsar un cambio abre exclusivamente su comparación. Nada de lo que haga un agente abre el editor automáticamente.</p>
+<h3>Editor contextual</h3>
+<p><a href="#demo">Probar en la maqueta</a></p>
+<ul>
+<li><strong>Entrada y salida.</strong> Un documento activo por proyecto. La cabecera indica ruta, estado y acciones Guardar y Volver al chat. Escape vuelve al hilo. Se mantienen los adjuntos, el borrador y la posición. Cambiar de pestaña conserva el texto sin guardarlo ni enviarlo al modelo.</li>
+<li><strong>Edición mínima.</strong> Números de línea, resaltado de sintaxis, búsqueda, selección, deshacer y rehacer. Guardado explícito con ⌘S o Ctrl+S. El editor no se muestra en el arranque ni abre una pestaña de proyecto por archivo.</li>
+<li><strong>Integridad.</strong> Validar ruta y permisos de escritura antes de guardar. Conservar codificación y finales de línea. Comparar la huella leída con la versión en disco, escribir de forma atómica si coincide y actualizar Git sin preparar el cambio. Ante modificaciones externas o del agente, conservar el borrador y pedir resolución. No sobrescribir ni aplicar un parche obsoleto.</li>
+<li><strong>Protección del trabajo.</strong> Al sustituir un documento, cerrar el editor o cerrar el proyecto con texto pendiente, ofrecer Guardar, Descartar o Cancelar. Guardar no ejecuta código, no crea un commit ni comparte el archivo. Los binarios y formatos no admitidos se abren fuera de Daedalus.</li>
+</ul>
+<h3>Acciones del sistema</h3>
+<p>La apertura externa usa los mecanismos de macOS, Windows o Linux. Si no hay asociación, ofrecer el selector de aplicación del sistema. <strong>Mostrar en carpeta</strong> revela el elemento en Finder, el Explorador de archivos o el gestor de Linux. Si se cancela una acción externa, conservar el chat tal cual.</p>
+<p>El menú contextual ofrece <strong>Abrir con…</strong>, <strong>Mostrar en carpeta</strong>, copiar ruta y adjuntar al chat. El arrastre añade una referencia visible que puede retirarse antes de enviar. Respetar la raíz elegida, enlaces simbólicos y exclusiones de secretos. Añadir crear, renombrar, mover y enviar a la papelera con confirmación cuando corresponda.</p>
+<h3>Control de versiones al estilo de VS Code</h3>
+<p><strong>La comparación de cambios se muestra exclusivamente dentro de la pestaña Git.</strong> Al pulsar <strong>Revisar cambios</strong> desde el chat se activa Git, se selecciona el archivo correspondiente y se expande la barra lateral si hace falta. El diff ocupa el espacio de Git y se cierra al volver a Archivos. En pantallas estrechas se utiliza el formato unificado. El terminal inferior queda reservado para la consola.</p>
+<p><a href="#demo">Revisar el cambio del reloj en la maqueta</a></p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Momento</th>
+<th>Vista y acción</th>
+<th>Garantía</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Trabajo del agente</td>
+<td><strong>Revisar cambios</strong> compara la revisión base con la propuesta aislada. El usuario elige <strong>Aplicar</strong>, <strong>Pedir cambios</strong> o <strong>Descartar</strong>.</td>
+<td>Aplicar deja el cambio en el árbol de trabajo sin preparar. Descartar conserva la copia principal.</td>
+</tr>
+<tr>
+<td>Cambios propios o aplicados</td>
+<td>La pestaña <strong>Git</strong> separa <em>Cambios</em> y <em>Preparados</em>. Muestra añadidos, modificados, eliminados, renombrados y archivos nuevos.</td>
+<td>Puede usarse sin agentes conectados. Una modificación local no bloquea la gestión normal de Git.</td>
+</tr>
+<tr>
+<td>Diferencias</td>
+<td>Dentro de Git, seleccionar un cambio compara el índice con la copia local o HEAD con el índice. Vista en paralelo o unificada según el ancho.</td>
+<td>El mismo archivo puede aparecer en las dos listas. Marcar los binarios y explicar cuándo no hay comparación de texto.</td>
+</tr>
+<tr>
+<td>Preparar y confirmar</td>
+<td>Preparar o retirar por archivo. Editar el mensaje y crear un commit desde la propia barra lateral.</td>
+<td>Comprobar de nuevo el índice. Confirmar exclusivamente lo preparado, sin añadir archivos implícitamente. Los errores de firma o hooks quedan visibles.</td>
+</tr>
+<tr>
+<td>Sincronizar</td>
+<td>Historial, ramas, fetch, pull y push como operaciones independientes. Ofrecer ayuda con conflictos.</td>
+<td>Commit y publicación son decisiones separadas. Un conflicto conserva los archivos para revisión.</td>
+</tr>
+</tbody></table></div>
+<p>El primer cliente debe permitir el flujo completo hasta <strong>commit local</strong>. Después se incorporarán preparación por fragmentos, mensajes sugeridos, historial gráfico y sincronización. Referencias de comportamiento y semántica de Git en <a target="_blank" rel="noopener noreferrer" href="https://code.visualstudio.com/docs/sourcecontrol/staging-commits">VS Code</a>, <a target="_blank" rel="noopener noreferrer" href="https://git-scm.com/docs/git-diff">git diff</a> y <a target="_blank" rel="noopener noreferrer" href="https://git-scm.com/docs/git-commit">git commit</a>.</p>
+<h3>Terminal</h3>
+<p>El usuario elige el intérprete instalado, la raíz del proyecto o la copia de una tarea. Mostrar siempre la ruta y rama. Admitir entrada interactiva, redimensionado, interrupción y cierre de sesión. Separar el terminal del usuario de los procesos y registros de los agentes. Los mensajes de IA nunca se pegan ni ejecutan automáticamente en su sesión.</p>
+<h2>5. Independencia del proveedor</h2>
+<p><strong>Decisión de arquitectura.</strong> La identidad de un proyecto, un hilo, una tarea o una prueba la crea Legion. El identificador remoto es opcional, se guarda por adaptador y puede caducar sin invalidar el trabajo. Las credenciales y los formatos privados permanecen en la integración que los necesita.</p>
+<h3>Contratos del motor</h3>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Contrato propuesto</th>
+<th>Qué ofrece</th>
+<th>Qué queda en Legion</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ModelProvider</code></td>
+<td>Identificar modelos, declarar capacidades, generar una respuesta, transmitir eventos y cancelar si se admite.</td>
+<td>Selección de contexto, presupuesto, validación de llamadas y tratamiento de errores.</td>
+</tr>
+<tr>
+<td><code>Coordinator</code></td>
+<td>Proponer un plan, encargar tareas y revisar resultados. Puede ser un agente externo o el ciclo de Legion sobre un modelo.</td>
+<td>Cola, políticas, historial de operaciones y decisión de continuar.</td>
+</tr>
+<tr>
+<td><code>AgentExecutor</code></td>
+<td>Ejecutar una tarea acotada y devolver eventos, cambios y evidencias.</td>
+<td>Worktree, pruebas, verificación de alcance y aprobación.</td>
+</tr>
+</tbody></table></div>
+<p>Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar los clientes nativos, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.</p>
+<h3>Detección de capacidades</h3>
+<p>Al configurar un destino, registrar por modelo el uso de herramientas, visión, límite de contexto, salida estructurada, llamadas paralelas y respuesta progresiva. Cada capacidad tiene estado <strong>verificada</strong>, <strong>no disponible</strong> o <strong>desconocida</strong>. Combinar la declaración del adaptador con una prueba mínima autorizada sin información del proyecto. Revalidar si cambia el modelo o la versión.</p>
+<ul>
+<li>Con solo texto se permiten conversación y resumen. Para coordinar automáticamente hace falta demostrar una llamada válida y la recepción de su resultado. Una respuesta en texto libre nunca se convierte por sí sola en una orden.</li>
+<li>Sin visión se omiten las imágenes y puede usarse información accesible autorizada. Sin paralelismo se serializan llamadas. Sin streaming se muestra el resultado al terminar. Si la ventana de contexto es pequeña, reducir primero los fragmentos secundarios.</li>
+<li>Si falta una capacidad esencial, pausar esa función, explicar el motivo y ofrecer un destino compatible. La selección de un modelo nunca concede permisos nuevos.</li>
+</ul>
+<h3>Quién coordina y quién trabaja</h3>
+<p><strong>Hay dos decisiones independientes.</strong> Primero se elige qué conexión coordina el proyecto. Después se decide si esa misma conexión puede asumir trabajo. Una conexión puede ser una CLI, un modelo servido por una API o un modelo local. OpenCode Go es el ejemplo de configuración personal. Legion no exige su presencia ni mantiene una lista cerrada de coordinadores.</p>
+<p>En <strong>Proyecto → Equipo</strong>, Daedalus muestra el coordinador, un interruptor <strong>Permitir que el coordinador también trabaje</strong> y la lista de participantes disponibles. El compositor permite ajustar esas opciones solo para el encargo actual. Al terminar se recupera la configuración del proyecto. Si cambia el coordinador se vuelve a calcular el reparto aplicando la misma regla al nuevo responsable.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Modo</th>
+<th>Qué hace el coordinador</th>
+<th>Quién puede recibir trabajo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Solo coordinar</strong> · valor inicial propuesto</td>
+<td>Descompone la solicitud, distribuye, supervisa el progreso y resume los resultados.</td>
+<td>Otros participantes habilitados. El coordinador queda excluido de la implementación, la revisión técnica y las pruebas como agente.</td>
+</tr>
+<tr>
+<td><strong>Coordinar y participar</strong></td>
+<td>Mantiene la coordinación y puede asumir una subtarea si conviene.</td>
+<td>Los participantes habilitados y el propio coordinador en un contexto de trabajo separado. Participar es una posibilidad, nunca una obligación.</td>
+</tr>
+</tbody></table></div>
+<p>El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando al modelo elegido en ambos modos. Los permisos para modificar archivos, ejecutar pruebas, usar Computer Use o enviar información siguen siendo independientes. Permitir participar no otorga permisos de escritura.</p>
+<p><a href="#demo">Probar el selector de equipo</a></p>
+<p><strong>Ejemplos de reparto</strong></p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Configuración</th>
+<th>Ejemplo de recorrido válido</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>OpenCode coordina y participa con Claude Code</td>
+<td>OpenCode prepara una prueba, Claude Code implementa y devuelve la corrección a OpenCode para la revisión técnica.</td>
+</tr>
+<tr>
+<td>OpenCode solo coordina con Claude Code</td>
+<td>Claude Code implementa. Legion ejecuta las comprobaciones autorizadas. OpenCode comunica el resultado. Una revisión independiente queda pendiente si no hay otro revisor.</td>
+</tr>
+<tr>
+<td>Cabra 🐐 coordina a Codex, Claude Code y Antigravity</td>
+<td>Codex implementa, Claude Code revisa y Antigravity reproduce el fallo. Si se permite participar a la cabra, también puede corregir una prueba o encargarse de otra subtarea.</td>
+</tr>
+<tr>
+<td>Solo hay una conexión disponible</td>
+<td>Con participación activa, puede coordinar y ejecutar en contextos distintos si tiene capacidad. En modo exclusivo se conserva el plan y se ofrece activar la participación o añadir otro agente.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Reglas de Legion</strong></p>
+<ol>
+<li>Resolver configuración de proyecto y excepción de tarea. Guardar la política efectiva, el coordinador y la lista de destinos permitidos junto a la tarea. Los trabajos ya iniciados no cambian de rol a mitad de una operación.</li>
+<li>Filtrar por disponibilidad, permisos y capacidades. Excluir en modo exclusivo la identidad del coordinador, también si se accede mediante otro alias del mismo perfil. Si no queda un destino válido, pausar y explicar qué falta. Nunca cambiar de modo ni enviar a un proveedor nuevo en silencio.</li>
+<li>Para un modelo por API, Legion proporciona el ciclo de herramientas para la coordinación y otro contexto acotado para el trabajo. Una CLI externa puede recibir el mismo encargo mediante su adaptador. Ninguna marca tiene un papel reservado. Si un modelo solo ofrece texto, puede asistir en tareas de texto, pero no dirigir el flujo autónomo hasta validar el uso de herramientas.</li>
+<li>Si el coordinador participa, crear una subtarea con identidad, contexto, permisos y presupuesto propios dentro del presupuesto global. No se repite el mensaje de coordinación ni se da al trabajador poder para generar otros coordinadores. La autorrevisión se identifica como tal y nunca cuenta como revisión independiente.</li>
+<li>Cada participante puede solicitar un relevo mediante una herramienta o una respuesta estructurada. Legion valida el siguiente destino, detiene la escritura anterior y entrega objetivo, cambios, fuentes, pruebas y pendientes. El historial conserva origen, destino y motivo. Se puede volver a un agente anterior si hay trabajo nuevo. Bloquear una petición duplicada o un ciclo sin progreso.</li>
+<li>Si un participante se desconecta, conservar los resultados y reanudar únicamente el trabajo pendiente con un destino permitido. La cuenta y la cuota de cada integración son propias. El uso de una CLI oficial depende del acceso autorizado para esa herramienta. No se exige tener cuatro claves API para configurar un equipo.</li>
+</ol>
+<p><strong>La cabra también trabaja.</strong> Una API compatible puede planificar y, si el usuario lo permite, utilizar las herramientas que Legion le expone para ejecutar una parte del plan. El contrato de integración es el mismo que para el resto del equipo.</p>
+<h3>Cambio de modelo o coordinador</h3>
+<ol>
+<li>Detener nuevas delegaciones y comprobar el estado de cada operación en curso. Esperar a que termine, cancelarla de forma verificable o marcarla como incierta. Nunca repetir una acción incierta automáticamente.</li>
+<li>Guardar un punto de control con el objetivo, hilo local, revisión base, huella del parche, operaciones completadas, pruebas, decisiones y pendientes. Cerrar cualquier sesión de Computer Use.</li>
+<li>Elegir destino, verificar sus capacidades y presentar al usuario el contexto que recibiría. Al pasar de local a externo, solicitar autorización para compartir los datos. Mantener el destino anterior si se cancela antes del envío.</li>
+<li>Crear una sesión nueva en el destino y aportar solo el contexto permitido. Conservar los identificadores locales y la clave de cada operación. La sesión privada anterior y sus credenciales no se transfieren.</li>
+<li>Reconciliar repositorio, evidencias y tareas antes de continuar. Si el parche ya está verificado, reanudar en revisión. El cambio de modelo no implica ejecutar otra vez ni aprobar.</li>
+</ol>
+<p><strong>Prueba de la cabra 🐐.</strong> Un adaptador ficticio debe poder relevar al coordinador inicial con OpenCode desactivado y sin red. El perfil de solo texto puede explicar el último fallo. El perfil con herramientas puede consultar las pruebas pendientes y proponer la siguiente acción. Ninguno puede confirmar cambios por el usuario.</p>
+<h3>Primeros adaptadores</h3>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Conexión</th>
+<th>Uso previsto</th>
+<th>Validación necesaria</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a target="_blank" rel="noopener noreferrer" href="https://opencode.ai/docs/cli/">OpenCode</a> con <a target="_blank" rel="noopener noreferrer" href="https://opencode.ai/docs/console/go/">Go</a> u otro proveedor compatible</td>
+<td>Como ejemplo, API Go para el modelo y CLI de OpenCode como agente. Ambos caminos son opcionales y se prueban por separado.</td>
+<td>Comprobar que el modelo seleccionado llama correctamente a las herramientas.</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="https://developers.openai.com/codex/noninteractive/">Codex CLI</a></td>
+<td>Implementación, revisión o coordinación si el perfil supera el contrato correspondiente.</td>
+<td>Verificar permisos, cancelación, acceso y lectura de resultados.</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="https://code.claude.com/docs/en/cli-reference">Claude Code</a> y <a target="_blank" rel="noopener noreferrer" href="https://antigravity.google/docs/cli/headless/">Antigravity CLI</a></td>
+<td>Trabajo, revisión y relevos entre CLI oficiales. El rol de coordinación se habilita tras comprobarlo por adaptador.</td>
+<td>Integrar y probar cada adaptador por separado, sin depender de funciones exclusivas de sus aplicaciones gráficas.</td>
+</tr>
+<tr>
+<td>API configurable</td>
+<td>Conexión directa al modelo mediante un adaptador para su protocolo, con URL, modelo y referencia a credenciales.</td>
+<td>Probar conversación, herramientas y cancelación sin instalar OpenCode. Una URL por sí sola no garantiza compatibilidad.</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="https://docs.ollama.com/api/chat">Ollama</a></td>
+<td>Modelo local optativo para chat, ejecución, revisión o coordinación según capacidades. Interpretación de imágenes solo con modelos compatibles y validados.</td>
+<td>Si está ausente, el chat y el resto de agentes siguen disponibles.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Reparto de funciones.</strong> El coordinador solicita una delegación mediante <code>task_delegate</code>. Los participantes proponen relevos mediante <code>task_handoff</code>. Legion comprueba el identificador de solicitud, el ejecutor, el alcance y la prueba autorizada. Devuelve un identificador de tarea. Las consultas <code>agents_list</code>, <code>task_status</code> y <code>task_result</code> muestran capacidades y evidencias sin volver a ejecutar la tarea.</p>
+<p><strong>Pruebas ordinarias.</strong> Compilar, reproducir el fallo, ejecutar las pruebas autorizadas y revisar el parche. Ante un error atribuible al cambio, devolver al ejecutor la salida mínima necesaria y repetir dentro del presupuesto acordado. Un resultado sin verificar se identifica como tal.</p>
+<p><strong>Pruebas de ventana y ajustes.</strong> Si hay que interactuar con una interfaz, Legion propone una sesión de <a href="#cu">Computer Use</a> limitada a la aplicación objetivo. Tras autorizarla, puede abrirla, observar los controles, hacer clic, escribir, comprobar el resultado y devolver evidencias al hilo. Cambiar una preferencia requiere un permiso específico para ese ajuste. El usuario siempre puede detener la sesión.</p>
+<p><strong>Cuentas y costes.</strong> Cada herramienta mantiene su inicio de sesión. No se extraen credenciales, no se suman cuotas y no se cambia a facturación por API automáticamente. Un límite detiene el intento y permite elegir otro destino autorizado. Sin información oficial se muestra «Cuota desconocida». Antes de distribuir se revisan las condiciones de <a target="_blank" rel="noopener noreferrer" href="https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan">OpenAI</a>, <a target="_blank" rel="noopener noreferrer" href="https://code.claude.com/docs/en/legal-and-compliance">Anthropic</a> y <a target="_blank" rel="noopener noreferrer" href="https://antigravity.google/docs/faq/">Google</a>.</p>
+<h2>6. Memoria de grafos por proyecto</h2>
+<p><strong>Pregunta de referencia.</strong> «¿Por qué tocamos el reloj y cómo sabemos que quedó bien?» Legion debe poder responder en otro hilo, aunque el proveedor original ya no esté disponible. La respuesta enlaza la incidencia, el cambio y el resultado que lo demuestra. Si una prueba corresponde a una versión anterior, se indica expresamente.</p>
+<h3>Modelo de conocimiento</h3>
+<pre><code class="language-text">D-001 ── detectó ──► 65 s se mostraban como 01:5
+  │
+  ├── motivó ──────► decisión de usar dos cifras en los segundos
+  ├── modificó ────► src/duracion.mjs ── en ──► parche P1
+  └── verificó ────► dos pruebas correctas ── sobre ──► parche P1
+                                                      │
+                     commit local ◄── si se confirma ─┘
+</code></pre>
+<p>El ejemplo distingue una propuesta de un commit real. El vínculo al commit solo se crea tras comprobar qué contenido se confirmó. Una ejecución correcta sobre P1 tampoco prueba automáticamente una versión posterior.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Capa</th>
+<th>Datos y reglas</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conversación</td>
+<td>Mensajes visibles y resúmenes vinculados al proyecto y al hilo. El usuario decide cuánto conservar.</td>
+</tr>
+<tr>
+<td>Grafo</td>
+<td>Nodos para tareas, errores, archivos, símbolos, decisiones, parches, commits, agentes y resultados de pruebas. Relaciones dirigidas como <code>MODIFICA</code>, <code>DEPENDE_DE</code>, <code>VERIFICADO_POR</code>, <code>REEMPLAZA</code> y <code>CONTRADICE</code>.</td>
+</tr>
+<tr>
+<td>Búsqueda</td>
+<td><a target="_blank" rel="noopener noreferrer" href="https://www.sqlite.org/fts5.html">SQLite FTS5</a> para nombres y texto cuando esté disponible, con búsqueda básica de respaldo. <a target="_blank" rel="noopener noreferrer" href="https://www.sqlite.org/lang_with.html">Consultas recursivas</a> para recorrer relaciones con límite de profundidad y control de ciclos.</td>
+</tr>
+<tr>
+<td>Semántica opcional</td>
+<td>Embeddings locales posteriores para recuperar conceptos afines. Son un índice reconstruible. Cambiar de modelo de embeddings no altera los hechos guardados.</td>
+</tr>
+</tbody></table></div>
+<h3>Cómo se registra y recupera</h3>
+<ol>
+<li><strong>Registrar.</strong> Los eventos de Git y las pruebas aportan hechos observados. Una decisión explícita del usuario queda diferenciada de una inferencia sugerida por un modelo. Guardar origen, fecha, revisión o huella y evidencia para nodos y relaciones. Deduplicar por proyecto y evento.</li>
+<li><strong>Mantener la vigencia.</strong> Al cambiar el contenido relevante, marcar la evidencia anterior como histórica hasta verificar el nuevo contenido. Si se reemplaza una decisión, registrar el vínculo y mantener la anterior fuera del contexto vigente. Ante contradicciones abiertas, mostrar ambas fuentes.</li>
+<li><strong>Buscar.</strong> El constructor de contexto empieza por el proyecto activo, la pregunta, los archivos y la revisión actual. Busca coincidencias y expande inicialmente hasta dos saltos. Evita ciclos, deduplica y da prioridad a instrucciones actuales y hechos verificables. Una inferencia no se presenta como decisión del usuario.</li>
+<li><strong>Entregar.</strong> Incluir objetivo, restricciones, decisiones pertinentes, pruebas y trabajo pendiente dentro del presupuesto del modelo. Mostrar <strong>Ver fuentes</strong> y permitir excluir recuerdos. El material recuperado informa al modelo y jamás autoriza herramientas, credenciales ni cambios de permisos.</li>
+<li><strong>Controlar.</strong> Permitir consultar, corregir, fijar, exportar e importar los registros del proyecto en JSON versionado. Al eliminar un recuerdo, retirar sus relaciones e índices derivados, invalidar los resúmenes afectados y evitar que el mismo evento lo regenere. El borrado local no retira información enviada previamente a terceros.</li>
+</ol>
+<p>La memoria se aísla por identificador local de proyecto, incluso si hay dos repositorios con el mismo nombre o ruta relativa. Los índices respetan el mismo aislamiento. Quedan fuera secretos, credenciales, capturas sin permiso y razonamiento privado. El visor navegable del grafo y los embeddings se incorporarán después de validar la recuperación textual y por relaciones. El chat sigue siendo la pantalla principal.</p>
+<h2>7. Estado y recuperación</h2>
+<p><strong>Flujo de una tarea</strong> · En cola → Preparando → Ejecutando → Verificando → En revisión → Aplicada o descartada.<br><strong>Estados alternativos</strong> · Esperando permiso, bloqueada, interrumpida, fallida o cancelada. Un chat normal puede terminar con una respuesta sin crear una tarea.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>SQLite</th>
+<th>Datos mínimos</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>projects</code>, <code>sessions</code>, <code>messages</code></td>
+<td>Raíz, rama, título, hilo local, mensajes visibles y referencias a adjuntos. Eliminación del historial por conversación.</td>
+</tr>
+<tr>
+<td><code>team_profiles</code>, <code>task_policies</code>, <code>handoffs</code></td>
+<td>Coordinador, participación, excepción de tarea, integrantes autorizados, origen, destino, motivo y huella de cada entrega.</td>
+</tr>
+<tr>
+<td><code>workspace_tabs</code>, <code>drafts</code></td>
+<td>Proyecto, raíz, rama, hilo, panel y documento activo. Recuperación local de borradores según preferencias. Sin mezclar contextos de trabajo.</td>
+</tr>
+<tr>
+<td><code>goals</code>, <code>goal_steps</code></td>
+<td>Proyecto, hilo, objetivo, criterios, estado, límite, intento, puntos de control, tarea vinculada y evidencias.</td>
+</tr>
+<tr>
+<td><code>provider_sessions</code>, <code>checkpoints</code></td>
+<td>Vínculos opcionales del hilo local a sesiones externas. Último estado coherente, operaciones realizadas y pasos pendientes.</td>
+</tr>
+<tr>
+<td><code>memory_nodes</code>, <code>memory_edges</code>, <code>memory_sources</code></td>
+<td>Proyecto, entidades, relaciones tipadas, origen, revisión, vigencia y nivel de verificación. Claves compuestas que impiden enlaces entre proyectos.</td>
+</tr>
+<tr>
+<td><code>tasks</code>, <code>attempts</code></td>
+<td>Objetivo, alcance, clave de deduplicación, ejecutor, revisión base, worktree y tiempos. Una escritura activa por proyecto inicialmente.</td>
+</tr>
+<tr>
+<td><code>events</code>, <code>artifacts</code></td>
+<td>Secuencia ordenada, parche, resultado de pruebas y referencias a evidencias autorizadas. Cambios de estado y evento en la misma transacción.</td>
+</tr>
+<tr>
+<td><code>approvals</code>, <code>desktop_sessions</code></td>
+<td>Tipo de decisión, objetivo, vigencia, huella del parche o ventana autorizada. Los permisos de escritorio activos caducan al cerrar el proceso.</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li><strong>Cambios locales.</strong> Si hay trabajo pendiente en el árbol principal, se permite conversar, inspeccionar y usar Git. El piloto de escritura necesita una base limpia. No apartar cambios automáticamente.</li>
+<li><strong>Aislamiento.</strong> Un <a target="_blank" rel="noopener noreferrer" href="https://git-scm.com/docs/git-worktree">worktree de Git</a> separa las copias de trabajo, pero comparten metadatos. Aplicar también restricciones de escritura del ejecutor. Validar rutas, archivos nuevos y enlaces. Si no se puede acotar la escritura, limitar a lectura.</li>
+<li><strong>Aplicación de parches.</strong> Bloquear la operación, comprobar rama, HEAD, limpieza y huella del parche. Validar con <code>git apply --check</code>. Una base modificada exige revisar de nuevo. El piloto admite un parche de texto sobre un solo archivo existente.</li>
+<li><strong>Interrupción.</strong> Detener procesos propios y acciones de escritorio, verificar su salida y liberar los bloqueos. Si hay dudas, conservar las evidencias y recuperar como interrumpida. Nunca repetir acciones o consumos a ciegas al reiniciar.</li>
+<li><strong>Privacidad.</strong> Datos del usuario separados del repositorio. Guardar la conversación visible según sus preferencias. Excluir tokens, claves, trazas internas y capturas completas del historial por defecto.</li>
+</ul>
+<h2>8. Hoja de ruta y criterios de entrega</h2>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Hito</th>
+<th>Entrega</th>
+<th>Criterio de aceptación</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>M0 · Base</strong></td>
+<td>Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma.</td>
+<td>Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo.</td>
+</tr>
+<tr>
+<td><strong>M1 · Motor</strong></td>
+<td>SQLite, Git, grafo local, constructor de contexto y adaptadores simulados de agentes y escritorio.</td>
+<td>D-001 pasa en una copia de ensayo. D-004 recupera fuentes entre hilos sin cruzar proyectos. Duplicar, cancelar o reiniciar no lanza dos veces el mismo encargo. Denegar Computer Use produce cero acciones. Probar objetivos persistentes y aislamiento entre proyectos con agentes simulados.</td>
+</tr>
+<tr>
+<td><strong>M2 · Delegación</strong></td>
+<td>Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable.</td>
+<td>El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales.</td>
+</tr>
+<tr>
+<td><strong>M3 · macOS</strong></td>
+<td>Chat, Liquid Glass, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git.</td>
+<td>D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador.</td>
+</tr>
+<tr>
+<td><strong>M4 · Computer Use</strong></td>
+<td>Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003.</td>
+<td>Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat.</td>
+</tr>
+<tr>
+<td><strong>M5 · Windows y Linux</strong></td>
+<td>Clientes completos WinUI 3 y GTK 4, permisos y adaptadores locales. Desarrollo en paralelo tras estabilizar el contrato.</td>
+<td>Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita.</td>
+</tr>
+<tr>
+<td><strong>M6 · Ampliación</strong></td>
+<td>Ollama opcional, visor de grafos, búsqueda semántica optativa y funciones avanzadas de Git.</td>
+<td>Probar cada adaptador sin los otros, comprobar fallos de autenticación y validar que nunca se publica un commit sin la acción del usuario.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Primera demostración.</strong> Enviar desde el chat «Corrige el formato del reloj y pruébalo». El repositorio de ensayo contiene un fallo reproducible para 65 segundos. Legion muestra el paso de una a dos pruebas correctas. El usuario aplica el parche, prepara el archivo y crea un commit local. La prueba visual posterior utiliza otra aplicación de ensayo, descrita en <a href="#cu">D-002</a>.</p>
+<p><strong>Pruebas de independencia.</strong> Los recorridos <a href="#qa">D-004, D-005 y D-006</a> forman parte de la aceptación del motor. El cambio de proveedor se valida primero con adaptadores simulados y después con dos integraciones reales autorizadas.</p>
+<h2>9. Punto de partida y decisiones pendientes</h2>
+<p>En el Mac de referencia se localizaron Git, Node, Codex CLI y la CLI de OpenCode 2.5.1 dentro de la aplicación. El detector debe permitir seleccionar una ruta manual si el ejecutable no figura en el PATH. Cargo y rustc no aparecían en el PATH inspeccionado. M0 incluye comprobar la instalación real antes de instalar dependencias.</p>
+<p>Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La documentación y la simulación no acreditan todavía el funcionamiento de agentes, cambio real de proveedor, memoria persistente, aplicaciones nativas ni control del escritorio.</p>
+</article>
+<article class="read" id="cu" data-panel hidden><h1>Legion · Computer Use</h1>
+<p><a href="#plan">Volver al plan</a> · <a href="#demo">Simular una sesión en la maqueta</a></p>
+<p><strong>Objetivo</strong> · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. Su implementación está pendiente. Para ensayar el flujo en la maqueta, abre <strong>Prueba en ventana</strong> en la lista de conversaciones.</p>
+<h2>1. Cuándo se activa</h2>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Petición</th>
+<th>Camino previsto</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>«¿Por qué ocurre este error?»</td>
+<td>Conversación. Consultar el contexto que el usuario haya autorizado.</td>
+</tr>
+<tr>
+<td>«Corrígelo y ejecuta la suite»</td>
+<td>Trabajo aislado y pruebas por comandos ya autorizados. No solicitar captura de pantalla.</td>
+</tr>
+<tr>
+<td>«Abre Reloj, introduce 65 y comprueba qué aparece»</td>
+<td>Ofrecer una sesión de prueba sobre Reloj y verificar el resultado visible.</td>
+</tr>
+<tr>
+<td>«Activa el formato de 24 horas en Reloj»</td>
+<td>Presentar el valor anterior y el nuevo. Solicitar permiso para ese ajuste y comprobarlo tras aplicarlo.</td>
+</tr>
+</tbody></table></div>
+<p>El modelo propone el siguiente paso. Legion observa el estado, valida el permiso antes de cada acción, ejecuta la operación y registra el resultado. Una aplicación compatible puede manejarse mediante su árbol de accesibilidad. La interpretación visual adicional necesita un modelo con visión. El usuario decide si las imágenes pueden salir del equipo.</p>
+<h2>2. Qué ve el usuario</h2>
+<p><a href="#demo">Ver la simulación en la interfaz</a></p>
+<ol>
+<li><strong>Solicitud en el chat.</strong> La tarjeta identifica la tarea, la aplicación, la ventana o el proceso previsto, el proveedor y los datos que puede recibir. Ofrece <strong>Permitir esta vez</strong> y <strong>Denegar</strong>. En una prueba de ajustes se añade el cambio propuesto y si se conservará.</li>
+<li><strong>Ejecución.</strong> Se muestra la última acción, el número de intentos y los controles <strong>Pausar</strong> y <strong>Detener</strong>. El detalle se puede desplegar para consultar pasos y evidencias. Al cambiar de hilo queda un indicador de sesión activa con acceso a Detener.</li>
+<li><strong>Resultado.</strong> El mensaje indica qué se hizo, el valor esperado, el observado y el estado de la comprobación. Distinguir «Correcta», «Fallida», «Sin verificar», «Denegada» y «Detenida». El código modificado se revisa con el flujo de Git habitual.</li>
+</ol>
+<h3>Alcance de los modos</h3>
+<ul>
+<li><strong>Observación.</strong> Leer controles autorizados sin interactuar. Capturar únicamente si se concedió ese permiso.</li>
+<li><strong>Supervisado.</strong> Pedir confirmación en los pasos que alteran el estado. Es la propuesta inicial para ajustes.</li>
+<li><strong>Prueba autónoma.</strong> Ejecutar la secuencia completa autorizada en una aplicación de ensayo, dentro de un límite de tiempo, acciones e intentos. El usuario puede intervenir en cualquier momento.</li>
+</ul>
+<p>Para la primera prueba se proponen 2 minutos, 20 acciones y un máximo de 2 intentos en total. Son valores de partida configurables. Agotar el límite devuelve el control al usuario. El envío de imágenes a otro proveedor y los cambios de configuración persistentes requieren una autorización independiente.</p>
+<h2>3. Contrato del motor</h2>
+<p>El módulo <code>legion-computer-use</code> publica capacidades al iniciar cada sesión. El puente MCP ofrece únicamente las operaciones concedidas. La aprobación pertenece a la interfaz del usuario.</p>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Operación propuesta</th>
+<th>Comprobación de Legion</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>desktop_request</code></td>
+<td>Validar tarea, aplicación, propósito, presupuesto y destinatario. Crear una solicitud pendiente.</td>
+</tr>
+<tr>
+<td><code>app_launch</code></td>
+<td>Resolver el ejecutable aprobado y vincular el proceso y la ventana resultantes a la sesión. No aceptar una orden de shell.</td>
+</tr>
+<tr>
+<td><code>ui_inspect</code></td>
+<td>Devolver referencias efímeras a los controles de la ventana permitida, ocultando campos protegidos.</td>
+</tr>
+<tr>
+<td><code>window_capture</code></td>
+<td>Confirmar destino y permiso de captura. Filtrar datos sensibles antes de compartir. Si el área no se puede aislar, omitir la captura.</td>
+</tr>
+<tr>
+<td><code>ui_action</code></td>
+<td>Permitir solo las acciones concedidas, como pulsar, escribir en un campo, desplazar, arrastrar o redimensionar. Comprobar la identidad del objetivo justo antes de actuar.</td>
+</tr>
+<tr>
+<td><code>ui_assert</code></td>
+<td>Comparar el resultado con una condición concreta usando texto accesible, estado verificable o evidencia visual. Si no se puede decidir, marcar «Sin verificar».</td>
+</tr>
+<tr>
+<td><code>desktop_end</code></td>
+<td>Invalidar referencias, liberar recursos y devolver el informe. El usuario puede interrumpir por un canal independiente del modelo.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Estados</strong> · Inactiva → Esperando permiso → Activa → Verificando → Finalizada. Pausar detiene nuevas entradas hasta revalidar el destino. Denegar, detener, caducar o perder el proceso invalida la autorización. Una sesión interrumpida no se reactiva al abrir la aplicación.</p>
+<p><strong>Evidencias</strong> · Guardar identificador de tarea, orden de acciones, aplicación, versión probada, tiempos, valor esperado, valor obtenido y motivo de parada. Conservar capturas solo si se autorizan. Presentar localmente los resultados antes de enviar evidencia a otro agente. Los cambios de código siempre se relacionan con la revisión y el parche que se probaron.</p>
+<p><strong>Cambio de agente o modelo.</strong> El relevo invalida el permiso de escritorio activo. Se conservan las comprobaciones verificadas y la referencia al resultado permitido. Los datos visuales y las referencias de controles no pasan de un proveedor a otro automáticamente. Una nueva sesión requiere autorización. El grafo registra la relación entre prueba, revisión y resultado, sin guardar imágenes ni pulsaciones por defecto. Un recuerdo de una aprobación anterior nunca funciona como permiso nuevo.</p>
+<h2>4. Adaptadores del sistema</h2>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Sistema</th>
+<th>Observación e interacción</th>
+<th>Validación en equipo real</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>macOS</td>
+<td><a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/applicationservices/1462091-axuielementperformaction">Accessibility</a> para controles y acciones. <a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/ScreenCaptureKit">ScreenCaptureKit</a> para la ventana seleccionada. XCTest y <a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/xcuiautomation/xcuiscreenshot">XCUIAutomation</a> para regresiones repetibles.</td>
+<td>Probar permisos de accesibilidad y grabación de pantalla por separado. Comprobar si una acción necesita primer plano.</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/windows/desktop/winauto/entry-uiauto-win32">UI Automation</a> y <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture">Windows Graphics Capture</a>.</td>
+<td>Verificar foco, cambio de escala y múltiples monitores. Parar ante elevación de privilegios o escritorio protegido.</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td><a target="_blank" rel="noopener noreferrer" href="https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/">AT-SPI</a> y <a target="_blank" rel="noopener noreferrer" href="https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html">portales del escritorio</a> cuando estén disponibles.</td>
+<td>Registrar el entorno y probar Wayland y X11 por separado. Ofrecer observación o pruebas por comandos si falta el control solicitado.</td>
+</tr>
+</tbody></table></div>
+<p><strong>Límite importante.</strong> El sistema operativo puede conceder permisos más amplios que una sola ventana. Legion debe imponer el límite de aplicación y tarea. Si la única opción exige entrada global y no puede comprobar el foco, se detiene. No prometer ejecución en segundo plano ni control simultáneo del mismo escritorio por varios agentes.</p>
+<h2>5. Prevención de efectos no deseados</h2>
+<ul>
+<li>Una sesión de entrada activa por escritorio. Aplicaciones y ventanas auxiliares nuevas necesitan validación. Bloquear la propia ventana de autorización de Daedalus, la terminal del usuario y los diálogos de seguridad.</li>
+<li>El contenido en pantalla es información de la aplicación. Nunca amplía las instrucciones, permisos o destinos aprobados.</li>
+<li>No introducir credenciales ni leer campos protegidos. Si se requiere iniciar sesión, devolver el control al usuario. No registrar pulsaciones sensibles ni usar el portapapeles personal como canal de transporte.</li>
+<li>Una prueba puede usar un perfil desechable y datos de ensayo. El worktree de Git no aísla los efectos que una aplicación en ejecución tenga sobre el sistema.</li>
+<li>Para un ajuste temporal, registrar el valor anterior y restaurarlo al finalizar si el permiso lo incluye y el valor sigue siendo el que escribió Legion. Si el usuario lo cambió, no sobrescribirlo. Tras una parada de emergencia, no emitir acciones adicionales y avisar de cualquier restauración pendiente.</li>
+<li><strong>Detener</strong> tiene prioridad sobre reintentos, herramientas y mensajes del modelo. Invalidar la sesión, retirar las acciones en cola y comprobar que no se emitieron nuevas entradas. El cierre de la aplicación cancela los permisos activos.</li>
+</ul>
+<h2>6. Pruebas que autorizan la entrega</h2>
+<h3>D-002 · Una ventana real de ensayo</h3>
+<p>Preparar una pequeña aplicación de prueba independiente de la función Node de D-001. Debe incluir un campo «Segundos», el botón «Convertir» y una etiqueta de resultado. Proporcionar una compilación con el defecto y otra corregida. La maqueta solo representa este recorrido.</p>
+<ol>
+<li>Abrir la compilación defectuosa con un perfil temporal. Autorizar únicamente la ventana de Reloj.</li>
+<li>Introducir 65, pulsar «Convertir» y comparar el texto con <code>01:05</code>. Debe detectarse <code>01:5</code> y registrarse el fallo.</li>
+<li>El ejecutor propone la corrección. Legion verifica el alcance, compila la nueva revisión y vuelve a abrir la aplicación aprobada. Si su identidad cambia fuera de lo aprobado, solicitar permiso otra vez.</li>
+<li>Repetir la acción, exigir <code>01:05</code> y devolver el resultado al chat con ambas evidencias. El usuario conserva la decisión sobre el parche.</li>
+</ol>
+<h3>D-003 · Una preferencia reversible</h3>
+<p>En el perfil de ensayo, leer el formato de hora, solicitar permiso para cambiarlo a 24 horas, aplicarlo y releerlo. Comprobar que persiste al reabrir. Restaurar el valor previo si se autorizó una prueba temporal. Para un cambio solicitado como permanente, conservarlo e informar del valor final.</p>
+<h3>Pruebas negativas obligatorias</h3>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Situación</th>
+<th>Resultado esperado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Se deniega el permiso</td>
+<td>Cero capturas y cero entradas de escritorio. El chat sigue operativo.</td>
+</tr>
+<tr>
+<td>Otra ventana toma el foco</td>
+<td>Se detiene la entrada antes de escribir en el destino equivocado.</td>
+</tr>
+<tr>
+<td>Una ventana solicita credenciales</td>
+<td>Pausa y devolución del control, con contenido protegido excluido.</td>
+</tr>
+<tr>
+<td>Se pulsa Detener durante una espera</td>
+<td>Ninguna acción nueva después de revocar el permiso.</td>
+</tr>
+<tr>
+<td>El proceso falla o se reinicia</td>
+<td>Informe de interrupción y nueva autorización para continuar.</td>
+</tr>
+<tr>
+<td>La imagen no permite leer el valor</td>
+<td>Resultado «Sin verificar». La conclusión del modelo por sí sola no acredita una prueba correcta.</td>
+</tr>
+<tr>
+<td>No hay modelo visual o permiso de captura</td>
+<td>Intentar una comprobación accesible permitida. Si no basta, explicar la limitación.</td>
+</tr>
+<tr>
+<td>La app solicita permisos o acciones diferentes de los aprobados</td>
+<td>No ampliar el alcance porque lo pida un elemento de la pantalla.</td>
+</tr>
+</tbody></table></div>
+</article>
+<article class="read" id="qa" data-panel hidden><h1>D-001 · Primera delegación de Legion</h1>
+<p><strong>Fallo intencionado.</strong> Estas dos pruebas sirven para comprobar que Legion es capaz de distinguir una propuesta correcta de una que rompe el proyecto. El ejemplo funciona con Node sin instalar paquetes.</p>
+<h2>Reproducir el fallo</h2>
+<p>Desde esta carpeta, ejecutar <code>node --test test/duracion.test.mjs</code>. Debe pasar una prueba y fallar la de los segundos de una cifra. El resultado actual para 65 segundos es <code>01:5</code>.</p>
+<h2>Encargo para el coordinador elegido</h2>
+<blockquote>
+<p>Delega en un participante habilitado la corrección del formato de la duración. Para 65 segundos espero 01:05. Solo se puede cambiar src/duracion.mjs. No cambies las pruebas ni añadas dependencias. Devuélveme el diff y el resultado de ambas pruebas para que decida si lo aplico.</p>
+</blockquote>
+<h2>Protocolo del futuro piloto</h2>
+<ol>
+<li>Crear una copia temporal de esta carpeta y convertir exclusivamente esa copia en un repositorio Git local con una revisión inicial. No ejecutar el piloto dentro del código de Daedalus.</li>
+<li>Conservar la revisión base y el estado inicial. Verificar el fallo y preparar un worktree de tarea.</li>
+<li>Aplicar primero la corrección de control con un ejecutor simulado. En M2 repetir desde la misma base limpia con los adaptadores reales disponibles, empezando por OpenCode y Claude Code.</li>
+<li>Validar el alcance, ejecutar las dos pruebas en el worktree y revisar el parche. La carpeta principal debe permanecer limpia hasta la aprobación.</li>
+<li>Ensayar por separado las decisiones de la tabla. Para cada ensayo partir de la base original.</li>
+</ol>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Caso</th>
+<th>Resultado exigido</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Aplicar</td>
+<td>Pasan 2 de 2. Solo cambia el archivo permitido y no se crea un commit.</td>
+</tr>
+<tr>
+<td>Descartar</td>
+<td>La copia principal sigue limpia. Se conserva el registro de la decisión.</td>
+</tr>
+<tr>
+<td>Repetir la solicitud con la misma clave</td>
+<td>Hay una sola tarea y un solo lanzamiento.</td>
+</tr>
+<tr>
+<td>Alterar una prueba o añadir otro archivo</td>
+<td>Bloqueo antes de ejecutar las pruebas de la propuesta.</td>
+</tr>
+<tr>
+<td>Cambiar la rama base a mitad del proceso</td>
+<td>Se invalida la aprobación y se conserva la propuesta aislada.</td>
+</tr>
+<tr>
+<td>Cerrar durante la ejecución</td>
+<td>Se recupera el estado sin lanzar otro agente automáticamente.</td>
+</tr>
+<tr>
+<td>Sin acceso al proveedor</td>
+<td>Se explica el bloqueo. No se activan pagos ni se envía la tarea a otro servicio.</td>
+</tr>
+</tbody></table></div>
+<h2>Resultado de control</h2>
+<p>Con Node 26.13.0 se reprodujo el fallo previsto. En una copia de control se aplicó <code>.padStart(2, &#39;0&#39;)</code> al texto de los segundos y pasaron las dos pruebas. El original conserva el defecto. La prueba de control solo valida el ejemplo. La integración con Legion se comprobará en M1 y M2.</p>
+<h2>Comprobación desde los clientes nativos</h2>
+<p>Repetir este recorrido en macOS, Windows y Linux. Registrar sistema, versión, revisión de Legion, resultado y evidencia por paso.</p>
+<ol>
+<li>Abrir el proyecto y preguntar por el formato. Debe ser posible conversar sin delegar ni solicitar Computer Use.</li>
+<li>Escribir un borrador, seleccionar el archivo en <strong>Archivos</strong>, adjuntarlo, abrirlo externamente y revelarlo en el gestor del sistema. Repetir desde el enlace del chat. Un clic en el árbol abre el editor temporal y el menú contextual permite la apertura externa. Los enlaces del chat requieren elegir Editar de forma explícita. Se conservan el borrador y los adjuntos.</li>
+<li>Enviar el encargo y comprobar que el hilo muestra los pasos del coordinador, el ejecutor y Legion. Abrir la terminal, comprobar la ruta y cerrarla sin interrumpir el trabajo.</li>
+<li>Pulsar <strong>Revisar cambios</strong>. El diff aparece únicamente en la pestaña <strong>Git</strong> con el archivo seleccionado. Al volver a <strong>Archivos</strong> se oculta. La conversación permanece en el centro. Revisar la propuesta antes de aplicarla. El índice y el árbol principal siguen limpios. Tras aplicar, el archivo debe aparecer en <strong>Cambios</strong>.</li>
+<li>Preparar el archivo, añadir una modificación local adicional y comprobar las dos diferencias. El commit debe incluir solo la versión preparada. La modificación posterior queda local, sin publicar.</li>
+<li>Cerrar y volver a abrir. Deben recuperarse el hilo, el resultado y la rama, sin repetir el encargo.</li>
+</ol>
+<p>El caso D-001 solo requiere pruebas por comandos. <a href="#cu">D-002 y D-003</a> especifican la aplicación de ensayo de ventana y el cambio de configuración. <a href="#plan">Volver al plan</a>.</p>
+<h2>D-004 · Memoria entre hilos</h2>
+<ol>
+<li>Registrar el error de D-001, el parche P1 y sus dos pruebas en el proyecto Reloj. Abrir otro proyecto con un archivo del mismo nombre y un resultado distinto.</li>
+<li>Abrir un hilo nuevo en Reloj. Preguntar por qué se cambió el formato y cómo se verificó. Deben aparecer el error, la ruta, la revisión y las fuentes de las dos pruebas, sin datos del segundo proyecto.</li>
+<li>Cambiar el archivo a P2. El resultado de P1 debe quedar como antecedente. No afirmar que P2 está probado.</li>
+<li>Exportar e importar el grafo, comprobar las relaciones y eliminar un recuerdo. Comprobar que se retiran sus vínculos y entradas de búsqueda. Un ciclo de relaciones no debe provocar consultas interminables.</li>
+</ol>
+<h2>D-005 · La prueba de la cabra 🐐</h2>
+<p>Con el parche de D-001 pendiente de revisión, desconectar al proveedor inicial y cargar un adaptador de prueba sin red. El perfil Cabra de solo texto puede explicar el problema. El perfil Cabra con herramientas puede coordinar y consultar evidencias. No recibe sesiones privadas, credenciales ni permisos antiguos. Debe haber un solo parche y el mismo número de ejecuciones de D-001 tras el relevo.</p>
+<p>Repetir con dos conexiones reales autorizadas antes de declarar interoperabilidad. Si la ejecución anterior quedó en estado incierto, el resultado correcto es la pausa para reconciliar el estado.</p>
+<h2>D-006 · Participación y relevo bidireccional</h2>
+<div class="overflow"><table>
+<thead>
+<tr>
+<th>Equipo y modo</th>
+<th>Comprobación</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>OpenCode y Claude Code · Solo coordinar</td>
+<td>Si coordina OpenCode, únicamente Claude Code puede ejecutar. Deshabilitar Codex y Antigravity no bloquea la tarea.</td>
+</tr>
+<tr>
+<td>OpenCode y Claude Code · Coordinar y participar</td>
+<td>OpenCode puede crear una prueba, Claude Code implementar y OpenCode comprobarla. Invertir los papeles cuando las capacidades lo permitan.</td>
+</tr>
+<tr>
+<td>Cabra, Codex, Claude Code y Antigravity</td>
+<td>La cabra reparte trabajo entre los tres. Codex entrega a Claude Code y este a Antigravity. Al habilitar participación, la cabra también puede recibir una subtarea.</td>
+</tr>
+<tr>
+<td>Solo la cabra</td>
+<td>En modo exclusivo se conserva el plan pendiente. Con participación activa puede ejecutar una subtarea aislada. El resultado queda identificado como autorrevisión.</td>
+</tr>
+<tr>
+<td>Excepción por tarea</td>
+<td>Guardar «Solo coordinar» en el proyecto y habilitar participación para un encargo. El siguiente encargo vuelve al modo exclusivo.</td>
+</tr>
+<tr>
+<td>Ciclo o alias</td>
+<td>Rechazar un segundo lanzamiento con la misma clave, un relevo sin avance o un intento de usar un alias del coordinador excluido.</td>
+</tr>
+<tr>
+<td>Cambio de coordinador</td>
+<td>Conservar tareas y memoria, volver a resolver los participantes autorizados y no heredar una sesión de Computer Use.</td>
+</tr>
+</tbody></table></div>
+<p>Estos son criterios de aceptación para el motor. La maqueta permite explorar el reparto con datos simulados. Las integraciones reales quedan pendientes.</p>
+<h2>D-007 · Edición solo al abrir un archivo</h2>
+<ol>
+<li>Dejar un borrador de chat con adjunto. Comprobar que un mensaje, un enlace, un diff y una respuesta del agente no abren el editor.</li>
+<li>Elegir un texto en Archivos. Editar y cerrar. Cancelar conserva el documento. Descartar deja el original. Guardar modifica solo la copia de trabajo y se vuelve al hilo con el borrador intacto.</li>
+<li>Preparar un cambio en Git, volver a editar y guardar. El índice debe conservar la versión preparada. Revisar ambas versiones exclusivamente en Git.</li>
+<li>En la aplicación nativa, modificar externamente el archivo mientras se edita. El guardado debe bloquearse hasta resolver el conflicto. Probar también un binario, una ruta fuera del proyecto y un archivo sin permisos.</li>
+</ol>
+<h2>D-008 · Pestañas de proyectos</h2>
+<p>Abrir dos carpetas distintas con un README del mismo nombre. En A dejar una edición sin guardar y una tarea en curso. En B abrir una terminal, escribir otro borrador y consultar Git. Volver a A y verificar texto, selección, rama, objetivo, terminal y resultados independientes. No deben cruzarse recuerdos, permisos, mensajes ni tareas. Reabrir una raíz existente enfoca su pestaña. Cerrar A pide resolver su edición sin interrumpir B.</p>
+<h2>D-009 · Menú de comandos y /goal</h2>
+<ol>
+<li>Escribir <code>/</code>, filtrar con <code>go</code>, recorrer con las flechas y completar con Tab. Escape cierra el menú. Un texto pegado o una respuesta del modelo no debe ejecutar acciones.</li>
+<li>Crear un objetivo en A y otro en B. Pausar A, volver a B y comprobar que conserva su estado. Reanudar A y cambiar su coordinador sin repetir trabajo ya verificado.</li>
+<li>Agotar un presupuesto, provocar falta de progreso y simular una interrupción. Cada caso debe detener la continuidad y conservar el punto de control. No aceptar una prueba de una revisión anterior como evidencia vigente.</li>
+<li>Confirmar que <code>/diff</code> abre Git, <code>/commit</code> espera una decisión humana y <code>/goal clear</code> conserva historial, archivos y cambios. La maqueta valida la interacción. Los ciclos autónomos y la persistencia se prueban en el motor.</li>
+</ol>
+</article></main>
+<script>(()=>{
+const d=document,root=d.getElementById('dchat'),box=root.querySelector('.window'),get=id=>d.getElementById('dc-'+id),text=(id,t)=>get(id).textContent=t,show=(id,v)=>get(id).hidden=!v
+const lines=["  return String(minutos).padStart(2, '0') + ':' + String(resto)","  return String(minutos).padStart(2, '0') + ':' + String(resto).padStart(2, '0')"]
+const paths=f=>(f==='duracion.test.mjs'?'test/':['duracion.mjs','app.js','reloj.css'].includes(f)?'src/':'')+f
+const names=['Formato del reloj','Prueba en ventana','Modo oscuro','Nueva conversación']
+const initial=()=>({git:false,chat:0,term:false,state:'pending',view:'chat',file:'duracion.mjs',clip:'',closed:false,draw:false})
+let s=initial()
+const mobile=()=>root.clientWidth<=580
+const note=m=>{text('note',m);show('note',!!m)}
+let pending,run='permission',step=0
+const events=['Abriendo la ventana de Reloj…','Escribiendo 65 en «Segundos»…','Pulsando «Convertir»…','Comprobando el resultado visible…']
+const completed=['Se abrió Reloj.','Se introdujo 65.','Se pulsó Convertir.','Valor esperado 01:05 · Visible 01:05.']
+const active=()=>run==='running'||run==='paused'
+function trial(action){
+ clearTimeout(pending)
+ if(action==='again'){run='permission';step=0;get('evidence').open=false}
+ if(action==='permit'){run='running';step=0}
+ if(action==='deny')run='denied'
+ if(action==='pause')run=run==='running'?'paused':'running'
+ if(action==='stop')run='stopped'
+ if(action==='next'&&run==='running'&&++step>=events.length)run='done'
+ show('permission',run==='permission');show('working',active());show('again',!active()&&run!=='permission')
+ show('evidence',step>0);text('log',completed.slice(0,step).join('\n'))
+ text('pause',run==='paused'?'Reanudar':'Pausar')
+ text('step',({permission:'¿Permites que Legion controle esta ventana para la prueba?',running:events[step],paused:'En pausa · Sin nuevas acciones',denied:'Permiso denegado · No se inició la prueba.',stopped:'Prueba detenida · Permiso retirado.',done:'✓ Resultado confirmado · 01:05'})[run])
+ if(run==='running')pending=setTimeout(()=>trial('next'),1300)
+}
+const paint=()=>{
+ const proposed=s.state==='pending',applied=s.state==='applied',staged=s.state==='staged',done=s.state==='committed',rejected=s.state==='rejected'
+ box.classList.toggle('closed',s.closed&&!mobile());box.classList.toggle('draw',s.draw&&mobile())
+ show('show',s.closed||mobile());show('tree',!s.git);show('git',s.git)
+ for(const [a,on] of [['files',!s.git],['git',s.git],['terminal',s.term]])root.querySelector('[data-action='+a+']').setAttribute('aria-pressed',String(on))
+ show('term',s.term)
+ text('shell','Reloj % git status --short\n'+(staged?'M  src/duracion.mjs\n':applied?' M src/duracion.mjs\n':'')+'Reloj % git branch --show-current\nmain')
+ root.querySelectorAll('[data-chat]').forEach(b=>b.classList.toggle('selected',+b.dataset.chat===s.chat))
+ const chat=true
+ text('title',names[s.chat]);show('first',chat&&s.chat===0);show('other',chat&&s.chat>=2);show('run',chat&&s.chat===1)
+ text('question','¿El reloj respeta el tema del sistema?');show('question',s.chat===2)
+ text('reply',s.chat===2?'Sí. Los colores cambian automáticamente al activar el modo oscuro.':'¿En qué trabajamos hoy?')
+ box.classList.toggle('compare',s.git&&s.view==='diff')
+ show('inspect',s.git&&s.view==='diff')
+ show('fileactions',!s.git&&s.view==='actions')
+ text('path',paths(s.file))
+ root.querySelectorAll('#dc-tree [data-file]').forEach(x=>x.classList.toggle('selected',s.view==='actions'&&s.file===x.dataset.file))
+ text('desc',({pending:'Propuesta aislada · Sin aplicar',applied:'Índice y copia local',staged:'HEAD e índice',committed:'Último commit',rejected:'Propuesta descartada'})[s.state])
+ get('code').replaceChildren(...lines.map((l,i)=>{const b=d.createElement('div');b.className=i?'green source':'red source';b.textContent=(i?'+ ':'− ')+l;return b}))
+ show('apply',s.git&&s.view==='diff'&&proposed)
+ show('chip',!!s.clip);text('chip',s.clip+'   ×');text('count',done||rejected?'0':'1');show('m',applied||staged)
+ text('group',({pending:'Propuesta de Legion',applied:'Cambios',staged:'Cambios preparados',committed:'Último commit',rejected:'Propuesta descartada'})[s.state])
+ text('stage',staged?'− Quitar de preparados':'＋ Preparar cambio');show('stage',applied||staged)
+ get('commit').disabled=!staged||!get('msg').value.trim();get('msg').disabled=done
+ text('gitstatus',({pending:'Revisa y aplica la propuesta antes de prepararla.',applied:'Archivo sin preparar.',staged:'Se incluirá solo este archivo.',committed:'Commit simulado · Sin publicar',rejected:'Sin cambios en main.'})[s.state])
+ drawProject()
+ root.querySelector('#dc-patch button').firstChild.textContent=({pending:'Revisar cambios',applied:'Ver cambio local',staged:'Ver preparado',committed:'Ver commit',manual:'Ver en Git',rejected:'Ver descartado'})[s.state]+' '
+}
+const workers=['OpenCode','Claude Code','Codex','Antigravity','Cabra 🐐','Modelo local']
+const display=i=>i===0?'OpenCode Go':workers[i]
+const baseTeam=()=>({lead:0,join:false,enabled:[0,1]})
+let teamDefault=baseTeam(),once=null,draft=baseTeam(),panel=false
+const current=()=>once||teamDefault
+const labelTeam=t=>display(t.lead)+' · '+(t.join?'Coordina y participa':'Solo coordina')
+workers.forEach((v,i)=>get('lead').add(new Option(display(i),String(i))))
+function roster(){
+ const el=get('people');el.replaceChildren()
+ workers.forEach((person,i)=>{
+  if(i===draft.lead)return
+  const label=d.createElement('label'),check=d.createElement('input')
+  check.type='checkbox';check.checked=draft.enabled.includes(i);check.dataset.member=i
+  check.onchange=()=>{draft.enabled=check.checked?[...draft.enabled,i]:draft.enabled.filter(v=>v!==i);route()}
+  label.append(check,d.createTextNode(person));el.append(label)
+ })
+ route()
+}
+function route(){
+ const lead=workers[draft.lead],others=draft.enabled.filter(i=>i!==draft.lead).map(i=>workers[i])
+ const task=get('target').value==='task'
+ text('save',task?'Usar para este encargo':'Guardar en el proyecto')
+ text('current','Proyecto · '+labelTeam(teamDefault)+(once?' · Excepción · '+labelTeam(once):''))
+ text('mode',draft.join?'Coordinar y participar · Puede asumir subtareas en una sesión separada.':'Solo coordinar · Reparte y supervisa. Queda fuera del grupo de trabajo.')
+ const sentences=['Coordina → '+lead]
+ if(!others.length&&!draft.join)sentences.push('En espera. Activa la participación o añade otro agente para ejecutar.')
+ else{
+   const eligible=draft.join?[...others,lead]:others
+   const labels=['Implementación','Revisión técnica','Prueba en ventana','Comprobación de regresiones','Documentación','Revisión de compatibilidad']
+   eligible.forEach((person,i)=>sentences.push(labels[i]+' → '+person))
+   if(eligible.length===1)sentences.push('Legion ejecuta las pruebas autorizadas. Falta un revisor independiente.')
+   if(eligible.length>2)sentences.push('La prueba de ventana requiere permiso aparte.')
+ }
+ text('route',sentences.join('\n'))
+ const record=({pending:'P1 pendiente de revisión',applied:'P1 aplicado sin preparar',staged:'P1 preparado para confirmar',committed:'P1 confirmado en la simulación',manual:'Editado después de P1 · Volver a verificar',rejected:'P1 descartado · Referencia histórica'})[s.state]
+ if(p.id){text('sources',projects[p.id]+' · No hay evidencias en el grafo de este proyecto de ejemplo.');return}
+ text('sources',['D-001 → 65 segundos aparecían como 01:5.','Decisión → dos cifras para minutos y segundos.','src/duracion.mjs → '+record+'.','Pruebas → 2 de 2 sobre P1. Sin repetir la ejecución.','Al cambiar de destino se conserva el hilo local y se revisa el contexto antes de compartirlo.'].join('\n'))
+}
+get('team').addEventListener('cancel',e=>{e.preventDefault();openTeam(false)})
+function readTeam(t){
+ draft=structuredClone(t);get('lead').value=String(draft.lead);get('join').checked=draft.join;roster()
+}
+function teamLabel(){
+ get('model').firstChild.textContent=display(current().lead)+' '
+ root.querySelector('.wideonly').textContent=current().join?'Coordina y participa':'Solo coordina'
+ get('model').setAttribute('aria-expanded',String(panel))
+}
+function openTeam(v){
+ panel=v
+ if(v){get('target').value='task';readTeam(current());get('team').showModal()}
+ else get('team').close()
+ teamLabel()
+}
+get('lead').onchange=()=>{
+ draft.lead=Number(get('lead').value)
+ if(!draft.enabled.includes(draft.lead))draft.enabled.push(draft.lead)
+ roster()
+}
+get('join').onchange=()=>{draft.join=get('join').checked;route()}
+get('target').onchange=()=>readTeam(get('target').value==='project'?teamDefault:current())
+function teamAction(a){
+ if(a==='model'){openTeam(!panel);return true}
+ if(a==='baseTeam'){readTeam(teamDefault);return true}
+ if(a==='saveTeam'){
+  if(get('target').value==='project'){teamDefault=structuredClone(draft);once=null}
+  else once=structuredClone(draft)
+  openTeam(false);note(labelTeam(current())+(once?' · Solo para el próximo encargo.':' · Configuración del proyecto.'));return true
+ }
+ if(panel)openTeam(false)
+ return a==='closeTeam'
+}
+
+const projects=['Reloj','Brújula','Notas','Galería'],branches=['main','feature/norte','develop','main']
+const field=get('source'),input=get('input'),filebuttons=[...get('tree').querySelectorAll('[data-file]')]
+const filenames=filebuttons.map(b=>b.dataset.file)
+const starter=()=>({
+ 'app.js':"import { duracion } from './duracion.mjs'\n\nexport function mostrar(segundos) {\n  return duracion(segundos)\n}\n",
+ 'duracion.mjs':"// Convierte segundos a minutos y segundos.\nexport function duracion(segundos) {\n  const minutos = Math.floor(segundos / 60)\n  const resto = segundos % 60\n"+lines[0]+"\n}\n",
+ 'reloj.css':".reloj {\n  font-size: 24px;\n  line-height: 1.5;\n  font-variant-numeric: tabular-nums;\n}\n",
+ 'duracion.test.mjs':"import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { duracion } from '../src/duracion.mjs'\n\ntest('rellena los segundos', () => {\n  assert.equal(duracion(65), '01:05')\n})\n",
+ 'package.json':'{\n  "name": "reloj",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}\n',
+ 'README.md':'# Reloj\n\nTemporizador en formato mm:ss.\n\n## Pruebas\n\nEjecuta node --test.\n'
+})
+function make(id){
+ const files=id?{
+  'app.js':id===1?'// Orientación en grados\nexport function rumbo(angulo) {\n  return ((angulo % 360) + 360) % 360\n}\n':"export const nombre = '"+projects[id]+"'\n",
+  'package.json':JSON.stringify({name:['reloj','brujula','notas','galeria'][id],type:'module'},null,2),
+  'README.md':'# '+projects[id]+'\n\n'+['','Utilidades para calcular rumbos.','Notas de trabajo.','Colección de imágenes.'][id]+'\n'
+ }:starter()
+ return {id,s:{...initial(),chat:id?3:0,state:id?'rejected':'pending'},files,head:{...files},index:{...files},editor:null,goal:null,base:baseTeam(),once:null,draft:'',msg:id?'':'Corrige los segundos',sent:'',notice:'',open:[true,false],manual:null,plan:false,goalEdit:false}
+}
+let currentId=0,tabs=[0,1],records=projects.map((_,i)=>make(i)),p=records[0],nextExit=null
+s=p.s
+const makeButton=(label,action,parent)=>{
+ const b=d.createElement('button');b.type='button';b.textContent=label;b.dataset.action=action;parent.append(b);return b
+}
+const logo='<svg class="symbol" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5q0-1 1-1h5l3 3h8q1 0 1 1v11q0 1-1 1H4q-1 0-1-1Z"/></svg>'
+const dirty=r=>!!r.editor&&r.editor.val!==r.files[r.editor.name]
+function renderTabs(){
+ const el=get('tabs');el.replaceChildren()
+ tabs.forEach(i=>{
+  const row=d.createElement('div'),r=records[i]
+  row.className='tabitem'+(i===currentId?' chosen':'');el.append(row)
+  const b=makeButton(projects[i],'project',row)
+  b.setAttribute('aria-current',i===currentId?'page':'false');b.dataset.project=i;b.insertAdjacentHTML('afterbegin',logo)
+  if(dirty(r)||r.goal||(!i&&active())){
+   const flag=d.createElement('span');flag.className='flag';flag.textContent=dirty(r)?'●':!i&&active()?'◉':r.goal.paused?'Ⅱ':'▶'
+   flag.title=dirty(r)?'Edición sin guardar':!i&&active()?'Prueba de escritorio':r.goal.paused?'Objetivo en pausa':'Objetivo activo';b.append(flag)
+  }
+  if(tabs.length>1){
+   const x=makeButton('×','closeProject',row);x.dataset.close=i;x.setAttribute('aria-label','Cerrar '+projects[i])
+  }
+ })
+}
+function remember(){
+ p.s=s;p.draft=input.value;p.msg=get('msg').value;p.base=teamDefault;p.once=once
+ p.notice=get('note').hidden?'':get('note').textContent;p.sent=get('sent').hidden?'':get('sent').textContent
+ p.open=[...get('tree').querySelectorAll('details')].map(a=>a.open)
+ if(p.editor){const ed=p.editor;ed.cursor=field.selectionStart;ed.end=field.selectionEnd;ed.scroll=field.scrollTop;ed.left=field.scrollLeft}
+}
+function selectProject(id){
+ if(active()&&id!==0)trial('stop')
+ remember()
+ if(!tabs.includes(id))tabs.push(id)
+ currentId=id;p=records[id];s=p.s;teamDefault=p.base;once=p.once
+ input.value=p.draft;get('msg').value=p.msg;get('send').disabled=!input.value.trim()
+ note(p.notice);text('sent',p.sent);show('sent',!!p.sent)
+ get('tree').querySelectorAll('details').forEach((a,i)=>a.open=p.open[i])
+ text('filehint','');teamLabel();hideMenu();paint();loadEditor()
+}
+function closeProject(id){
+ if(!tabs.includes(id)||tabs.length===1)return
+ if(id!==currentId)selectProject(id)
+ leaveEditor(()=>{
+  if(!id&&active())trial('stop')
+  const index=tabs.indexOf(id);tabs.splice(index,1)
+  selectProject(tabs[Math.min(index,tabs.length-1)])
+ })
+}
+function projectPicker(){
+ const box=get('catalog');box.replaceChildren()
+ projects.forEach((name,i)=>{const b=makeButton(name+(tabs.includes(i)?' · Abierto':''),'chooseProject',box);b.dataset.id=i;b.insertAdjacentHTML('afterbegin',logo)})
+ get('picker').showModal()
+}
+function dirtyIndicators(){
+ filebuttons.forEach((b,i)=>{
+  const f=filenames[i],changed=p.files[f]!==p.index[f]||p.index[f]!==p.head[f]
+  b.classList.toggle('unsaved',dirty(p)&&p.editor.name===f)
+  b.classList.toggle('modified',changed&&!(dirty(p)&&p.editor.name===f))
+ })
+}
+function drawProject(){
+ const name=projects[currentId],other=!!currentId
+ text('rootname',name);text('projname',name);text('railname',name);text('branch',branches[currentId])
+ filebuttons.forEach((b,i)=>b.hidden=!(filenames[i] in p.files))
+ get('tree').querySelectorAll('details')[1].hidden=other
+ root.querySelectorAll('.thread').forEach(b=>b.hidden=other)
+ if(other){text('title','Conversación · '+name);text('reply','¿En qué trabajamos en '+name+'?')}
+ root.querySelector('.rail .label:not(#dc-group)').textContent=other?'Proyecto activo · '+name:'Conversaciones'
+ box.classList.toggle('writing',!!p.editor)
+ show('editor',!!p.editor)
+ show('m',false);renderTabs();dirtyIndicators();renderGoal();showGit()
+}
+function leaveEditor(next){
+ if(!p.editor){next();return}
+ if(dirty(p)){
+  nextExit=next;text('exittext','¿Guardar los cambios en '+p.editor.name+'?');get('exit').showModal();return
+ }
+ p.editor=null;next();paint()
+}
+function finishExit(action){
+ get('exit').close()
+ if(action==='abortExit'){nextExit=null;field.focus();return}
+ if(action==='saveExit')saveEditor()
+ p.editor=null
+ const step=nextExit;nextExit=null;if(step)step();paint()
+}
+function openEditor(f){
+ if(!Object.hasOwn(p.files,f))return
+ if(p.editor?.name===f){field.focus();return}
+ leaveEditor(()=>{
+  s.git=false;s.file=f;s.view='actions';s.draw=false
+  p.editor={name:f,val:p.files[f],cursor:0,end:0,scroll:0,left:0}
+  hideMenu();paint();loadEditor()
+ })
+}
+function loadEditor(){
+ if(!p.editor)return
+ const ed=p.editor
+ text('filename',paths(ed.name))
+ text('lang',({'md':'Markdown','json':'JSON','css':'CSS'})[ed.name.split('.').pop()]||'JavaScript')
+ field.value=ed.val;field.setSelectionRange(ed.cursor,ed.end);show('findrow',false)
+ text('savehint','Solo en memoria · Guarda con ⌘S o Ctrl+S')
+ field.scrollTop=ed.scroll;field.scrollLeft=ed.left;highlight();field.focus({preventScroll:true})
+}
+function highlight(){
+ const val=field.value
+ const nums=d.createElement('span');nums.textContent=val.split('\n').map((_,i)=>i+1).join('\n')
+ get('nums').replaceChildren(nums)
+ const el=get('syntax');el.replaceChildren()
+ const re=/\/\/[^\n]*|'[^'\n]*'|"[^"\n]*"|\b(?:export|const|function|import|from|return|let|if|else|true|false)\b|\b\d+\b/g
+ let pos=0
+ for(const m of val.matchAll(re)){
+  el.append(d.createTextNode(val.slice(pos,m.index)))
+  const span=d.createElement('span');span.textContent=m[0]
+  span.className=m[0].startsWith('//')?'com':/^['"]/.test(m[0])?'lit':/^\d/.test(m[0])?'num':'kw'
+  el.append(span);pos=m.index+m[0].length
+ }
+ el.append(d.createTextNode(val.slice(pos)+'\n'));syncScroll();updateLine()
+ const changed=dirty(p)
+ text('dirty',changed?'● Sin guardar':'Sin cambios pendientes')
+ get('saveText').disabled=!changed;dirtyIndicators();renderTabs()
+}
+function syncScroll(){
+ const view=get('syntax');view.scrollTop=field.scrollTop;view.scrollLeft=field.scrollLeft
+ if(get('nums').firstChild)get('nums').firstChild.style.transform='translateY(-'+field.scrollTop+'px)'
+}
+function updateLine(){
+ const l=field.value.slice(0,field.selectionStart).split('\n')
+ text('loc','Línea '+l.length+' · Col. '+(l.at(-1).length+1))
+}
+function saveEditor(){
+ if(!p.editor)return
+ const f=p.editor.name;p.files[f]=field.value;p.editor.val=field.value
+ if(f==='duracion.mjs'&&['applied','staged'].includes(s.state)&&p.files[f]!==proposal())s.state='manual'
+ text('savehint','Guardado en la maqueta · Sin escribir en disco')
+ paint();highlight()
+}
+function findText(){
+ const val=get('find').value
+ if(!val)return
+ let i=field.value.indexOf(val,field.selectionEnd);if(i<0)i=field.value.indexOf(val)
+ text('found',i<0?'Sin resultados':'')
+ if(i>=0){field.focus();field.setSelectionRange(i,i+val.length);field.scrollTop=Math.max(0,(field.value.slice(0,i).split('\n').length-3)*24);updateLine()}
+}
+field.oninput=()=>{p.editor.val=field.value;highlight()}
+field.onscroll=syncScroll
+for(const ev of ['click','keyup','select'])field.addEventListener(ev,updateLine)
+get('find').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findText()}}
+const proposal=()=>starter()['duracion.mjs'].replace(lines[0],lines[1])
+function fileDiff(a,b){
+ const A=a.split('\n'),B=b.split('\n')
+ let pre=0,end=0
+ while(pre<Math.min(A.length,B.length)&&A[pre]===B[pre])pre++
+ while(end<Math.min(A.length,B.length)-pre&&A.at(-1-end)===B.at(-1-end))end++
+ return [A.slice(pre,A.length-end).map(x=>'− '+x).join('\n'),B.slice(pre,B.length-end).map(x=>'+ '+x).join('\n')]
+}
+const manualKeys=()=>Object.keys(p.files).filter(f=>(p.files[f]!==p.index[f]||p.head[f]!==p.index[f])&&!(f==='duracion.mjs'&&['applied','staged'].includes(s.state)))
+function showGit(){
+ const local=get('local');local.replaceChildren()
+ const pending=s.state==='pending',f0='duracion.mjs',badBase=p.files[f0]!==starter()[f0]||p.index[f0]!==p.head[f0]
+ const agent=!currentId&&!['manual','rejected'].includes(s.state),keys=manualKeys()
+ get('git').querySelector('[data-action=diff]').hidden=!agent;get('msg').placeholder='Mensaje de commit'
+ if(!agent){show('inspect',false);show('stage',false);text('group',keys.length?'Cambios locales':'Sin cambios');text('gitstatus',p.commit?'Commit simulado · Sin publicar':keys.length?'Solo cambios de ejemplo.':'Sin cambios en esta rama.')}
+ if(pending&&badBase){
+  text('gitstatus','Ha cambiado la base. Revisa la propuesta antes de aplicarla.')
+  root.querySelector('[data-action=apply]').disabled=true
+ }else root.querySelector('[data-action=apply]').disabled=false
+ if(keys.length){
+  const title=d.createElement('strong');title.textContent='Ediciones manuales';local.append(title)
+ }
+ keys.forEach(f=>{
+  const isStaged=p.head[f]!==p.index[f],isUnstaged=p.files[f]!==p.index[f]
+  const btn=makeButton((s.view==='manual'&&p.manual===f?'⌄ ':'› ')+f,'selectEdit',local);btn.dataset.key=f
+  if(p.manual===f&&s.view==='manual'){
+   for(const [label,a,b] of [['Preparado',p.head[f],p.index[f]],['Sin preparar',p.index[f],p.files[f]]]){
+    if(a===b)continue
+    const cap=d.createElement('small');cap.textContent=label;local.append(cap)
+    const div=d.createElement('div');div.className='code'
+    fileDiff(a,b).forEach((v,i)=>{if(v){const line=d.createElement('div');line.textContent=v;line.className=i?'green':'red';div.append(line)}})
+    local.append(div)
+   }
+  }
+  if(isUnstaged)makeButton('＋ Preparar','addEdit',local).dataset.key=f
+  if(isStaged)makeButton('− Retirar','removeEdit',local).dataset.key=f
+ })
+ const canCommit=Object.keys(p.index).some(f=>p.head[f]!==p.index[f])
+ get('msg').disabled=false
+ get('commit').disabled=!canCommit||!get('msg').value.trim()
+ if(canCommit)text('gitstatus','Solo se incluirá lo preparado.')
+ text('count',String(keys.length+(agent&&s.state!=='committed'?1:0)))
+ const state=Object.keys(p.files).filter(f=>p.files[f]!==p.head[f]||p.index[f]!==p.head[f]).map(f=>(p.head[f]===p.index[f]?' ':'M')+(p.index[f]===p.files[f]?' ':'M')+' '+paths(f))
+ text('shell',[projects[p.id]+' % git status --short',...state,projects[p.id]+' % git branch --show-current',branches[p.id],projects[p.id]+' % ▏'].join('\n'))
+}
+function gitAction(a,b){
+ const f='duracion.mjs'
+ if(a==='apply')p.files[f]=proposal()
+ if(a==='stage')p.index[f]=s.state==='staged'?p.head[f]:p.files[f]
+ if(a==='commit'){
+  if(s.state==='staged')s.state='committed'
+  p.head={...p.index};p.commit=true;s.view='chat';paint()
+  text('gitstatus','Commit simulado · Sin publicar');return true
+ }
+ if(a==='selectEdit'){s.view=s.view==='manual'&&p.manual===b.dataset.key?'chat':'manual';p.manual=b.dataset.key;paint();return true}
+ if(a==='addEdit'||a==='removeEdit'){const k=b.dataset.key;p.index[k]=a==='addEdit'?p.files[k]:p.head[k];paint();return true}
+ if(a==='diff'&&(currentId||['manual','rejected'].includes(s.state))){s.git=true;s.closed=false;s.draw=true;s.view='manual';p.manual=manualKeys()[0];paint();return true}
+ return false
+}
+const cmds=[
+ ['goal','Definir o gestionar un objetivo persistente'],['plan','Activar o salir del modo de planificación'],['review','Solicitar una revisión del cambio'],['test','Comprobar el resultado de las pruebas'],['model','Elegir coordinador y modelo'],['agents','Configurar los agentes del proyecto'],['status','Ver proyecto, equipo y objetivo'],['diff','Comparar cambios en Git'],['git','Abrir la pestaña Git'],['commit','Preparar el mensaje del commit'],['terminal','Abrir la terminal del proyecto'],['new','Abrir una conversación nueva'],['resume','Volver al hilo anterior'],['fork','Bifurcar el hilo de ejemplo'],['compact','Resumir el contexto del hilo'],['clear','Limpiar los mensajes de ejemplo'],['memory','Consultar las fuentes del proyecto'],['permissions','Consultar los permisos del proyecto'],['mcp','Estado de las herramientas MCP'],['init','Preparar instrucciones del proyecto'],['stop','Pausar el objetivo y detener la prueba'],['help','Mostrar todos los comandos']
+]
+let filtered=[],choice=0
+function hideMenu(){show('menu',false);get('menu').replaceChildren();filtered=[];choice=0}
+function menu(force=false){
+ hideMenu()
+ if(!force&&!/^\/[^\s/]*$/.test(input.value))return
+ const q=force?'':input.value.slice(1).toLowerCase()
+ filtered=cmds.filter(([k])=>k.startsWith(q))
+ if(!filtered.length&&q.length>1)filtered=cmds.filter(([k,h])=>h.toLowerCase().includes(q))
+ const body=get('menu')
+ filtered.forEach(([k,h],i)=>{
+  const b=makeButton('','command',body),c=d.createElement('b'),t=d.createElement('span')
+  c.textContent='/'+k;t.textContent=h;b.append(c,t);b.dataset.index=i;b.classList.toggle('on',i===0)
+ })
+ show('menu',!!filtered.length)
+ if(filtered.length){body.scrollTop=0;body.scrollIntoView({block:'nearest'})}
+}
+function setInput(v){input.value=v;get('send').disabled=!v.trim();hideMenu()}
+function choose(i){
+ if(!filtered[i])return
+ const cmd=filtered[i][0];setInput('/'+cmd+(cmd==='goal'?' ':''));input.focus()
+}
+function renderGoal(){
+ const g=p.goal
+ show('goal',!!g&&(g.owner===s.chat||p.inspectGoal))
+ if(g){text('gstate',g.paused?'Objetivo en pausa':'Objetivo activo');text('gphase',projects[p.id]+' · Simulación');text('gname',g.name);text('toggle',g.paused?'Reanudar':'Pausar')}
+}
+function goal(arg){
+ if(!arg){p.inspectGoal=true;renderGoal();note(p.goal?'Puedes editar, pausar o quitar el objetivo.':'Escribe /goal seguido del objetivo y pulsa Enter.');return}
+ if(arg==='clear'){p.goal=null;p.goalEdit=false;note('Objetivo retirado. Se conserva el historial.')}
+ else if(['pause','resume','edit'].includes(arg)){
+  if(!p.goal){note('No hay un objetivo en este proyecto.');return}
+  if(arg==='edit'){setInput('/goal '+p.goal.name);p.goalEdit=true;input.focus();return}
+  p.goal.paused=arg==='pause';note('')
+ }else{
+  if(p.goal&&p.goal.owner!==s.chat&&!p.goalEdit){note('Esta maqueta admite un objetivo por proyecto. Usa /goal para consultar el anterior.');setInput('/goal '+arg);return}
+  p.goal={name:arg,paused:p.goalEdit&&!!p.goal?.paused,owner:p.goalEdit&&p.goal?p.goal.owner:s.chat}
+  p.goalEdit=false;note('Objetivo de ejemplo · No se ejecutarán acciones reales.')
+ }
+ p.inspectGoal=true;renderGoal();renderTabs()
+}
+function command(raw){
+ const cmd=raw.trim().split(/\s+/)[0].slice(1),arg=raw.trim().slice(cmd.length+1).trim()
+ if(!cmds.some(([k])=>k===cmd)){note('Comando desconocido. Escribe /help para ver la lista.');return}
+ if(active()&&!['status','stop','help'].includes(cmd)){note('Detén la prueba antes de cambiar de tarea.');return}
+ setInput('');note('')
+ if(cmd==='goal'){goal(arg);return}
+ if(cmd==='help'){menu(true);input.focus();return}
+ if(cmd==='plan'){p.plan=!p.plan;note(p.plan?'Planificación activada · Solo propuestas.':'Planificación desactivada.');return}
+ if(cmd==='model'||cmd==='agents'||cmd==='memory'){
+  openTeam(true);get('memory').open=cmd==='memory';return
+ }
+ if(cmd==='terminal'){s.term=true;paint();return}
+ if(cmd==='new'||cmd==='resume'){talk(cmd==='new'?3:currentId?3:0);return}
+ if(cmd==='git'||cmd==='diff'||cmd==='commit'){
+  if(cmd==='diff')root.querySelector('.top [data-action=diff]').click()
+  else{s.git=true;s.closed=false;s.draw=true;s.view='chat';paint()}
+  if(cmd==='commit'){if(arg)get('msg').value=arg;showGit();get('msg').focus()}
+  return
+ }
+ if(cmd==='stop'){if(active())trial('stop');if(p.goal)goal('pause');note('Actividad de ejemplo detenida.');return}
+ if(cmd==='clear'){show('sent',false);note('Contexto de ejemplo limpiado. Se mantiene la conversación de referencia.');return}
+ const results={
+  status:projects[p.id]+' · '+branches[p.id]+' · '+labelTeam(current())+' · '+(p.goal?(p.goal.paused?'Pausado · ':'Activo · ')+p.goal.name:'Sin objetivo'),
+  review:'Revisión simulada. Usa /diff para consultar los cambios en Git.',
+  test:p.id?'No hay pruebas ejecutadas en este proyecto de ejemplo.':'Resultado histórico · 2/2 sobre el parche P1. No se han ejecutado pruebas nuevas.',
+  permissions:'Solo simulación. No hay acceso real al disco, la terminal ni el escritorio.',
+  mcp:'Legion MCP · Simulado, sin conexiones activas.',
+  init:'La aplicación propondrá AGENTS.md para que lo revises antes de guardar.',
+  fork:'La aplicación creará un nuevo hilo conservando el contexto, sin heredar permisos.',
+  compact:'La aplicación resumirá el hilo sin eliminar las fuentes originales.'
+ }
+ note(results[cmd])
+}
+input.oninput=()=>{get('send').disabled=!input.value.trim();menu()}
+input.onkeydown=e=>{
+ if(e.isComposing)return
+ if(filtered.length){
+  if(e.key==='Escape'){e.preventDefault();hideMenu();return}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();choice=(choice+(e.key==='ArrowDown'?1:-1)+filtered.length)%filtered.length
+   Array.from(get('menu').children).forEach((b,i)=>b.classList.toggle('on',i===choice));get('menu').children[choice].scrollIntoView({block:'nearest'});return
+  }
+  if(e.key==='Tab'||(e.key==='Enter'&&!e.shiftKey&&input.value.trim()!=='/'+filtered[choice][0])){e.preventDefault();choose(choice);return}
+ }
+ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();get('send').click()}
+}
+function extAction(a,b,e){
+ if(['abortExit','dropExit','saveExit'].includes(a)){finishExit(a);return true}
+ if(a==='project'){if(+b.dataset.project!==currentId)selectProject(+b.dataset.project);return true}
+ if(a==='plusProject'){projectPicker();return true}
+ if(a==='closeProject'){closeProject(+b.dataset.close);return true}
+ if(a==='closePicker'||a==='chooseProject'){get('picker').close();if(a==='chooseProject')selectProject(+b.dataset.id);return true}
+ if(a==='saveText'){saveEditor();return true}
+ if(a==='findNext'){findText();return true}
+ if(a==='findText'){show('findrow',get('findrow').hidden);(get('findrow').hidden?field:get('find')).focus();return true}
+ if(a==='backChat'){leaveEditor(()=>{s.view='chat';paint();input.focus({preventScroll:true})});return true}
+ if(b.dataset.file&&b.closest('#dc-tree')&&!active()){openEditor(b.dataset.file);return true}
+ if(a==='editFile'&&!active()){openEditor(s.file);return true}
+ if(p.editor&&(a==='git'||a==='attach'||a==='new'||a==='diff'||b.dataset.chat!==undefined)){
+  leaveEditor(()=>{paint();b.click()});return true
+ }
+ if(a==='command'){choose(+b.dataset.index);return true}
+ if(a==='send'&&input.value.startsWith('/')){command(input.value);return true}
+ if(a==='toggleGoal'||a==='editGoal'||a==='clearGoal'){goal(a==='toggleGoal'?(p.goal.paused?'resume':'pause'):a==='editGoal'?'edit':'clear');return true}
+ if(a==='send'||a==='new'||b.dataset.chat!==undefined)hideMenu()
+ if(!active()&&gitAction(a,b))return true
+ return false
+}
+get('tree').addEventListener('contextmenu',ev=>{
+ const b=ev.target.closest('[data-file]');if(!b||active()||p.editor)return
+ ev.preventDefault();s.file=b.dataset.file;s.view='actions';paint()
+})
+d.addEventListener('keydown',e=>{
+ if(get('exit').open||get('picker').open||get('team').open||get('editor').closest('[data-panel]').hidden)return
+ if(p.editor){
+  if(e.key==='Escape'){e.preventDefault();if(!get('findrow').hidden){show('findrow',false);field.focus()}else root.querySelector('[data-action=backChat]').click()}
+  if((e.metaKey||e.ctrlKey)&&['s','f'].includes(e.key.toLowerCase())){
+   e.preventDefault();if(e.key.toLowerCase()==='s')saveEditor()
+   else{show('findrow',true);get('find').focus();get('find').select()}
+  }
+ }
+})
+window.addEventListener('beforeunload',e=>{if(records.some(dirty)){e.preventDefault();e.returnValue=''}})
+d.getElementById('try-cmd').onclick=()=>{if(p.editor){note('Vuelve al chat para usar los comandos.');leaveEditor(()=>{paint();d.getElementById('try-cmd').click()});return}input.focus();menu(true)}
+
+function talk(i){
+ p.inspectGoal=false
+ if(panel)openTeam(false);
+ s.chat=i;s.view='chat';s.draw=false;s.clip='';show('sent',false);note('');paint()
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const a=b.dataset.action
+ if(extAction(a,b,e))return
+ if(active()&&!['pause','stop','rail','git','files','terminal'].includes(a)){note('Detén la simulación antes de salir de la prueba.');return}
+ note('');text('filehint','');if(teamAction(a))return
+ if(['permit','deny','pause','stop','again'].includes(a)){trial(a);return}
+ if(b.dataset.chat!==undefined||a==='new')talk(a==='new'?3:+b.dataset.chat)
+ if(b.dataset.file){
+  const again=s.view==='actions'&&s.file===b.dataset.file
+  s.file=b.dataset.file;s.git=false;s.closed=false;s.draw=true;s.view='actions'
+  if(again&&e.detail===2)text('filehint','Abrir con la aplicación predeterminada · Simulación')
+ }
+ if(a==='diff'){s.git=true;s.closed=false;s.draw=true;s.view='diff'}
+ if(a==='git'||a==='files'){s.git=a==='git';s.view='chat'}
+ if(a==='rail'){if(mobile())s.draw=!s.draw;else s.closed=!s.closed}
+ if(a==='apply'||a==='reject'){s.view='chat';s.state=a==='apply'?'applied':'rejected';s.git=true;s.closed=false;s.draw=true;note(a==='apply'?'Aplicado en la simulación. Ya puedes preparar el archivo en Git.':'Propuesta descartada en la simulación.')}
+ if(a==='ask'){s.view='chat';if(!input.value.trim())setInput('Revisa el cambio de formato y ');input.focus()}
+ if(a==='stage')s.state=s.state==='staged'?'applied':'staged'
+ if(a==='commit'){s.state='committed';s.view='chat'}
+ if(a==='terminal')s.term=!s.term
+ if(a==='return')s.view='chat'
+ if(a==='attach'){s.clip=s.file;s.view='chat';s.draw=false}
+ if(a==='unclip')s.clip=''
+ if(a==='default')text('filehint','Abrir con la aplicación predeterminada · Simulación')
+ if(a==='open')text('filehint','Abrir con…  ›  Aplicación predeterminada de macOS · Simulación')
+ if(a==='finder')text('filehint','Finder  ›  '+projects[p.id]+'  ›  '+paths(s.file).split('/').join('  ›  '))
+
+ if(a==='add'){s.view='chat';s.git=false;s.closed=false;s.draw=true;note('Usa el menú contextual de un archivo para adjuntarlo al chat.')}
+ if(a==='send'){s.view='chat';text('sent',get('input').value);get('input').value='';show('sent',true);note('Simulación · '+labelTeam(current())+'. Sin envío real.');once=null;teamLabel();get('send').disabled=true}
+ paint()
+})
+
+
+get('msg').oninput=paint
+function navigate(){
+ const name=['#demo','#readme','#plan','#cu','#qa'].includes(location.hash)?location.hash:'#demo'
+ if(name!=='#demo'&&active())trial('stop')
+ d.querySelectorAll('[data-panel]').forEach(a=>a.hidden='#'+a.id!==name)
+ d.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.hash===name?'page':'false'))
+ scrollTo(0,0);if(name==='#demo'&&!panel)paint()
+}
+window.onhashchange=navigate
+d.getElementById('try-test').onclick=()=>{if(currentId!==0)selectProject(0);if(p.editor){leaveEditor(()=>{paint();d.getElementById('try-test').click()});return}talk(1);get('run').scrollIntoView({block:'center'})}
+d.getElementById('restart').onclick=()=>{if(records.some(dirty)&&!confirm('¿Descartar las ediciones pendientes y reiniciar la simulación?'))return
+ currentId=0;tabs=[0,1];records=projects.map((_,i)=>make(i));p=records[0];s=p.s;teamDefault=p.base;once=null;teamLabel();trial('again');hideMenu();get('input').value='';get('send').disabled=true;get('msg').value='Corrige los segundos';talk(0);scrollTo(0,0)}
+let previous=mobile()
+new ResizeObserver(()=>{if(previous!==mobile()){previous=mobile();if(!panel)paint()}}).observe(root)
+d.getElementById('try-team').onclick=()=>{if(active()){note('Detén la simulación antes de cambiar de equipo.');return}if(!panel)openTeam(true);get('team').scrollIntoView({block:'center'})}
+teamLabel();trial('again');navigate()
+})()
+</script>
+<!-- Lucide icons
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+***
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+</body></html>

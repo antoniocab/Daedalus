@@ -1,0 +1,87 @@
+# D-011 · Ciclo autónomo de Legion
+
+Legion recibe el objetivo y el alcance, obtiene la propuesta de Claude Code, la prueba en una copia y pide una revisión con el diff verificado. Solo el usuario puede aplicar o rechazar la propuesta final. La prueba D-011 utiliza el [reloj de Rust](ciclo) y es independiente del piloto D-001 de Node.
+
+## Preparación
+
+Esta versión funciona en macOS con Cargo, rustfmt, Clippy, Git, Claude Code y las utilidades de aislamiento y tiempo límite del sistema. El piloto Rust necesita Cargo.toml y Cargo.lock. Para proyectos mixtos consulta [Project Discovery](DISCOVERY.md). Las dependencias deben estar disponibles localmente para Cargo. Si el entorno no admite el aislamiento, el ciclo se detiene. Claude Code requiere una sesión válida. Cada intento puede gastar cuota de coordinación, implementación y revisión.
+
+Desde la raíz de Daedalus, configura la carpeta de ensayo una sola vez. Si ya tiene el perfil adecuado, conserva la configuración existente.
+
+```sh
+./target/release/legion --project piloto/ciclo mode direct claude --model opus --executor sonnet
+./target/release/legion --project piloto/ciclo effort auto --levels low,medium,high --executor-levels low,low,medium
+```
+
+Para trabajar con un solo modelo omite `--executor sonnet`. En ese caso el mismo modelo propone y hace la revisión en una consulta distinta. Esta variante constituye autorrevisión. D-011 usa Claude Code directo. Para equipos con OpenCode, consulta D-012.
+
+## Ejecutar un encargo
+
+```sh
+./target/release/legion --project piloto/ciclo cycle run \
+  "Analiza el fallo del reloj, corrige los dos archivos y verifica las pruebas. resumen debe devolver Duración · MM:SS por debajo de una hora y Duración · HH:MM:SS desde una hora, con mínimo dos dígitos por campo, horas sin reiniciar y sin desbordamientos para u64. Conserva la API." \
+  --file src/lib.rs --file src/reloj.rs --context tests/reloj.rs \
+  --key d011-v1 --attempts 3
+```
+
+- `--file` permite modificar fuentes existentes (Rust bajo src, Python, JS/TS y Go) fuera de las pruebas. Se puede repetir. Usa `--context` para adjuntar pruebas o fuentes de solo lectura. Quedan fuera los archivos nuevos, el borrado, los manifiestos y los cambios de dependencias.
+- `--key` identifica el encargo dentro de la carpeta. Repetir la misma petición recupera el registro sin iniciar los modelos. Para otro objetivo, configuración o intento independiente utiliza una clave nueva. Si una ejecución queda interrumpida en running, consulta el historial antes de iniciar otra.
+- `--attempts` admite de 1 a 4 intentos. El valor inicial es 3. Cada intento parte de la misma base, con las observaciones y la propuesta anterior. Los fallos de sesión, de identidad del agente o de infraestructura pueden detenerlo antes.
+
+## Qué se comprueba
+
+1. Legion calcula el esfuerzo y crea una copia temporal filtrada de las fuentes, los manifiestos y la configuración de Project Discovery. Excluye carpetas ocultas, target, vendor, node_modules y dist. Rechaza enlaces simbólicos en el alcance copiado. El límite es 2048 archivos y 16 MiB de fuentes. Cada grupo de selección admite hasta 32 archivos y 128 KiB.
+2. El principal planifica y delega en el ejecutor nativo. Legion verifica los eventos y la identidad de ambos. El ejecutor devuelve sustituciones literales. Legion rechaza nombres fuera del alcance, fragmentos ambiguos y propuestas vacías.
+3. En una copia nueva, Legion formatea las ediciones con rustfmt de Rust 2024, compila el workspace, ejecuta las pruebas normales de Cargo y exige al menos una prueba superada. Después comprueba Clippy con advertencias como errores y el formato del workspace. Las pruebas etiquetadas como ignoradas se reservan para la validación externa. Los comandos se ejecutan sin red en el perfil de macOS, con fuentes de solo lectura y escritura limitada a la caché temporal. Cada comando dispone de 150 segundos. Los proyectos que requieran otros recursos o acceso externo pueden fallar.
+4. Si el verificador falla, Legion devuelve el diagnóstico para corregir. Cuando pasa, el principal revisa el diff y los resultados en una llamada sin herramientas. Una objeción devuelve el trabajo al ejecutor mientras quede presupuesto. Si se agotan los intentos, el ciclo queda en failed sin parche aplicable.
+5. Con revisión favorable, Legion guarda la propuesta en SQLite en estado review. El original permanece intacto. Los cambios se muestran en la terminal y se solicita la decisión final.
+
+## Aprobar, aplazar o rechazar
+
+En la terminal interactiva escribe `APLICAR` o `RECHAZAR`. Pulsa Intro para dejarlo pendiente. En modo no interactivo queda pendiente. Recupera la propuesta con el ID mostrado al terminar. En la prueba local fue el 3.
+
+```sh
+./target/release/legion --project piloto/ciclo cycle show 3
+./target/release/legion --project piloto/ciclo history 3
+./target/release/legion --project piloto/ciclo memory 3 --origin Ciclo
+```
+
+Las decisiones disponibles son `cycle approve ID HUELLA` y `cycle reject ID`. Usa el mismo proyecto y la misma base. La huella que muestra `cycle show` identifica la propuesta. Legion vuelve a calcular SHA-256 sobre el contenido de la copia y comprueba la referencia y el commit si la raíz elegida contiene .git. Si ha cambiado la base, hay que generar otra propuesta. Se valida con `git apply --check` antes de aplicar. Se conserva el índice y no se hace commit ni push. La escritura de archivos y SQLite son operaciones distintas. Si hay una interrupción durante la aplicación, revisa el árbol de trabajo antes de repetir.
+
+## Datos y límites
+
+Claude Code recibe el objetivo, los archivos seleccionados y, cuando corresponda, el diff, los diagnósticos acotados del compilador o las pruebas y la propuesta anterior. Los diagnósticos pueden incluir fragmentos de otros archivos. Evita secretos. El historial local incluye plan, decisiones, resultados y parche. El perfil de aislamiento solo se aplica al verificador de Rust. El cliente de Claude Code usa su propia autenticación para comunicarse con el proveedor.
+
+## Resultado del ensayo
+
+El 16 de diciembre de 2026 la ejecución real solicitó high para Opus y medium para Sonnet. La traza identificó a Opus 5.5, Sonnet 5.5 y Opus 5.5 como revisor final. En el primer intento se pasó de dos pruebas fallidas a dos correctas, con siete entradas, incluido u64::MAX. El ciclo tardó 24,48 segundos hasta la revisión humana. Las rutas de reintento y aplicación se verificaron con agentes simulados y proyectos desechables. La ejecución real dejó pendiente la decisión humana.
+
+## D-012
+
+El [piloto de progreso](d012) parte de tres pruebas fallidas. OpenCode recibe el objetivo y las fuentes seleccionadas, redacta el encargo para Claude Code y revisa el resultado validado por Legion. La ejecución requiere las dos CLI con sesión iniciada. El esfuerzo automático del ejecutor se configura por separado. El coordinador conserva su variante predeterminada.
+
+```sh
+bin=./target/release/legion
+$bin --project piloto/d012 mode team --coordinator opencode --worker claude
+$bin --project piloto/d012 effort auto --levels default,default,default --executor-levels low,medium,high
+$bin --project piloto/d012 cycle run 'Corrige los dos archivos Rust de progreso y verifica las pruebas. Conserva la API pública etiqueta. Si total es cero devuelve Sin total. En otro caso muestra Progreso · N% con el porcentaje entero redondeado al más cercano, empates hacia arriba y máximo 100. Usa aritmética entera exacta para todo u64 sin desbordamientos ni dependencias.' --file src/lib.rs --file src/calculo.rs --context tests/progreso.rs --coordinator-model opencode-go/deepseek-v4.1-flash-fast --worker-model sonnet --attempts 2 --key d012-go-v1 </dev/null
+```
+
+La clave identifica este encargo en esta carpeta. Recuperar la misma ejecución evita llamadas adicionales. Una clave nueva puede consumir cuota de ambos servicios. Para probar la variante gratuita usa `opencode/deepseek-v4.1-flash-free` con otra clave. Si se agota el límite, Legion se detiene sin cambiar automáticamente a Go. La elección de modelos se indica en cada encargo de equipo. Para revisar, aprobar o rechazar usa los comandos del ciclo con `--project piloto/d012` y la huella que muestra Legion.
+
+## D-013
+
+El [piloto de paginación](d013) usa OpenCode Go para planificar y revisar. Codex CLI recibe el encargo y los archivos seleccionados por entrada estándar en una carpeta temporal con sandbox de solo lectura y sesión efímera. Legion recoge el último mensaje, valida las sustituciones y prueba el parche en una copia. El modelo registrado es el solicitado a la CLI.
+
+Configuración del ensayo original desde la raíz de Daedalus, con sesión iniciada en ambos servicios. Cada ejecución nueva puede consumir cuota.
+
+```sh
+bin=./target/release/legion
+$bin --project piloto/d013 mode team --coordinator opencode --worker codex
+$bin --project piloto/d013 effort manual --executor-effort low
+$bin --project piloto/d013 cycle run 'Corrige la paginación en ambos archivos Rust. Mantén la API resumen. Si capacidad es 0 devuelve Capacidad inválida. Si no, muestra N páginas (1 página en singular). Calcula el número de páginas por división entera hacia arriba, sin desbordamientos para cualquier u64. No añadas dependencias.' --file src/lib.rs --file src/paginas.rs --context tests/paginacion.rs --coordinator-model opencode-go/deepseek-v4.1-flash-fast --worker codex --worker-model gpt-6-luna --attempts 1 --key d013-luna-v1 </dev/null
+```
+
+El ensayo original conservó el proyecto intacto. Pasaron las tres pruebas, pero Clippy detectó `manual_is_multiple_of`. Con un intento se descarta la propuesta y se omite la revisión. Para otro ensayo real hace falta una clave nueva. Si se omite `--worker`, la ruta de equipo sigue seleccionando Claude por compatibilidad y exige que esté habilitado.
+
+Para probar localmente tanto la revisión satisfactoria como el corte por Clippy con CLI simuladas en macOS, usa `cargo test --offline --locked -p legion-cli --test cycle codex -- --include-ignored`.

@@ -1,0 +1,46 @@
+[
+  {
+    "main": "opus",
+    "executor": "sonnet",
+    "effort": "high",
+    "executor_effort": "medium",
+    "seconds": 102.2,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ],
+    "verdict": "APROBADO",
+    "review": "La aprobación cubre solo los dos módulos genéricos. Es una revisión por lectura: no se ha compilado ni se ha ejecutado ninguna prueba ni Clippy.\n\nPAIR: la firma coincide con el contrato y no impone restricciones a T. Cambiar un campo conserva el otro, sin valores nuevos no cambia nada y reset prevalece aunque lleguen valores nuevos. Las pruebas cubren todos esos casos y un tipo no Copy.\n\nAtomicidad: la transacción IMMEDIATE se abre antes del SELECT, así que otro escritor no puede intercalarse entre la lectura y el guardado. edit se invoca como máximo una vez, y ninguna si falla antes el inicio de la transacción o la lectura. T se devuelve solo tras un commit correcto. Si falla la lectura, edit, el upsert o el commit, la transacción se revierte al destruirse. No quedan statements prestados al hacer commit.\n\nCompatibilidad: no se ven incompatibilidades con Rust 2024, anyhow 1 ni rusqlite 0.37. La función no toca PRAGMAs ni busy_timeout y no reintenta, por lo que SQLITE_BUSY llega al llamante si se agota la espera de su conexión.\n\nErrores: solo la ausencia de fila se convierte en None; los demás errores de consulta se propagan. Un valor NULL también se trata como None. El contrato no lo pide y es inocuo si la columna es NOT NULL; si admite NULL, podría ocultar un dato anómalo. Tampoco se comprueba cuántas filas afecta el upsert: un SQL que no escriba nada se daría por correcto.\n\nPrueba de concurrencia: dos conexiones a un mismo fichero hacen 50 incrementos cada una sobre contadores distintos y se exige conservarlos todos. La barrera está fuera de la transacción y no hay sleeps. Detectaría con mucha probabilidad, aunque no de forma determinista, una lectura fuera de la transacción. Usa dos hilos de un mismo proceso, no dos procesos reales. Si un hilo fallara al abrir su conexión, el otro quedaría bloqueado en la barrera; es un riesgo menor, limitado a la prueba.\n\nPruebas de rollback: cubren el fallo de edit y el del upsert, y comprueban que la conexión sale de la transacción. En ambos casos no hay una escritura previa que deshacer. Falta probar un fallo en el propio commit, por ejemplo con una clave foránea diferida.\n\nClippy: no se aprecian avisos evidentes con los lints por defecto. Con pedantic, doc_markdown podría señalar algún nombre en la documentación.\n\nAlcance: estos módulos no corrigen Legion por sí solos. La corrección depende de que el adaptador llame a merge_pair dentro de edit, sobre el valor recién leído.",
+    "follow_up": [
+      "Incorporar los dos módulos al proyecto: el código está solo en la respuesta del subagente y no se ha escrito ningún archivo.",
+      "Escribir el adaptador de Legion: deserializar el JSON dentro de edit, aplicar merge_pair y conservar los demás campos, incluidos los desconocidos.",
+      "Pasar por update_json todas las escrituras de ese ajuste; cualquier ruta que lea y guarde por separado seguiría perdiendo cambios.",
+      "Añadir las pruebas de regresión de la CLI y del núcleo de Legion, que no están en esta entrega: cambiar solo un rol conserva el otro y el resto de ajustes del proyecto.",
+      "Añadir en la integración una prueba con dos procesos reales sobre la misma base de datos.",
+      "Confirmar que las conexiones de producción tienen un busy_timeout adecuado y decidir cómo muestra la CLI un SQLITE_BUSY.",
+      "Ejecutar localmente cargo fmt --check, cargo clippy --all-targets -- -D warnings y cargo test, con tempfile en dev-dependencies.",
+      "Opcional: añadir una prueba de fallo en el commit y evitar el posible bloqueo en la barrera abriendo las conexiones antes de lanzar los hilos."
+    ]
+  },
+  {
+    "main": "opus",
+    "executor": "sonnet",
+    "effort": "high",
+    "executor_effort": "medium",
+    "seconds": 70.84,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ],
+    "verdict": "APROBADO",
+    "review": "Revisión estática del código entregado por legion-executor, sin compilar ni ejecutar pruebas. No he encontrado defectos que bloqueen la integración.\n\nCorrección: Levels::update pasa los valores nuevos y reset a merge_pair, así que un campo omitido ya no borra el otro, en ninguno de los dos sentidos. Manual sin opciones solo pone automatic=false y recupera el último ajuste. --profile borra ambos niveles. Auto conserva manual y solo cambia las escalas indicadas; --same-levels sigue dejando executor_levels en None.\n\nAtomicidad: auto y manual ya no parten de una política leída antes de la transacción. La lectura, la edición y la escritura ocurren dentro de update_json con BEGIN IMMEDIATE, por lo que dos procesos se serializan y el segundo edita sobre lo ya confirmado. La CLI imprime la política que devuelve update_json tras el commit. Show y preview retornan sin escribir en la política.\n\nCompatibilidad: se mantienen las firmas de effort_policy y set_effort_policy, el esquema, la estructura JSON y el mensaje 'Configuración de esfuerzo inválida'. El SQL no se duplica y no hay dependencias nuevas. El cambio de run a &mut Store requiere el ajuste previsto en main.rs.\n\nPréstamos y tipos: self.db y self.project se toman como campos disjuntos; el JSON se serializa antes de mover policy en la tupla; pasar store a decide es válido si recibe &Store, como indica la llamada original. No se aprecian errores de compilación en los fragmentos visibles.\n\nFallos: un JSON corrupto o un error del cierre se propaga antes del upsert, y la reversión depende de update_json. Si otro proceso retiene el bloqueo más de los 5 s de busy_timeout, la orden devuelve error y no guarda el cambio. set_effort_policy sigue reemplazando la política completa: quien la combine con una lectura previa aún puede perder cambios, por lo que las ediciones parciales deben usar update_effort_policy.\n\nPruebas: la prueba de CLI comprueba el código de salida y el JSON en cada paso, cubre todos los casos pedidos, contrasta con show lo persistido y verifica que preview no altera la política. Limitación menor: toma como referencia las escalas que devuelve el primer auto, sin compararlas con los valores literales solicitados; detecta que se pierdan después, pero no que levels se guarde mal al principio.",
+    "follow_up": [
+      "Compilar y ejecutar en Legion la suite completa, incluida la nueva prueba de CLI.",
+      "Confirmar que main.rs queda con effort::run(&mut store, cmd).",
+      "Confirmar que effort preview termina con éxito en un proyecto sin modo configurado: la prueba lo exige y el cuerpo de decide no estaba entre los fragmentos.",
+      "Confirmar que tempfile y serde_json están disponibles para cli_tests.rs y que Effort se serializa en minúsculas, como espera la prueba.",
+      "Comprobar que las pruebas de concurrencia del núcleo ejercitan Store::update_effort_policy con dos conexiones y no solo update_json; si no es así, conviene añadir ese caso.",
+      "Opcional: comparar en la prueba de CLI las escalas iniciales con los valores literales low,low,high y medium,high,high."
+    ]
+  }
+]
