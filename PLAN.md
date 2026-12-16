@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 14 · 16 de diciembre de 2026**\
+**Revisión 15 · 16 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · M0 en curso. CLI Rust con selección por proyecto, objetivos locales y piloto verificable. [Guía de uso](README.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. Próximo paso pendiente en la [hoja de ruta](#8-hoja-de-ruta-y-criterios-de-entrega) · D-017. [Guía de uso](README.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -129,6 +129,22 @@ Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
 - **Coordinación directa.** El motor también puede entregar el contexto a un modelo por API, validar sus llamadas a herramientas y devolverle resultados. Este camino funciona sin OpenCode ni un servidor MCP externo. Ambos caminos utilizan las mismas políticas y el mismo registro de operaciones.
 - **Historial.** Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.
 - **Separación de permisos.** Las decisiones de aprobar, aplicar un parche, crear un commit o publicar pertenecen al cliente del usuario. Un modelo no puede tomarlas a través del puente ni pulsarlas mediante Computer Use.
+
+### Instalación y ciclo de vida de Legion · D-017
+
+**Decisión de producto.** Daedalus incluirá el ejecutable de Legion en el mismo paquete. Se instalarán, actualizarán y desinstalarán juntos. El usuario podrá arrancar el motor sin instalar Rust, Node, Python, Docker ni K3S. Los agentes externos y las herramientas que requiera cada proyecto conservarán sus propios requisitos. Los desarrolladores podrán seguir compilando Legion y usando la CLI por separado.
+
+| Plataforma | Distribución prevista |
+|---|---|
+| macOS | Ejecutable auxiliar dentro de `Daedalus.app/Contents/Helpers/`, incluido en la firma y la notarización. |
+| Windows | `legion.exe` incluido en el mismo paquete MSIX que el cliente. |
+| Linux | Binario privado del paquete de Daedalus. La distribución y el formato de referencia siguen pendientes. |
+
+1. Al abrir la aplicación, buscar el proceso del perfil y conectar con él o arrancar el auxiliar incluido. Ejecutarlo con la cuenta del usuario, sin elevar privilegios, registrar un servicio permanente ni abrir puertos de red. Dos aperturas simultáneas deben acabar con un solo propietario de la cola.
+2. Compartir ese proceso entre proyectos y ventanas del perfil. Mantener separados los hilos, permisos, tareas y datos de cada proyecto. Cerrar una pestaña conserva las demás.
+3. Al salir del último cliente, detener Legion si no hay trabajo activo. Si lo hay, ofrecer detenerlo, cancelar la salida o dejarlo en segundo plano con acceso a Detener. En ese último caso, finalizar el proceso cuando termine el trabajo. Una propuesta pendiente de aprobación puede guardarse en disco sin mantener el proceso vivo.
+4. Si el motor falla, permitir que el cliente lo reinicie, recupere el estado confirmado y marque las operaciones inciertas para revisión. Nunca repetir efectos externos ni renovar permisos automáticamente.
+5. Antes de actualizar, resolver el trabajo activo y cerrar el auxiliar anterior. Comprobar la compatibilidad del protocolo antes de escribir. Al desinstalar, retirar el ejecutable sin borrar automáticamente proyectos, memoria ni copias.
 
 ### Estructura objetivo del repositorio
 
@@ -431,6 +447,37 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 ## 8. Hoja de ruta y criterios de entrega
 
+### Orden de trabajo desde la CLI hasta la primera alpha
+
+**Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
+
+**Antes de la interfaz principal** se abordarán D-017, D-018 y D-019 en ese orden. Al terminar la primera prueba de D-017 se podrá abrir una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+
+#### D-017 · API local y distribución integrada · Próximo, sin iniciar
+
+- [ ] **Contrato.** Definir en `legion-protocol` los comandos, respuestas, errores y eventos versionados. Incluir identificadores de petición, proyecto, hilo y tarea cuando corresponda, secuencia y hora. Negociar capacidades y rechazar versiones incompatibles antes de escribir.
+- [ ] **Primer ensayo en macOS.** Crear `legion-host` y un cliente de diagnóstico. Arrancar el auxiliar, consultar capacidades por un socket Unix privado y cerrarlo sin modelo, credenciales ni red. Usar el mismo contrato desde la CLI y la ventana mínima.
+- [ ] **Operación y recuperación.** Probar dos clientes, dos proyectos, transmisión progresiva de eventos, cancelación, desconexión y lectura desde la última secuencia. Simular una caída y una petición duplicada. Verificar que la misma tarea solo se ejecuta una vez y que una sesión sin permiso no puede aprobar cambios.
+- [ ] **Distribución por plataforma.** Comprobar el [ciclo de vida del auxiliar](#instalación-y-ciclo-de-vida-de-legion--d-017) en una cuenta limpia sin herramientas de desarrollo. Ensayar instalación, cierre en ambos modos, recuperación, actualización y desinstalación. Repetir con sockets Unix en Linux y tuberías con nombre en Windows al disponer de sus clientes. Registrar los resultados por sistema.
+
+La prueba local de macOS permite avanzar a D-018. La aceptación del empaquetado seguirá abierta en cada plataforma hasta completar su ensayo de instalación.
+
+#### D-018 a D-022 · Entregas y pruebas de aceptación
+
+| Caso | Entrega | Prueba decisiva |
+|---|---|---|
+| **D-018 · Chat persistente** | Hilos locales, mensajes progresivos, adjuntos, herramientas, fuentes y contexto autorizado. Retomar, bifurcar y compactar. Incluir las conversaciones locales en D-015. | Cerrar a mitad de una respuesta, volver a conectar y recuperar el hilo sin duplicados. Restaurarlo en una instalación limpia, comprobar sus fuentes y el aislamiento entre proyectos de D-004. |
+| **D-019 · Independencia del proveedor** | Un contrato de capacidades para OpenCode, Claude Code, Codex, Antigravity y API genérica. Modos directo y equipo, coordinación exclusiva o participativa y relevos autorizados. | Superar D-005 con la cabra sin red y D-006 con equipos parciales. Cambiar de coordinador sin repetir acciones ni compartir contexto sin permiso. Validar cada rol antes de ofrecerlo. |
+| **D-020 · Objetivos autónomos** | Convertir la cola persistente en un bucle de `/goal` con subtareas, dependencias, puntos de recuperación, presupuestos y límites de reintentos. | Ejecutar D-009, pausar, reiniciar y continuar sin repetir pasos. Detener ante falta de progreso, agotamiento del presupuesto o efectos inciertos. Pedir aprobación final antes de aplicar. |
+| **D-021 · Herramientas y permisos** | Archivos, apertura externa, escritura segura, Git, terminal PTY o ConPTY, procesos y adaptador simulado de Computer Use. | Superar D-007 y D-008 sin mezclar proyectos. Comprobar que aplicar, preparar, confirmar y publicar son decisiones separadas. Denegar Computer Use produce cero acciones. Verificar cero telemetría con agentes simulados. |
+| **D-022 · Instancias y cuotas** | Perfiles, concurrencia, medición por tarea y reservas compartidas por cuenta. Distinguir datos observados, estimados, caducados y desconocidos. | Dos instancias comparten una reserva y una tercera cuenta mantiene la suya. Pausar antes de agotar la reserva y comprobar que actualizar el contador no consume inferencias. |
+
+**Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
+
+### Hitos de producto
+
+Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue abierto hasta comprobar las ventanas nativas en las tres plataformas.
+
 | Hito | Entrega | Criterio de aceptación |
 |---|---|---|
 | **M0 · Base** | Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma. | Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo. |
@@ -451,4 +498,4 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 En el Mac de referencia se localizaron Git, Node, Codex CLI y la CLI de OpenCode 2.5.1 dentro de la aplicación. El detector debe permitir seleccionar una ruta manual si el ejecutable no figura en el PATH. En M0 se instaló Rust con Homebrew. El detector local encuentra también Claude Code en la extensión de VS Code.
 
-Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. El piloto actual persiste evidencias por ejecución. D-012 validó el relevo de OpenCode a Claude Code y la revisión de vuelta. Quedan por validar otras combinaciones de agentes, la memoria entre objetivos, las aplicaciones nativas y el control del escritorio.
+Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La CLI conserva evidencias y permite consultar la memoria entre objetivos. Quedan por validar la continuidad entre hilos locales, los relevos por capacidad, los clientes nativos y el control del escritorio.

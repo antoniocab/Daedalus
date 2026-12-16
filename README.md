@@ -252,7 +252,9 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 
 ## Estado del proyecto
 
-**M0 en curso.** El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Windows y Linux quedan por verificar. La interfaz y Computer Use siguen en diseño.
+El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
+
+**Próximo paso · D-017, pendiente.** Daedalus incluirá Legion en su instalador y gestionará el proceso local sin exigir una instalación separada. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) sitúa la API local, el chat persistente y los relevos entre proveedores antes de la interfaz principal de macOS. Los objetivos autónomos, las herramientas locales y las cuotas se desarrollarán en paralelo con esa interfaz.
 
 - [Plan de desarrollo](PLAN.md) · Arquitectura, memoria, adaptadores y criterios de entrega.
 - [Computer Use](COMPUTER_USE.md) · Permisos, pruebas visuales y ajustes reversibles.
