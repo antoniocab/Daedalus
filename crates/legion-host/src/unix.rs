@@ -1,3 +1,4 @@
+use crate::profile::{DatabaseLease, default_db, lock_path, normalize};
 use crate::transport::{Channel, Transport};
 use anyhow::{Result, ensure};
 use legion_protocol::{
@@ -22,6 +23,27 @@ use std::{
 };
 use uuid::Uuid;
 pub const SOCKET: &str = "host.sock";
+const MARKER: &str = ".legion-host-db";
+
+// The private marker identifies the live database, never determines ownership.
+// A stale marker is only removed under the profile lock. Never unlink user files.
+fn remove_marker(path: &Path) -> io::Result<()> {
+    match fs::read_link(path) {
+        Ok(target)
+            if target
+                .as_os_str()
+                .as_encoded_bytes()
+                .ends_with(b"-legion.lock") =>
+        {
+            fs::remove_file(path)
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        _ => Err(io::Error::new(
+            ErrorKind::AlreadyExists,
+            "Marcador del perfil ocupado",
+        )),
+    }
+}
 
 pub fn private_dir(path: &Path) -> Result<()> {
     ensure!(
@@ -41,10 +63,23 @@ pub fn private_dir(path: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn connect(profile: &Path) -> Result<UnixStream> {
+fn selected_db(profile: &Path, db: Option<&Path>) -> Result<PathBuf> {
+    if let Some(path) = db {
+        return normalize(path);
+    }
+    if let Ok(default) = default_db()
+        && default.with_file_name("ipc").canonicalize().ok().as_deref()
+            == Some(profile.canonicalize()?.as_path())
+    {
+        return normalize(&default);
+    }
+    normalize(&profile.join("legion.sqlite3"))
+}
+fn connect(profile: &Path, db: Option<&Path>) -> Result<UnixStream> {
     private_dir(profile)?;
     let socket = profile.join(SOCKET);
-    let mut child = None;
+    let selected = selected_db(profile, db)?;
+    let mut child: Option<std::process::Child> = None;
     for _ in 0..100 {
         if socket.try_exists()? {
             let meta = socket.symlink_metadata()?;
@@ -53,6 +88,11 @@ fn connect(profile: &Path) -> Result<UnixStream> {
                 "Socket inválido"
             );
             if let Ok(stream) = UnixStream::connect(&socket) {
+                let active = fs::read_link(profile.join(MARKER))?;
+                ensure!(
+                    active == lock_path(&selected),
+                    "El perfil activo pertenece a otra base de datos"
+                );
                 stream.set_read_timeout(Some(Duration::from_secs(5)))?;
                 stream.set_write_timeout(Some(Duration::from_secs(5)))?;
                 return Ok(stream);
@@ -64,6 +104,8 @@ fn connect(profile: &Path) -> Result<UnixStream> {
                 Process::new(exe)
                     .arg("--profile")
                     .arg(profile)
+                    .arg("--db")
+                    .arg(&selected)
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
@@ -74,6 +116,15 @@ fn connect(profile: &Path) -> Result<UnixStream> {
                         )
                     })?,
             );
+        }
+        if let Some(process) = child.as_mut()
+            && let Some(status) = process.try_wait()?
+            && !status.success()
+        {
+            if status.code() == Some(75) {
+                return Err(anyhow::anyhow!(legion_protocol::ErrorCode::ProfileBusy));
+            }
+            anyhow::bail!("No se pudo arrancar legion-host ({status})")
         }
         thread::sleep(Duration::from_millis(30));
     }
@@ -89,10 +140,16 @@ impl Channel for UnixStream {
 pub struct Local {
     listener: UnixListener,
     socket: PathBuf,
+    database: DatabaseLease,
+    _journal: DatabaseLease,
     _owner: fs::File,
 }
 impl Local {
-    pub fn bind(profile: &Path) -> Result<Option<Self>> {
+    pub fn database_path(&self) -> &Path {
+        self.database.path()
+    }
+
+    pub fn bind(profile: &Path, db: Option<&Path>) -> Result<Option<Self>> {
         private_dir(profile)?;
         let owner = fs::File::open(profile)?;
         match owner.try_lock() {
@@ -105,12 +162,25 @@ impl Local {
             ensure!(meta.file_type().is_socket(), "Ruta de socket ocupada");
             fs::remove_file(&socket)?;
         }
+        let database = DatabaseLease::host(&selected_db(profile, db)?)?;
+        let journal_path = profile.join("diagnostics.sqlite3");
+        ensure!(
+            !journal_path.is_symlink(),
+            "Registro de diagnóstico enlazado"
+        );
+        let journal = DatabaseLease::host(&journal_path)?;
+        // Bind only after both leases are held. No SQLite connection needed for hello.
+        let marker = profile.join(MARKER);
+        remove_marker(&marker)?;
+        std::os::unix::fs::symlink(lock_path(database.path()), marker)?;
         let listener = UnixListener::bind(&socket)?;
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
         Ok(Some(Self {
             listener,
             socket,
+            database,
+            _journal: journal,
             _owner: owner,
         }))
     }
@@ -118,6 +188,7 @@ impl Local {
 impl Drop for Local {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.socket);
+        let _ = remove_marker(&self.socket.with_file_name(MARKER));
     }
 }
 impl Transport for Local {
@@ -150,8 +221,8 @@ fn call(stream: &mut BufReader<UnixStream>, command: Command) -> Result<Response
     send(stream.get_mut(), &req)?;
     receive(stream, req.request)
 }
-fn session(profile: &Path) -> Result<(BufReader<UnixStream>, Response)> {
-    let mut stream = BufReader::new(connect(profile)?);
+fn session(profile: &Path, db: Option<&Path>) -> Result<(BufReader<UnixStream>, Response)> {
+    let mut stream = BufReader::new(connect(profile, db)?);
     let response = call(
         &mut stream,
         Command::Negotiate {
@@ -165,8 +236,8 @@ fn session(profile: &Path) -> Result<(BufReader<UnixStream>, Response)> {
     );
     Ok((stream, response))
 }
-pub fn diagnose(profile: &Path, check_stream: bool) -> Result<Response> {
-    let (mut stream, ready) = session(profile)?;
+pub fn diagnose(profile: &Path, db: Option<&Path>, check_stream: bool) -> Result<Response> {
+    let (mut stream, ready) = session(profile, db)?;
     if check_stream {
         let project = Uuid::new_v4();
         let task = Uuid::new_v4();
@@ -204,7 +275,7 @@ pub fn diagnose(profile: &Path, check_stream: bool) -> Result<Response> {
         };
         ensure!(state == "running" && after > 0, "Evento inicial inválido");
         drop(stream);
-        let (mut stream, _) = session(profile)?;
+        let (mut stream, _) = session(profile, db)?;
         let req = Request::new(Command::Watch {
             project,
             task,

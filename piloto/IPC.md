@@ -68,3 +68,13 @@ cargo test --locked -p legion-protocol
 cargo build --workspace --locked --release
 ./target/release/legion ipc --check-stream
 ```
+
+## D-017.2-B1 · Exclusión entre el host y la CLI
+
+El host reserva en exclusiva la base de proyectos y el registro de diagnóstico antes de publicar el socket. En macOS, el perfil predeterminado reserva `~/Library/Application Support/Daedalus/legion.sqlite3`. Un perfil personalizado usa `<perfil>/legion.sqlite3` salvo que indiques `--db`. Para compartir un perfil con una base alternativa, pasa la misma ruta a `legion-host` y a `legion ipc`.
+
+El archivo auxiliar `<base>-legion.lock` identifica la base por su ruta canónica. El sistema operativo libera el bloqueo al terminar el proceso, incluso tras una caída. El archivo vacío permanece en disco. No lo borres para desbloquear la base. El mecanismo requiere que todos los participantes lo respeten. Un binario antiguo o una herramienta SQLite externa puede ignorarlo.
+
+Mientras el host mantenga la reserva, los comandos administrativos que necesiten abrir la base devuelven `profile_busy` antes de abrir o migrar SQLite. Cierra los clientes del perfil y espera la salida del auxiliar para usarlos en frío. Sin host, varios comandos de CLI pueden compartir la reserva y SQLite sigue coordinando sus transacciones. `doctor`, `backup inspect` y `backup keygen` siguen disponibles. La migración de operaciones en vivo al host queda para las siguientes entregas.
+
+Tras compilar el workspace en modo release, ejecuta `python3 piloto/aceptacion_d0172b1.py` para comprobar los dos órdenes de arranque, la exclusión entre perfiles, las rutas alternativas, la recuperación tras una caída y el perfil predeterminado con un directorio personal temporal.

@@ -6,7 +6,9 @@ use std::io::{BufRead, Read, Write};
 use uuid::Uuid;
 
 pub mod capabilities;
+mod error;
 use capabilities::Capabilities;
+pub use error::ErrorCode;
 pub const VERSION: u16 = 1;
 pub const MAX_FRAME: usize = 16384;
 
@@ -87,12 +89,12 @@ pub enum Reply {
     },
     End,
     Error {
-        code: String,
+        code: ErrorCode,
     },
 }
 impl Reply {
-    pub fn error(code: &str) -> Self {
-        Self::Error { code: code.into() }
+    pub fn error(code: ErrorCode) -> Self {
+        Self::Error { code }
     }
 }
 pub fn send(w: &mut impl Write, body: &impl Serialize) -> Result<()> {

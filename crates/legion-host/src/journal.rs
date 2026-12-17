@@ -1,6 +1,7 @@
 //! Durable diagnostic tasks. A task UUID is the idempotency key within a project.
 //! The host owns the only connection and serializes state transitions.
 use anyhow::{Result, ensure};
+use legion_protocol::ErrorCode;
 use legion_protocol::Reply;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
@@ -36,7 +37,7 @@ impl Journal {
             .prepare("SELECT 1 FROM jobs WHERE project=? AND task=? AND thread=?")?
             .exists(args)?
         {
-            return Ok(Reply::error("task_conflict"));
+            return Ok(Reply::error(ErrorCode::TaskConflict));
         }
         Ok(Reply::Accepted { duplicate: true })
     }
@@ -49,7 +50,7 @@ impl Journal {
         Ok(if changed == 1 {
             Reply::Accepted { duplicate: false }
         } else {
-            Reply::error("not_completed")
+            Reply::error(ErrorCode::NotCompleted)
         })
     }
     pub fn cancel(&self, project: Uuid, task: Uuid) -> Result<Reply> {
@@ -61,7 +62,7 @@ impl Journal {
         Ok(if n == 1 {
             Reply::Accepted { duplicate: false }
         } else {
-            Reply::error("not_active")
+            Reply::error(ErrorCode::NotActive)
         })
     }
     pub fn tick(&self) -> Result<bool> {
@@ -109,7 +110,7 @@ impl Journal {
             )
             .optional()?;
         Ok(match row {
-            None => Some(Reply::error("unknown_task")),
+            None => Some(Reply::error(ErrorCode::UnknownTask)),
             Some((thread, Some(seq), Some(time_ms), Some(state), _)) => Some(Reply::Event {
                 project,
                 thread: thread.parse()?,

@@ -1,0 +1,48 @@
+use serde::{Deserialize, Serialize};
+
+macro_rules! error_codes {
+    ($($variant:ident => $wire:literal,)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum ErrorCode {
+            $(
+                #[serde(rename = $wire)]
+                $variant,
+            )+
+        }
+
+        impl ErrorCode {
+            pub const fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $wire,)+
+                }
+            }
+        }
+    };
+}
+
+error_codes! {
+    InvalidRequest => "invalid_request",
+    IncompatibleVersion => "incompatible_version",
+    AlreadyNegotiated => "already_negotiated",
+    HelloRequired => "hello_required",
+    PermissionDenied => "permission_denied",
+    InvalidCursor => "invalid_cursor",
+    TaskConflict => "task_conflict",
+    UnknownTask => "unknown_task",
+    NotActive => "not_active",
+    NotCompleted => "not_completed",
+    ProfileBusy => "profile_busy",
+    UnknownProject => "unknown_project",
+    InvalidTransition => "invalid_transition",
+    StorageError => "storage_error",
+    PatchConflict => "patch_conflict",
+    ApprovalRequired => "approval_required",
+    OperationUncertain => "operation_uncertain",
+    InternalError => "internal_error",
+}
+
+impl std::fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}

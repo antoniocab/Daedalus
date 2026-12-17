@@ -15,7 +15,7 @@ clap.workspace = true
 legion-protocol = { path = "../legion-protocol" }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["process", "fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

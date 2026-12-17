@@ -20,3 +20,44 @@ fn reject_before_database_open() {
     );
     assert!(!h.dir.path().join("diagnostics.sqlite3").exists());
 }
+
+#[test]
+fn error_code_wire_contract() {
+    use legion_protocol::{ErrorCode, Reply};
+
+    let cases = [
+        (ErrorCode::InvalidRequest, "invalid_request"),
+        (ErrorCode::IncompatibleVersion, "incompatible_version"),
+        (ErrorCode::AlreadyNegotiated, "already_negotiated"),
+        (ErrorCode::HelloRequired, "hello_required"),
+        (ErrorCode::PermissionDenied, "permission_denied"),
+        (ErrorCode::InvalidCursor, "invalid_cursor"),
+        (ErrorCode::TaskConflict, "task_conflict"),
+        (ErrorCode::UnknownTask, "unknown_task"),
+        (ErrorCode::NotActive, "not_active"),
+        (ErrorCode::NotCompleted, "not_completed"),
+        (ErrorCode::ProfileBusy, "profile_busy"),
+        (ErrorCode::UnknownProject, "unknown_project"),
+        (ErrorCode::InvalidTransition, "invalid_transition"),
+        (ErrorCode::StorageError, "storage_error"),
+        (ErrorCode::PatchConflict, "patch_conflict"),
+        (ErrorCode::ApprovalRequired, "approval_required"),
+        (ErrorCode::OperationUncertain, "operation_uncertain"),
+        (ErrorCode::InternalError, "internal_error"),
+    ];
+
+    for (code, wire) in cases {
+        assert_eq!(code.as_str(), wire);
+        assert_eq!(code.to_string(), wire);
+
+        let reply = Reply::error(code);
+        let expected_json = format!(r#"{{"type":"error","code":"{wire}"}}"#);
+        assert_eq!(serde_json::to_string(&reply).unwrap(), expected_json);
+
+        let decoded: Reply = serde_json::from_str(&expected_json).unwrap();
+        match decoded {
+            Reply::Error { code: decoded_code } => assert_eq!(decoded_code, code),
+            _ => panic!("expected Reply::Error"),
+        }
+    }
+}

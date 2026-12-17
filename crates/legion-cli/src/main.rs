@@ -11,7 +11,7 @@ mod tools;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use legion::{Agent, Mode, Role, State, Store, Team, Transition};
-use std::{env, fs, path::PathBuf};
+use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(name = "legion", version, about = "Motor local de Daedalus")]
@@ -166,20 +166,7 @@ enum GoalCmd {
     },
 }
 
-fn default_db() -> Result<PathBuf> {
-    let dir = if cfg!(target_os = "macos") {
-        env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support"))
-    } else if cfg!(windows) {
-        env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
-    }
-    .context("Indica el archivo SQLite mediante --db")?;
-    Ok(dir.join("Daedalus/legion.sqlite3"))
-}
+use legion_host::profile::{DatabaseLease, default_db};
 
 fn show(value: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
@@ -198,7 +185,11 @@ fn main() -> Result<()> {
             Some(path) => path,
             None => default_db()?.with_file_name("ipc"),
         };
-        return show(&legion_host::unix::diagnose(&path, check_stream)?);
+        return show(&legion_host::unix::diagnose(
+            &path,
+            cli.db.as_deref(),
+            check_stream,
+        )?);
     }
     if matches!(cli.command, Action::Doctor) {
         tools::doctor();
@@ -217,13 +208,18 @@ fn main() -> Result<()> {
         Some(p) => p,
         None => default_db()?,
     };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    if let Action::Backup(cmd) = cli.command {
+    // Commands that never open SQLite must remain usable with a running host.
+    if let Action::Backup(cmd @ (backup::Cmd::Keygen { .. } | backup::Cmd::Inspect(_))) =
+        cli.command
+    {
         return backup::run(cmd, &path, &cli.project);
     }
-    let mut store = Store::open(&path, &cli.project)?;
+    // Acquire before Store::open, including migrations and backup restore.
+    let lease = DatabaseLease::cold(&path)?;
+    if let Action::Backup(cmd) = cli.command {
+        return backup::run(cmd, lease.path(), &cli.project);
+    }
+    let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
         Action::Ipc { .. } => unreachable!(),
@@ -325,6 +321,7 @@ fn main() -> Result<()> {
                 );
             }
             drop(store);
+            drop(lease);
             tools::launch(&cli.project, &mode, bin, check, task.as_deref(), selected)
         }
         Action::Goal(cmd) => match cmd {

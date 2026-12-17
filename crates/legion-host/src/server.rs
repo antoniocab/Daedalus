@@ -1,6 +1,7 @@
 use crate::journal::Journal;
 use anyhow::Result;
 use legion_host::transport::{Channel, Transport};
+use legion_protocol::ErrorCode;
 use legion_protocol::{
     Command, Reply, Request, Response, VERSION,
     capabilities::{Capabilities, EngineCapability},
@@ -36,7 +37,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
                 &Response {
                     version: VERSION,
                     request: None,
-                    result: Reply::error("invalid_request"),
+                    result: Reply::error(ErrorCode::InvalidRequest),
                 },
             )?;
             break;
@@ -52,12 +53,12 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
             )
         };
         if req.version != VERSION {
-            reply(Reply::error("incompatible_version"))?;
+            reply(Reply::error(ErrorCode::IncompatibleVersion))?;
             break;
         }
         if matches!(req.command, Command::Hello | Command::Negotiate { .. }) {
             if session.is_some() {
-                reply(Reply::error("already_negotiated"))?;
+                reply(Reply::error(ErrorCode::AlreadyNegotiated))?;
                 break;
             }
             let mut offered = Capabilities::diagnostic();
@@ -67,7 +68,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
                     if let Some(key) = proof {
                         let mut once = ticket.lock().unwrap();
                         if *once != Some(key) {
-                            reply(Reply::error("permission_denied"))?;
+                            reply(Reply::error(ErrorCode::PermissionDenied))?;
                             break;
                         }
                         *once = None;
@@ -96,7 +97,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
             continue;
         }
         let Some(granted) = &session else {
-            reply(Reply::error("hello_required"))?;
+            reply(Reply::error(ErrorCode::HelloRequired))?;
             break;
         };
         let required = match req.command {
@@ -108,7 +109,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
             | Command::Watch { .. } => EngineCapability::Tasks,
         };
         if !granted.engine.contains(&required) {
-            reply(Reply::error("permission_denied"))?;
+            reply(Reply::error(ErrorCode::PermissionDenied))?;
             continue;
         }
         match req.command {
@@ -117,7 +118,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
                 reply(access(&state, path, |j| j.acknowledge(project, task))?)?
             }
             Command::Approve { .. } | Command::Apply { .. } => {
-                reply(Reply::error("permission_denied"))?
+                reply(Reply::error(ErrorCode::PermissionDenied))?
             }
             Command::Start {
                 project,
@@ -133,7 +134,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
                 mut after,
             } => {
                 if after > i64::MAX as u64 {
-                    reply(Reply::error("invalid_cursor"))?;
+                    reply(Reply::error(ErrorCode::InvalidCursor))?;
                     continue;
                 }
                 loop {
