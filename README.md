@@ -1,53 +1,60 @@
-<img src="logo.jpeg" alt="Logo de Daedalus" width="144" height="144">
+**English** · [Español](README.es.md)
+
+<img src="logo.jpeg" alt="Daedalus logo" width="144" height="144">
 
 # Daedalus
 
-[Licencia MIT](LICENSE) · [Clonar y compilar](#clonar-y-compilar) · [Activar Gitleaks](#protección-de-secretos-con-gitleaks)
+[MIT license](LICENSE) · [Clone and build](#clone-and-build) · [Enable Gitleaks](#secret-scanning-with-gitleaks)
 
-**Un entorno de desarrollo nativo para macOS, Windows y Linux, con Legion como motor en Rust.**
+**Daedalus is a native development environment in progress for macOS, Windows, and Linux. Legion is its Rust engine.**
 
-Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.
+The project starts with a conversation. Ask why a decision was made six months ago, hand a change to an agent, and review the result alongside the code and tests that support it.
 
-Cada proyecto tiene su pestaña, sus conversaciones, su terminal y su memoria. El chat es la vista habitual. Pulsa un archivo de texto en **Archivos** para editarlo y vuelve al mismo hilo al terminar. Las diferencias solo aparecen en **Git**.
+The planned desktop experience gives each project its own tab, conversations, terminal, and memory. Chat is the main view. Open a text file from **Files** to edit it, then return to the same conversation. Diffs appear in **Git**.
 
-## Legion 0.1.0-dev · Primer arranque
+## Legion 0.1.0-dev · Getting started
 
-Hoy puedes usar el motor desde la terminal. La interfaz nativa, el chat integrado y los relevos entre equipos completos están en el [plan](PLAN.md). La [maqueta](Mapa.html) muestra el diseño anterior al modo directo.
+You can use Legion from the terminal today. The native interface, persistent chat, and wider agent handoffs are on the roadmap. The interactive mockup predates direct agent mode. [Roadmap (Spanish)](PLAN.md) · [Interactive mockup (Spanish)](Mapa.html)
 
-### Clonar y compilar
+### Clone and build
 
-Necesitas Git, Rust estable y Cargo.
+You need Git, stable Rust, and Cargo.
 
 ```sh
 git clone https://github.com/antoniocab/Daedalus.git
 cd Daedalus
 ```
 
-Si vas a contribuir, [activa Gitleaks](#protección-de-secretos-con-gitleaks) antes del primer commit. Los controles se activan una vez por clon.
+If you plan to contribute, enable the Gitleaks hooks once per clone before your first commit. [Secret scanning with Gitleaks](#secret-scanning-with-gitleaks)
 
-Compila desde la raíz del proyecto. El primer build puede descargar dependencias. SQLite se compila junto al motor.
+Build from the repository root. The first build may download dependencies. Cargo builds SQLite with the engine.
 
 ```sh
 cargo build --locked --release
 ./target/release/legion doctor
 ```
 
-En Windows usa `target\release\legion.exe`. En cualquier plataforma puedes sustituir `./target/release/legion` por `cargo run --locked --bin legion --` desde el proyecto.
+On Windows, use `target\release\legion.exe`. You can also run commands from the repository root with `cargo run --locked --bin legion --` followed by the Legion arguments.
 
-### Ciclo autónomo con aprobación final
+### Autonomous cycle with final approval
 
-[Project Discovery · piloto D-014](piloto/DISCOVERY.md) selecciona verificadores por componente en modo automático, manual o asistido. Para ver el plan local usa `./target/release/legion --project piloto/d014 discover`. Para ejecutar las pruebas de Rust, Python y JavaScript usa `./target/release/legion --project piloto/d014 verify`.
+Project Discovery selects checks for each component in automatic, manual, or assisted mode. The `discover` command previews the local plan. The `verify` command runs the checks for the Rust, Python, and JavaScript sample. [Project Discovery and pilot D-014 (Spanish)](piloto/DISCOVERY.md)
 
-En macOS, `legion cycle run` puede coordinar a Opus y Sonnet en Claude Code para modificar varias fuentes. Legion compila y ejecuta las pruebas en una copia, pide una revisión, devuelve los fallos al ejecutor y deja el diff pendiente de tu decisión. También admite un solo modelo o un equipo donde OpenCode planifica y revisa y el ejecutor elegido implementa (`--worker claude` o `--worker codex`). [Guía del ciclo y ensayos D-011 a D-013](piloto/CICLO.md).
+```sh
+./target/release/legion --project piloto/d014 discover
+./target/release/legion --project piloto/d014 verify
+```
+
+On macOS, `legion cycle run` can coordinate Opus and Sonnet through Claude Code on a change spanning multiple files. Legion builds and tests a copy, requests a review, sends failures back to the implementer, and leaves the diff pending your decision. It also supports a single model or a team where OpenCode plans and reviews and either Claude Code or Codex implements. Select the implementer with `--worker claude` or `--worker codex`. [Cycle guide and D-011 through D-013 trials (Spanish)](piloto/CICLO.md)
 
 ```sh
 ./target/release/legion cycle run --help
 ./target/release/legion --project piloto/ciclo cycle show 3
 ```
 
-El segundo ejemplo consulta el registro de la prueba de este Mac. En otro equipo usa el ID que imprima tu ciclo. Los comandos `pilot`, `claude-test` y `delegate` mantienen sus propios recorridos.
+Replace `3` with the ID printed by your own cycle. The `pilot`, `claude-test`, and `delegate` commands each have their own workflow.
 
-### Un único agente por proyecto
+### One agent per project
 
 ```sh
 ./target/release/legion mode direct claude
@@ -56,52 +63,53 @@ El segundo ejemplo consulta el registro de la prueba de este Mac. En otro equipo
 ./target/release/legion chat
 ```
 
-Elige `claude`, `codex`, `antigravity` ([CLI agy](https://antigravity.google/docs/cli/headless/)) u `opencode`. Con `--project /ruta/al/proyecto` puedes apuntar a otra carpeta en cada comando. Cada raíz conserva su propia elección. El modo inicial está sin configurar. Elige un agente antes de abrir el chat.
+Choose `claude`, `codex`, `antigravity`, or `opencode`. Use `--project /path/to/project` to target a different folder. Legion stores the selection for each project root. Set an agent before starting your first chat. Antigravity uses the `agy` executable. [Antigravity CLI documentation](https://antigravity.google/docs/cli/headless/)
 
-`doctor` muestra rutas sin iniciar programas. `chat --check` pide la versión. `chat` abre únicamente la CLI seleccionada, con los ajustes de rol que elijas, en la terminal y carpeta del proyecto. Busca en el PATH y, en macOS, también en las instalaciones conocidas de Codex, OpenCode y la extensión de Claude Code para VS Code. Puedes indicar un ejecutable de confianza con `chat --bin /ruta/absoluta` para esa sesión. Si falta, Legion se detiene.
+`doctor` reports executable paths without launching the programs. `chat --check` asks the selected CLI for its version. `chat` opens that CLI in the project's directory and your terminal. Legion looks on your PATH and checks known macOS installation locations for Codex, OpenCode, and the Claude Code VS Code extension. Use `chat --bin /absolute/path` to select a trusted executable for that session.
 
-La CLI usa su propia autenticación, permisos, configuración, historial y cuota. Legion no captura el chat ni activa otro proveedor. Solo añade instrucciones si eliges un ejecutor nativo. Este lanzador no aísla los procesos del equipo. Comprueba los permisos y las herramientas que hayas habilitado en la CLI.
+The agent CLI manages its own authentication, permissions, configuration, history, and quota. Direct mode leaves the conversation with that CLI. Legion adds instructions when you configure a native worker. Direct mode runs with the selected CLI's existing permissions and tools, so check those settings before starting.
 
-### Esfuerzo por proyecto
+### Effort per project
 
-Elige entre **manual** y **automático**. El modo inicial es manual y respeta los niveles del perfil. Legion conserva ambos ajustes al cambiar de modo. La escala automática inicial es `low,medium,high` para los dos roles. Puedes ajustar cada escala por separado.
+Choose **manual** or **automatic** effort. Legion starts in manual mode and uses the profile's levels. Switching modes preserves both sets of settings. Automatic mode initially uses `low,medium,high` for both roles. You can set each scale independently.
+
+Run these examples from the repository root.
 
 ```sh
-cd ~/Documents/daedalus
 ./target/release/legion --project piloto effort auto --levels low,medium,high --executor-levels low,low,medium
 ./target/release/legion --project piloto effort show
-./target/release/legion --project piloto effort preview "Migra la base de datos sin perder datos"
+./target/release/legion --project piloto effort preview "Migrate the database without losing data"
 ```
 
-La vista previa utiliza las mismas reglas que la ejecución, sin abrir agentes ni gastar cuota. En el ejemplo anterior, los tres niveles corresponden a estas tareas.
+The preview applies the same local rules as execution without launching an agent or spending quota.
 
-| Tipo | Ejemplo | Principal | Ejecutor |
+| Task | Example | Main model | Worker |
 |---|---|---|---|
-| Simple | Corrige una errata del título | low | low |
-| Estándar | Añade un filtro de búsqueda y sus pruebas | medium | low |
-| Compleja | Migra la base de datos sin perder datos | high | medium |
+| Simple | Fix a typo in the title | low | low |
+| Standard | Add a search filter and its tests | medium | low |
+| Complex | Migrate the database without losing data | high | medium |
 
-Legion comprueba indicios en el texto en español e inglés, como alcance, cambios sensibles y fases de trabajo. Una descripción ambigua recibe el nivel intermedio. Son reglas locales y pueden equivocarse. El selector no inspecciona el repositorio ni envía una petición de clasificación. Solo propone niveles de esfuerzo. Mantiene el agente, el modelo, la participación y los permisos del proyecto.
+Legion looks for signals such as scope, sensitive changes, and multiple phases in English and Spanish task descriptions. Ambiguous tasks get the middle level. This heuristic runs locally without inspecting the repository or calling a model. It leaves the agent, model, participation settings, and permissions as configured.
 
-- `effort manual` reactiva los últimos niveles manuales. Usa `effort manual --effort high --executor-effort medium` para fijar otros o `effort manual --profile` para volver a los del perfil.
-- `effort auto` recupera las escalas anteriores. Usa `--same-levels` para que el ejecutor vuelva a compartir la escala principal. Escribe `default` en una posición para omitir el nivel y dejar que la CLI elija. Por ejemplo, `--levels default,default,default --executor-levels low,medium,high` limita el ajuste automático al ejecutor.
-- `--effort` y `--executor-effort` en `delegate`, `claude-test`, `chat` o `effort preview` tienen prioridad para esa invocación. En perfiles individuales solo se utiliza el principal. El nivel solicitado puede diferir del efectivo según el proveedor.
-- `delegate` y `claude-test` calculan la decisión por encargo y la registran en `history ID`. Si cambian los niveles resueltos, utiliza una clave nueva para una ejecución nueva. No se repiten llamadas por cambiar ajustes.
-- En el chat directo de Claude Code, `chat --task "Corrige el título"` envía el mensaje inicial y fija el nivel para esa sesión. Evita secretos en los argumentos de terminal. Sin tarea inicial en automático se mantienen los valores del perfil. Los mensajes posteriores se escriben directamente en la CLI y Legion no los lee.
-- La selección se aplica al chat directo de Claude Code, a su prueba nativa y a OpenCode Go → Claude Code mediante `delegate`. Los demás lanzadores directos conservan los ajustes de sus propias CLI.
+- `effort manual` restores the previous manual settings. Use `effort manual --effort high --executor-effort medium` to set both levels, or `effort manual --profile` to return to the profile defaults.
+- `effort auto` restores the previous automatic scales. Use `--same-levels` for a shared scale. Set any slot to `default` to leave it to the agent CLI. For example, `--levels default,default,default --executor-levels low,medium,high` tunes only the worker.
+- `--effort` and `--executor-effort` override the settings for one invocation of `delegate`, `claude-test`, `chat`, or `effort preview`. Single-model profiles use the main level. Providers may adjust the effective level.
+- `delegate` and `claude-test` record their decision in `history ID`. Use a new key to run again after changing the resolved levels. Updating settings alone leaves earlier runs as they are.
+- In direct Claude Code mode, `chat --task "Fix the title"` supplies the first message and sets effort for that session. Avoid putting secrets in terminal arguments. Without an initial task, automatic mode leaves the profile levels in place. Subsequent messages go directly to Claude Code.
+- Effort selection covers direct Claude Code chat, the native Claude Code pilot, and OpenCode Go → Claude Code delegation. Other direct launchers use their respective CLI settings.
 
-### Claude Code con uno o dos modelos
+### Claude Code with one or two models
 
-Cada carpeta guarda su propia selección. Los ejemplos apuntan a `piloto/` para conservar los ajustes del proyecto principal. Ejecuta los comandos desde la raíz de Daedalus.
+The examples use the `piloto/` project so its settings stay separate from the main Daedalus project. Run them from the repository root.
 
-**Un solo modelo.** Legion abre Claude Code con el modelo y el esfuerzo elegidos y deshabilita la herramienta Agent en el chat. La prueba automática deshabilita todas las herramientas.
+**One model.** Legion starts Claude Code with the selected model and effort and disables the Agent tool. The automated test disables all tools.
 
 ```sh
 ./target/release/legion --project piloto mode direct claude --model sonnet --effort low
 ./target/release/legion --project piloto chat
 ```
 
-**Dos modelos.** Opus coordina y revisa. Sonnet actúa como [subagente nativo](https://code.claude.com/docs/en/sub-agents) llamado `legion-executor`. Ambos usan una misma sesión de Claude Code sin OpenCode. El chat permite que el principal responda directamente a consultas habituales. El reparto es una instrucción al modelo. La prueba automática exige evidencia de la delegación.
+**Two models.** Opus coordinates and reviews. Sonnet runs as a native subagent called `legion-executor`. Both share a Claude Code session. The main model can still answer routine questions directly. The role split is a model instruction, and the automated test requires evidence of the handoff. [Claude Code subagents](https://code.claude.com/docs/en/sub-agents)
 
 ```sh
 ./target/release/legion --project piloto mode direct claude --model opus --effort high --executor sonnet --executor-effort medium
@@ -109,12 +117,12 @@ Cada carpeta guarda su propia selección. Los ejemplos apuntan a `piloto/` para 
 ./target/release/legion --project piloto chat
 ```
 
-- Usa `--effort` para el modelo único o principal y `--executor-effort` para el ejecutor. Ambos son opcionales. Se admiten `low`, `medium`, `high`, `xhigh` y `max`. Claude Code puede ajustar el nivel según las [capacidades del modelo y las políticas de la cuenta](https://code.claude.com/docs/en/model-config#adjust-effort-level).
-- Si eliges un nivel, Legion retira `CLAUDE_CODE_EFFORT_LEVEL` solo del proceso hijo para evitar que imponga el mismo nivel a ambos roles. Al omitir los dos niveles se conservan los ajustes de Claude Code.
-- Añade `--participate` al perfil de dos modelos para pedir que el principal también implemente.
-- Usa `mode direct claude` sin opciones para volver a la CLI sin personalizaciones de Legion. Cada configuración sustituye la anterior en esa carpeta.
+- Use `--effort` for the main or only model and `--executor-effort` for the worker. Both are optional. Accepted values are `low`, `medium`, `high`, `xhigh`, and `max`. Claude Code can adjust the level based on model capabilities and account policies. [Claude Code effort settings](https://code.claude.com/docs/en/model-config#adjust-effort-level)
+- When you set an explicit level, Legion removes `CLAUDE_CODE_EFFORT_LEVEL` from the child process so it cannot override the two roles. Omit both levels to keep your Claude Code settings.
+- Add `--participate` to a two-model profile to ask the main model to help implement the change.
+- Run `mode direct claude` without options to restore the stock launcher. Each configuration replaces the previous one for that folder.
 
-**Prueba real D-001.** Ejecuta el perfil seleccionado sobre una copia temporal de la función del reloj. Se envía a Claude Code el ejemplo incluido, con una propuesta limitada a los argumentos de padStart. Una clave nueva consume cuota. Reutiliza una clave con el mismo perfil para recuperar el registro local. El ID que devuelve el comando permite consultar el historial o el grafo.
+**D-001 provider trial.** The selected profile runs on a temporary copy of the bundled clock example. Claude Code receives the example and proposes changes limited to the arguments of `padStart`. A new key uses quota. Reuse a key with the same profile to retrieve the local record. Use the returned ID to inspect the history or graph. [Trial results (Spanish)](piloto/CLAUDE.md)
 
 ```sh
 ./target/release/legion --project piloto claude-test --key duo-01 --effort high --executor-effort medium
@@ -122,9 +130,9 @@ Cada carpeta guarda su propia selección. Los ejemplos apuntan a `piloto/` para 
 ./target/release/legion --project piloto memory 2
 ```
 
-Los identificadores corresponden a la instalación de prueba. En una instalación nueva usa los que imprima Legion. [Resultados de los dos ensayos](piloto/CLAUDE.md).
+Replace `2` with the ID Legion prints.
 
-### OpenCode Go delega en Claude Code
+### OpenCode Go delegates to Claude Code
 
 ```sh
 ./target/release/legion mode team --coordinator opencode --worker claude
@@ -133,21 +141,21 @@ Los identificadores corresponden a la instalación de prueba. En una instalació
 ./target/release/legion memory 1
 ```
 
-Sustituye el número por el ID devuelto. Cada clave nueva puede consumir cuota en ambos servicios. Repetir la misma clave para el mismo encargo recupera el registro, incluso si falló. Para cambiar el coordinador dentro de Go usa `--model opencode-go/<modelo>`. El valor inicial es `opencode-go/deepseek-v4.1-flash`. Esta primera ruta admite un encargo a Claude por ejecución. El interruptor de participación del equipo calcula los perfiles elegibles. La ruta actual siempre asigna la ejecución a Claude.
+Replace `1` with the returned ID. Each new key may use quota in both services. Reusing the key for the same task retrieves the saved result, including failures. Use `--model opencode-go/<model>` to select a model. The default is `opencode-go/deepseek-v4.1-flash`. This workflow sends one assignment to Claude Code per run. Team participation settings determine eligible profiles. This specific workflow always uses Claude Code as the implementer.
 
-En `delegate`, el parámetro opcional `--effort` selecciona la variante del modelo de OpenCode Go mediante la sintaxis `proveedor/modelo#variante`. Comprueba que esa variante exista para el modelo elegido. `--executor-effort` controla el esfuerzo de Claude Code por encargo. Estos parámetros de equipo se han probado con CLI simuladas.
+For `delegate`, optional `--effort` selects an OpenCode Go variant using `provider/model#variant`. Check that the selected model supports it. `--executor-effort` sets Claude Code effort for that task. These team settings have been tested with simulated CLIs.
 
-El piloto envía a OpenCode el objetivo D-001 y transmite a Claude el objetivo, el encargo y la función de ejemplo. Se solicita una expresión con padStart. Solo se admiten parámetros numéricos acotados antes de verificar la propuesta con Node. Legion guarda los eventos y el diff en SQLite. El código original permanece intacto.
+The pilot sends the D-001 objective to OpenCode, then passes the objective, assignment, and example function to Claude Code. Legion accepts bounded numeric parameters for `padStart`, verifies the proposal with Node, and records the events and diff in SQLite. The source example stays intact.
 
-Para delegar otro encargo de texto sin adjuntar archivos del proyecto, usa por ejemplo
+For a text-only task without project files, run an invocation like this.
 
 ```sh
-./target/release/legion delegate --text "Propón tres casos límite para un cronómetro" --key casos-01
+./target/release/legion delegate --text "Suggest three edge cases for a stopwatch" --key casos-01
 ```
 
-Las CLI se inician en directorios temporales con herramientas restringidas. La salida de texto se guarda para revisión y nunca se ejecuta. Evita introducir secretos. Se usan las sesiones locales de cada CLI. OpenCode puede conservar su sesión archivada. Cada proceso tiene un límite de 120 segundos. Para revisar la memoria de texto, usa `memory ID --origin Tarea`.
+The CLIs start in temporary directories with restricted tools and use their local sign-ins. Legion saves text output for review. Avoid including secrets. OpenCode may retain an archived session. Each process has a 120-second limit. Use `memory ID --origin Tarea` to inspect the graph for a text task.
 
-### Piloto local sin consumo de IA
+### Run the local pilot without model quota
 
 ```sh
 ./target/release/legion pilot --key estreno
@@ -156,52 +164,54 @@ Las CLI se inician en directorios temporales con herramientas restringidas. La s
 ./target/release/legion memory 1 --origin D-001 --depth 3
 ```
 
-Sustituye `1` por el identificador que imprima el piloto. Necesitas Git y Node con el ejecutor de pruebas TAP. El piloto utiliza exclusivamente una copia temporal del [ejemplo incluido](piloto/README.md) y un ejecutor determinista llamado Cabra. Reproduce el fallo, propone el cambio, repite ambas pruebas y guarda el diff de Git, el resultado y sus relaciones en SQLite. El original conserva el defecto para poder repetir la prueba. El piloto es independiente del agente seleccionado.
+Replace `1` with the ID printed by the pilot. You need Git and Node with its TAP test runner. The pilot uses a temporary copy of the bundled example and a deterministic worker named Cabra, Spanish for goat. It reproduces the failure, proposes a change, runs both tests again, and saves the Git diff, result, and relationships in SQLite. You can run it with any agent selection. [Pilot D-001 (Spanish)](piloto/README.md)
 
-Repetir la misma clave en la misma carpeta recupera el registro sin volver a ejecutar. Si se interrumpió el proceso, puede quedar en `running`. Inspecciona su historial y utiliza otra clave para una ejecución nueva. La aprobación y aplicación se ofrecen en el comando separado `cycle`.
+Repeating the same key in the same project retrieves the record. An interrupted run may stay in `running`. Check its history and use a new key for a new run. Patch approval and application are available through the separate `cycle` command.
 
-### Memoria de grafos local · D-016
+### Local graph memory · D-016
 
-Legion indexa relaciones de las ejecuciones y decisiones explícitas con SQLite FTS5. Busca palabras y recorre relaciones en ambos sentidos, sin iniciar agentes. Cada carpeta de proyecto tiene su propio grafo. Los comandos siguientes guardan dos relaciones de ejemplo y recuperan la segunda a través de la primera.
+Legion uses SQLite FTS5 to index relationships from runs and decisions you record explicitly. It searches by word and follows relationships in both directions. Each project has its own graph. This example follows the link from Legion to SQLite.
 
 ```sh
-./target/release/legion remember Legion persiste_en SQLite
-./target/release/legion remember SQLite motivo "Trabajo local sin servidor"
+./target/release/legion remember Legion stores_data_in SQLite
+./target/release/legion remember SQLite rationale "Local operation without a server"
 ./target/release/legion recall Legion --hops 1
 ```
 
-- `remember` devuelve el identificador de la relación. Repetir la misma terna devuelve el mismo identificador.
-- `recall "consulta"` devuelve JSON compacto con ID, fecha, origen, relación, destino y estado. Una observación conserva el ID de la ejecución y su estado actual. Una propuesta en revisión no demuestra que el cambio esté aplicado. Las propuestas rechazadas se excluyen.
-- `--hops 0` limita la búsqueda a coincidencias textuales. Por defecto se admiten dos saltos, doce relaciones y 2048 bytes de JSON. Ajusta `--limit` y `--bytes` para explorar localmente. Una relación que no cabe se omite entera. Un resultado vacío también puede indicar que el presupuesto es insuficiente.
-- `forget ID` retira la relación del grafo y del índice. El historial original sigue disponible con `memory ID_DE_EJECUCIÓN`. Para corregir una decisión retira la anterior y guarda la nueva.
-- Solo al añadir `--recall "consulta"` a `cycle run` se comparten estos antecedentes con los agentes del ciclo. Puedes previsualizarlos con `recall "consulta"` sin opciones. La selección se realiza de nuevo al iniciar el ciclo. Los recuerdos se tratan como datos históricos. No guardes secretos. El límite de 2048 bytes se aplica al bloque de memoria por envío, no al resto del encargo.
+- `remember` returns the relationship ID. Recording the same triple again returns the existing ID.
+- `recall "query"` returns compact JSON with IDs, timestamps, sources, relationships, targets, and states. Observations retain their run ID and current state. A proposal under review may still be unapplied. Rejected proposals are excluded.
+- `--hops 0` limits the search to text matches. The defaults are two hops, twelve relationships, and 2,048 bytes of JSON. Adjust `--limit` and `--bytes` to explore locally. Legion omits entire relationships that exceed the remaining budget.
+- `forget ID` removes the relationship from the graph and index. The original run history remains available through `memory RUN_ID`. To correct a decision, remove the old one and record the replacement.
+- Add `--recall "query"` to `cycle run` to share matching historical context with the agents in that cycle. Preview it first with `recall "query"`. Legion selects the context again when the cycle starts. The 2,048-byte limit applies to the memory block. Keep secrets out of the graph.
 
-El primer acceso con este binario migra la base al esquema 7 y guarda una copia local previa al actualizar desde los esquemas 1 a 6. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
+The published CLI migrates the database to schema 7 and keeps a local pre-migration copy when upgrading from schemas 1 to 6. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
 
-### Memoria portable y copias cifradas · D-015
+To test with synthetic data, build in release mode and run `python3 piloto/aceptacion_d016.py` from the repository root. It uses two temporary projects and measures seven queries per search term, including CLI startup.
 
-Usa `./target/release/legion backup preview` para revisar qué se incluirá. Por defecto se copia la memoria del proyecto y su configuración. Añade `--code` para incluir el historial de Git y los cambios rastreados. Necesitas Git y Gitleaks en el PATH.
+### Portable memory and encrypted backups · D-015
 
-La [guía de recuperación](piloto/PORTABILIDAD.md) explica cómo generar la clave, guardar un paquete cifrado, programar copias y ensayar la restauración en otra carpeta. **Guarda la clave por separado. Sin ella no podrás abrir el paquete.** La base activa y su copia previa a la migración permanecen en texto legible.
+Run `./target/release/legion backup preview` to see what the backup includes. The default covers project memory and configuration. Add `--code` to include Git history and tracked changes. Git and Gitleaks must be on your PATH.
 
-### Objetivos y datos locales
+The recovery guide covers key generation, encrypted packages, scheduled backups, and test restores into another folder. **Store the key separately. You need it to open the package.** The active database and its pre-migration copy remain readable on disk. [Recovery guide (Spanish)](piloto/PORTABILIDAD.md)
+
+### Goals and local data
 
 ```sh
-./target/release/legion goal add "Revisar el formato de duración" --key reloj
+./target/release/legion goal add "Review duration formatting" --key reloj
 ./target/release/legion goal list
 ```
 
-Usa `goal pause ID`, `goal resume ID` y `goal cancel ID` para administrar objetivos manuales. La cola los registra sin enviarlos a un modelo. El bucle autónomo de `/goal` queda para otra fase.
+Use `goal pause ID`, `goal resume ID`, and `goal cancel ID` to manage manual goals. Legion records them locally. The autonomous `/goal` loop is planned.
 
-Legion vincula cada carpeta con un UUID. Si la mueves, usa `backup list` y luego `--project NUEVA_RUTA backup move UUID` para recuperar el vínculo. El historial y los parches se guardan en texto legible. Evita secretos en los objetivos. Puedes elegir otro fichero con `--db /ruta/legion.sqlite3`.
+Legion associates each project folder with a UUID. If you move a folder, use `backup list` to find its UUID and then `--project NEW_PATH backup move UUID` to update the location. History and patches are stored in readable form, so keep secrets out of goals. Use `--db /path/to/legion.sqlite3` to select another database.
 
-| Sistema | Archivo predeterminado |
+| System | Default database |
 |---|---|
 | macOS | `~/Library/Application Support/Daedalus/legion.sqlite3` |
 | Windows | `%LOCALAPPDATA%\Daedalus\legion.sqlite3` |
-| Linux | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` o `~/.local/share/Daedalus/legion.sqlite3` |
+| Linux | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` or `~/.local/share/Daedalus/legion.sqlite3` |
 
-### Desarrollo
+### Development
 
 ```sh
 cargo fmt --all --check
@@ -209,55 +219,55 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked -- --include-ignored
 ```
 
-El último comando incluye el piloto con Node y Git y las pruebas de aislamiento de macOS con Python 3, sin llamadas a modelos. Para probar únicamente el código Rust y los lanzadores simulados omite `-- --include-ignored`.
+The final command includes the Node and Git pilot and the macOS isolation tests that use Python 3. These tests run without model calls. Omit `-- --include-ignored` for the default Rust suite.
 
-## Probar el diseño
+## Try the design
 
-1. Abre la [maqueta](Mapa.html), escribe `/` en el chat y filtra por `goal`. Prueba `/goal Corregir el reloj y verificar el formato 01:05`. Puedes pausar y reanudar el objetivo de ejemplo.
-2. Pulsa **src → duracion.mjs** en Reloj. Cambia una línea y selecciona la pestaña **Brújula**. Cuando vuelvas a Reloj, la edición seguirá allí.
-3. Guarda con ⌘S o Ctrl+S, vuelve al chat y abre **Git**. Guardar modifica la copia de ejemplo en memoria. Recargar la página restablece los datos y descarta las ediciones de la simulación.
+1. Open the interactive mockup, enter `/` in chat, and filter for `goal`. Try `/goal Corregir el reloj y verificar el formato 01:05`, then pause and resume the sample goal. [Interactive mockup (Spanish)](Mapa.html)
+2. Open **src → duracion.mjs** under **Reloj**. Edit a line, switch to **Brújula**, and return to see the edit preserved.
+3. Save with ⌘S or Ctrl+S, return to chat, and open **Git**. The simulation saves to memory. Reloading resets the sample.
 
-## Cuatro principios
+## Four principles
 
-1. **Los modelos son reemplazables.** Cambiar de modelo o de coordinador conserva el hilo del proyecto, el trabajo pendiente y las pruebas ya realizadas.
-2. **El conocimiento pertenece al usuario.** La memoria se guarda localmente por proyecto. El usuario decide qué corregir, exportar, eliminar y compartir.
-3. **La infraestructura es independiente del proveedor.** Legion controla las tareas, Git, la memoria, los permisos y Computer Use. Cada proveedor se conecta mediante un adaptador.
-4. **La ubicación del motor es independiente de la interfaz.** El escritorio funciona sin servidor. [Legion Server](PLAN.md#legion-server--homelab-opcional-tras-la-primera-alpha-local) es una opción futura para desarrolladores con un nodo propio 24/7. No se requiere Docker ni K3s.
+1. **Models are replaceable.** The design keeps the project conversation, pending work, and verification history when you change models or coordinators.
+2. **Knowledge belongs to the user.** Each project's memory is stored locally. You choose what to correct, export, delete, and share.
+3. **Infrastructure is provider-independent.** Legion is designed to manage tasks, Git, memory, permissions, and Computer Use through provider adapters.
+4. **The engine can run independently of the interface.** The desktop works without a server. Legion Server is a future option for developers who already run a homelab node around the clock. The desktop requires neither Docker nor K3s. [Legion Server roadmap (Spanish)](PLAN.md#legion-server--homelab-opcional-tras-la-primera-alpha-local)
 
-## Cero telemetría
+## Zero telemetry
 
-Daedalus y Legion no enviarán estadísticas de uso, identificadores de instalación ni informes automáticos de errores. El historial y los contadores de consumo se gestionan localmente. Los agentes externos que elijas reciben los datos necesarios para sus tareas y tienen sus propias políticas de privacidad.
+Daedalus and Legion are designed to keep history and usage counters local and send no usage statistics, installation IDs, or automatic error reports. The external agents you choose receive the data required for their tasks and have their own privacy policies.
 
-Si encuentras un fallo, puedes [abrir una incidencia en GitHub](https://github.com/antoniocab/Daedalus/issues/new). Basta con indicar la versión, el sistema operativo, los pasos para reproducirlo y qué esperabas que ocurriera. El repositorio es público. Omite claves, datos personales y código privado.
+To report a bug, include the version, operating system, reproduction steps, and expected behavior. Leave out credentials, personal information, and private code. [Open a public GitHub issue](https://github.com/antoniocab/Daedalus/issues/new)
 
-## Tu equipo, tus reglas · Diseño previsto
+## Your team, your rules · Planned design
 
-OpenCode, Codex, Claude Code y Antigravity podrán pasarse tareas mediante Legion. Habilita solo las conexiones que utilices. Una API compatible también puede coordinar o trabajar mediante las herramientas del motor.
+Legion is designed to coordinate handoffs among OpenCode, Codex, Claude Code, and Antigravity. Enable the connections you use. A compatible API can also coordinate or take a task through Legion's tools.
 
-- **Solo coordinar.** El coordinador reparte la tarea y recoge los resultados de los demás.
-- **Coordinar y participar.** También puede encargarse de implementar, comprobar o revisar una parte del trabajo si dispone de las capacidades necesarias.
+- **Coordinate only.** Assign tasks and collect results from other agents.
+- **Coordinate and participate.** Also implement, verify, or review part of the work when the coordinator has the necessary capabilities.
 
-Puedes guardar la elección por proyecto o cambiarla para un solo encargo. Con OpenCode y Claude Code basta para ensayar el reparto en ambas direcciones. Puedes sustituir OpenCode por cualquier conexión que cumpla el contrato.
+The design supports a default per project and an override per task. OpenCode Go → Claude Code is available today through `delegate`. Other handoff combinations are part of the broader design.
 
-## La prueba de la cabra 🐐
+## The goat test 🐐
 
-> Si la cabra te sirve un LLM, bienvenida al equipo.
+> If the goat serves an LLM, it can join the team.
 
-La cabra puede conversar si su adaptador sabe intercambiar mensajes. Para coordinar tendrá que demostrar que sabe usar herramientas. Y por muy buena que sea la cabra, el botón de publicar sigue siendo tuyo.
+The goat can chat if its adapter exchanges messages. To coordinate, it must demonstrate that it can use tools. However good the goat gets, you decide when to publish.
 
-En la [maqueta interactiva](Mapa.html), pulsa **OpenCode Go** y elige **Cabra 🐐**. Activa **Permitir que el coordinador también trabaje** y compara el reparto. La cabra puede dirigir la reunión y luego ponerse a picar código. El grafo conserva las decisiones aunque la cabra se vaya al monte. Es una simulación local, sin credenciales ni llamadas a modelos.
+In the mockup, select **OpenCode Go**, choose **Cabra 🐐**, and enable **Permitir que el coordinador también trabaje** to compare how tasks are assigned. The graph keeps the decisions even after the goat heads back up the mountain. The simulation runs locally without credentials or model calls. [Interactive mockup (Spanish)](Mapa.html)
 
-## Qué recordará Legion
+## What Legion will remember
 
-Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará la decisión con el fallo de los 65 segundos, el archivo afectado, la corrección y las pruebas. Podrás abrir las fuentes y ver para qué revisión se verificó el resultado. Si cambias de proveedor, Legion podrá reconstruir el contexto pertinente a partir de esos registros.
+Ask why the clock format changed. In the planned experience, the graph connects the decision to the 65-second failure, the affected file, the fix, and the tests. You can open the sources and see which revision was verified. When you change providers, Legion can use the saved records to reconstruct the relevant context.
 
-## Estado del proyecto
+## Project status
 
-El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
+The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace and persistent chat are in development.
 
-**D-017.1 · Diagnóstico local y negociación de permisos en macOS.** Una ventana AppKit y la CLI consultan el mismo proceso Rust por un socket Unix privado. El [ensayo y contrato de la API local](piloto/IPC.md) cubre el arranque, la recuperación y el cierre. La aplicación de diagnóstico incluye su auxiliar. El chat y los ciclos de agentes siguen fuera de esta API. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) detalla las siguientes entregas.
+The AppKit diagnostic window and CLI connect to the same Rust process through a private Unix socket. The diagnostic app bundles its helper. D-017.2-A adds typed protocol errors, and B1 coordinates SQLite access between the host and CLI. Live agent cycles and chat integration are still separate from this diagnostic API. [Local API and recovery tests (Spanish)](piloto/IPC.md)
 
-Desde la raíz, con Rust y las herramientas de desarrollo de Apple instaladas, puedes compilar la ventana y comparar el PID que muestra con el de la CLI.
+With Rust and Apple's development tools installed, build the window from the repository root and compare its PID with the CLI output.
 
 ```sh
 sh apps/macos/Diagnostic/build.sh
@@ -266,18 +276,18 @@ open target/DaedalusDiagnostic.app
 ./target/release/legion ipc --check-stream
 ```
 
-- [Plan de desarrollo](PLAN.md) · Arquitectura, memoria, adaptadores y criterios de entrega.
-- [Computer Use](COMPUTER_USE.md) · Permisos, pruebas visuales y ajustes reversibles.
-- [Piloto](piloto/README.md) · Fallo reproducible, memoria entre sesiones y cambio de proveedor.
-- [Interfaz de referencia](Interfaz-macOS.png) · Chat, explorador y Git en macOS.
+- [Roadmap and architecture (Spanish)](PLAN.md)
+- [Computer Use, permissions, and visual tests (Spanish)](COMPUTER_USE.md)
+- [Pilot and acceptance criteria (Spanish)](piloto/README.md)
+- [macOS design reference](Interfaz-macOS.png)
 
-## Protección de secretos con Gitleaks
+## Secret scanning with Gitleaks
 
-En cada clon, instala [Gitleaks](https://github.com/gitleaks/gitleaks) y activa los controles locales desde la raíz del repositorio. En macOS puedes instalarlo con `brew install gitleaks`.
+Install Gitleaks and enable the local hooks from the repository root once per clone. On macOS, you can install it with `brew install gitleaks`. [Gitleaks](https://github.com/gitleaks/gitleaks)
 
 ```sh
 git config --local core.hooksPath .githooks
 gitleaks git --redact --no-banner --log-opts="--all" .
 ```
 
-Antes de crear un commit se revisan los cambios preparados. Antes de publicar se revisan los commits que se van a enviar, incluido el historial de las ramas nuevas. Si el análisis falla o detecta un secreto, Git detiene la operación. Retira el secreto de todos los commits afectados antes de volver a intentarlo. Si ya se compartió, revócalo o rótalo.
+The commit hook scans staged changes. The push hook scans outgoing commits, including the history of new branches. Git stops the operation if the scan fails or detects a secret. Remove the secret from every affected commit before trying again. Revoke or rotate any credential that has already been shared.
