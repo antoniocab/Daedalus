@@ -10,8 +10,19 @@ fn main() -> anyhow::Result<()> {
     struct Args {
         #[arg(long)]
         profile: std::path::PathBuf,
+        /// Emit a one-use capability for a diagnostic acknowledgement only.
+        #[arg(long)]
+        issue_approval: bool,
     }
-    server::run(&Args::parse().profile)
+    let args = Args::parse();
+    let Some(transport) = legion_host::unix::Local::bind(&args.profile)? else {
+        return Ok(());
+    };
+    let proof = args.issue_approval.then(uuid::Uuid::new_v4);
+    if let Some(key) = proof {
+        println!("{key}");
+    }
+    server::run(transport, &args.profile, proof)
 }
 #[cfg(not(unix))]
 fn main() -> anyhow::Result<()> {

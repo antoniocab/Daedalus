@@ -40,6 +40,18 @@ impl Journal {
         }
         Ok(Reply::Accepted { duplicate: true })
     }
+    /// Only acknowledges a completed SQLite diagnostic. This never approves a project patch.
+    pub fn acknowledge(&self, project: Uuid, task: Uuid) -> Result<Reply> {
+        let changed = self.0.execute(
+            "UPDATE jobs SET state='acknowledged' WHERE project=? AND task=? AND state='completed'",
+            params![project.to_string(), task.to_string()],
+        )?;
+        Ok(if changed == 1 {
+            Reply::Accepted { duplicate: false }
+        } else {
+            Reply::error("not_completed")
+        })
+    }
     pub fn cancel(&self, project: Uuid, task: Uuid) -> Result<Reply> {
         let n = self.0.execute(
             "UPDATE jobs SET state='cancelled'

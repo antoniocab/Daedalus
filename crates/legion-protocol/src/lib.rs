@@ -4,8 +4,9 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Read, Write};
 use uuid::Uuid;
-#[cfg(unix)]
-pub mod unix;
+
+pub mod capabilities;
+use capabilities::Capabilities;
 pub const VERSION: u16 = 1;
 pub const MAX_FRAME: usize = 16384;
 
@@ -30,6 +31,19 @@ impl Request {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Hello,
+    Negotiate {
+        requested: Capabilities,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proof: Option<Uuid>,
+    },
+    Approve {
+        project: Uuid,
+        task: Uuid,
+    },
+    Apply {
+        project: Uuid,
+        task: Uuid,
+    },
     Start {
         project: Uuid,
         thread: Uuid,
@@ -57,6 +71,8 @@ pub enum Reply {
     Ready {
         pid: u32,
         capabilities: Vec<String>,
+        #[serde(default)]
+        granted: Capabilities,
     },
     Accepted {
         duplicate: bool,

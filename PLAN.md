@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 16 · 17 de diciembre de 2026**\
+**Revisión 17 · 17 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017](piloto/IPC.md) validado con tareas de diagnóstico en macOS. Distribución final pendiente. [Guía de uso](README.md).
 
@@ -17,6 +17,8 @@ Conservar la prueba de la cabra 🐐 como prueba de independencia del proveedor.
 Los informes de fallos serán voluntarios. El usuario decide si abre una incidencia y qué comparte. No adjuntar automáticamente registros, rutas, capturas, conversaciones ni archivos. Distinguir las conexiones propias de las que realizan las herramientas externas y documentar sus límites.
 
 **Criterio de aceptación.** Con adaptadores simulados, observar las conexiones salientes al iniciar, abrir un proyecto, ejecutar una tarea, provocar un fallo y reiniciar. Comprobar que no hay intentos de envío ni colas de informes pendientes al recuperar la conexión. Con un proveedor habilitado, comprobar que Daedalus solo contacta con los destinos necesarios para las funciones solicitadas.
+
+**La ubicación del motor es independiente de la interfaz.** El motor de escritorio funciona sin un servidor de Daedalus. Los proveedores externos requieren su propia conexión. El usuario puede elegir un motor remoto para proyectos concretos cuando esté disponible Legion Server. El alojamiento en un homelab siempre será opcional.
 
 ## 1. La pantalla habitual
 
@@ -129,6 +131,16 @@ Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
 - **Coordinación directa.** El motor también puede entregar el contexto a un modelo por API, validar sus llamadas a herramientas y devolverle resultados. Este camino funciona sin OpenCode ni un servidor MCP externo. Ambos caminos utilizan las mismas políticas y el mismo registro de operaciones.
 - **Historial.** Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.
 - **Separación de permisos.** Las decisiones de aprobar, aplicar un parche, crear un commit o publicar pertenecen al cliente del usuario. Un modelo no puede tomarlas a través del puente ni pulsarlas mediante Computer Use.
+
+### Legion Server · Homelab opcional tras la primera alpha local
+
+**El escritorio es autónomo.** No se requiere montar un servidor, tener un nodo encendido, crear una cuenta de Daedalus ni instalar Docker, Kubernetes o K3s. Con la opción remota desactivada, el cliente no busca servidores ni abre puertos de red. El auxiliar local se cierra con la aplicación según las reglas de D-017.
+
+Un desarrollador con un nodo propio 24/7 podrá instalar Legion Server por separado y abrir desde una misma ventana proyectos locales y proyectos alojados en ese nodo. Cada pestaña identifica el motor y la ruta. El servidor conserva en almacenamiento persistente el repositorio, la base SQLite, los hilos, el grafo, las propuestas y la cola. Ejecuta las tareas autorizadas aunque se apague el portátil. Al reconectar, el cliente lee desde la última secuencia confirmada. Si el nodo se desconecta, se indica el estado y se evita repetir tareas en local.
+
+- **Despliegue voluntario.** Prever binario Linux, Docker Compose y, para quien ya use Kubernetes o K3s, un chart de Helm con volumen persistente y un único propietario activo por perfil. El núcleo Rust no depende del orquestador de contenedores. Una copia de D-015 en otro soporte sigue siendo necesaria para recuperarse de un fallo del disco.
+- **Límite de confianza.** Antes del primer transporte remoto, exigir emparejamiento explícito, autenticación revocable, cifrado, permisos por dispositivo y proyecto, y aislamiento de los agentes. Priorizar una red privada o VPN. No reenviar credenciales de escritorio al servidor. El servidor no puede concederse acceso al Finder, la pantalla, la terminal local o Computer Use del cliente. El control de Git se refiere al repositorio del motor seleccionado.
+- **Requisitos para autonomía 24/7.** Validar D-017.1, D-018, D-020, D-021, D-022 y recuperación de D-015. Probar desconexión del portátil, reinicio del nodo, agotamiento de cuota y reconexión desde un segundo dispositivo. Ningún efecto incierto se repite y la propuesta espera aprobación. Android y la integración futura con Kairos quedan fuera de la alpha local.
 
 ### Instalación y ciclo de vida de Legion · D-017
 
@@ -347,6 +359,22 @@ Separar la instancia del perfil autenticado y del límite de uso. Permitir cuent
 - Por instancia, proyecto y tarea, registrar invocaciones, reintentos, tokens y coste cuando existan datos fiables. Separar consumo observado por Legion del uso externo incluido en la cuota total. No repartir una variación del saldo entre sesiones simultáneas sin evidencia. Marcar los datos estimados, caducados o ausentes. No confundir la ventana de contexto con la cuota del plan.
 - Permitir configurar alertas y una reserva mínima por cuenta. Coordinar la concurrencia antes de lanzar tareas o reintentos. Si se alcanza la reserva, pausar los nuevos encargos que usen ese límite y ofrecer esperar o elegir otro perfil autorizado. Si el dato está desactualizado, solicitar confirmación cuando haya una reserva configurada. La reserva es orientativa cuando existe consumo externo o hay llamadas en curso.
 
+#### Gestión de ventanas de cinco horas y reservas compartidas
+
+Implementar un planificador determinista en Rust, sin inferencias para medir o distribuir cuota. Funciona también en equipos sin servidor. Los adaptadores registran por cuenta y grupo de cuota la duración, el gasto, el próximo reinicio en UTC, la fuente y la antigüedad del dato. Respetar a la vez las ventanas de cinco horas, semanales, mensuales o específicas que comunique el proveedor. No asumir reinicios a horas fijas ni que una ventana nueva restablece las demás. En [OpenCode Go](https://opencode.ai/docs/console/go/) comprobar el consumo compartido entre modelos y distinguir el consumo observado del saldo total.
+
+| Saldo restante en la ventana más restrictiva | Política inicial configurable para tareas autónomas |
+|---|---|
+| Más del 50 % | Concurrencia normal dentro del presupuesto. |
+| Más del 25 % y hasta el 50 % | Reducir concurrencia y, si está permitido, esfuerzo. |
+| Más del 10 % y hasta el 25 % | Priorizar trabajo importante. |
+| Hasta el 10 % | Reservar para uso manual. No lanzar inferencias automáticas. |
+
+1. Ofrecer modos manual, ahorro, equilibrado y nocturno. El horario nocturno limita cuándo trabajar y respeta las reservas. Permitir ajustar umbrales y presupuesto por cuenta. Nunca activar facturación adicional, rotar cuentas para eludir límites ni cambiar de proveedor sin autorización.
+2. Antes de cada llamada o reintento, comprobar todas las ventanas y descontar las reservas de llamadas en curso de forma atómica. Si el escritorio y el servidor comparten cuenta, acordar un único administrador de reservas con vencimiento y prioridad al uso manual. Reconciliar con los datos del proveedor y el consumo externo. Sin coordinación fiable, pausar la autonomía compartida. Las reservas son preventivas, no garantizan el coste final de una llamada.
+3. Al tocar la reserva, guardar el progreso y el motivo de espera en SQLite. Seguir con las pruebas locales autorizadas que no requieran IA. Al llegar el reinicio comunicado, refrescar el saldo sin inferencias, comprobar los demás límites y reanudar solo pasos pendientes seguros. Ante cuota desconocida o caducada, pausar el trabajo desatendido. Ante un 429, distinguir saturación temporal de cuota agotada y respetar los tiempos de espera del proveedor.
+4. Probar con reloj simulado una ventana que comienza con el primer uso, el reinicio de cinco horas con la cuota semanal agotada, dos instancias que compiten por la última reserva, consumo manual desde el Mac, desconexión, reinicio del servidor y una única reanudación. Los contadores se conservan en los motores del usuario, sin telemetría.
+
 **Fuentes que debe validar cada adaptador.** [Codex App Server](https://developers.openai.com/codex/app-server/) ofrece `account/rateLimits/read` y eventos de actualización. [Claude Code](https://code.claude.com/docs/en/statusline) expone `rate_limits` en la línea de estado cuando la sesión lo permite. [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) permite consultar su panel interactivo con `/usage` o `/quota`. Si solo hay panel interactivo, ofrecer abrirlo. No iniciar inferencias para refrescar el contador.
 
 **Aceptación.** Simular dos sesiones de una cuenta y otra de una cuenta distinta. Verificar deduplicación, reinicios independientes, consumo externo, datos ausentes, desconexión y bloqueo de reintentos al alcanzar la reserva. Reiniciar Legion sin duplicar registros. Confirmar que medir consumo no invoca modelos.
@@ -464,6 +492,10 @@ El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnos
 
 La prueba local de macOS permite avanzar a D-018. La aceptación del empaquetado seguirá abierta en cada plataforma hasta completar su ensayo de instalación.
 
+#### D-017.1 · Contrato y aislamiento del transporte local
+
+**Implementado para diagnóstico local en macOS.** El [contrato](piloto/IPC.md) distingue motor, escritorio y permisos de sesión, conserva el saludo v1 y aísla el socket Unix tras `Transport`. La CLI prueba la reanudación con `ipc --check-stream`. Las [pruebas de contrato](tests/contracts/) cubren versión, idempotencia, denegación, dos clientes, cancelación y recuperación. El permiso de diagnóstico solo reconoce tareas de prueba terminadas. No autoriza parches ni operaciones de Git. La propiedad única cubre la cola de diagnóstico. La migración de operaciones de proyecto al host y la autenticación remota son trabajos posteriores. Este hito no abre puertos ni instala Legion Server.
+
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 
 | Caso | Entrega | Prueba decisiva |
@@ -472,7 +504,7 @@ La prueba local de macOS permite avanzar a D-018. La aceptación del empaquetado
 | **D-019 · Independencia del proveedor** | Un contrato de capacidades para OpenCode, Claude Code, Codex, Antigravity y API genérica. Modos directo y equipo, coordinación exclusiva o participativa y relevos autorizados. | Superar D-005 con la cabra sin red y D-006 con equipos parciales. Cambiar de coordinador sin repetir acciones ni compartir contexto sin permiso. Validar cada rol antes de ofrecerlo. |
 | **D-020 · Objetivos autónomos** | Convertir la cola persistente en un bucle de `/goal` con subtareas, dependencias, puntos de recuperación, presupuestos y límites de reintentos. | Ejecutar D-009, pausar, reiniciar y continuar sin repetir pasos. Detener ante falta de progreso, agotamiento del presupuesto o efectos inciertos. Pedir aprobación final antes de aplicar. |
 | **D-021 · Herramientas y permisos** | Archivos, apertura externa, escritura segura, Git, terminal PTY o ConPTY, procesos y adaptador simulado de Computer Use. | Superar D-007 y D-008 sin mezclar proyectos. Comprobar que aplicar, preparar, confirmar y publicar son decisiones separadas. Denegar Computer Use produce cero acciones. Verificar cero telemetría con agentes simulados. |
-| **D-022 · Instancias y cuotas** | Perfiles, concurrencia, medición por tarea y reservas compartidas por cuenta. Distinguir datos observados, estimados, caducados y desconocidos. | Dos instancias comparten una reserva y una tercera cuenta mantiene la suya. Pausar antes de agotar la reserva y comprobar que actualizar el contador no consume inferencias. |
+| **D-022 · Instancias y cuotas** | Ventanas de cinco horas y límites largos, concurrencia y reservas por cuenta. Requisito de la autonomía 24/7 opcional. Distinguir datos observados, estimados, caducados y desconocidos. | Dos instancias comparten una reserva y una tercera cuenta mantiene la suya. Pausar antes de agotar la reserva y comprobar que actualizar el contador no consume inferencias. |
 
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 

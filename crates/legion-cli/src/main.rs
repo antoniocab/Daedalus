@@ -30,6 +30,9 @@ enum Action {
     /// Consulta el proceso local sin abrir la base del proyecto ni invocar modelos
     #[cfg(unix)]
     Ipc {
+        /// Ejecuta una tarea de diagnóstico y reanuda el flujo desde su cursor
+        #[arg(long)]
+        check_stream: bool,
         #[arg(long)]
         profile: Option<PathBuf>,
     },
@@ -186,12 +189,16 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     #[cfg(unix)]
-    if let Action::Ipc { profile } = cli.command {
+    if let Action::Ipc {
+        profile,
+        check_stream,
+    } = cli.command
+    {
         let path = match profile {
             Some(path) => path,
             None => default_db()?.with_file_name("ipc"),
         };
-        return show(&legion_protocol::unix::diagnose(&path)?);
+        return show(&legion_host::unix::diagnose(&path, check_stream)?);
     }
     if matches!(cli.command, Action::Doctor) {
         tools::doctor();

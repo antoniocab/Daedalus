@@ -1,22 +1,19 @@
 use crate::journal::Journal;
-use anyhow::{Result, ensure};
+use anyhow::Result;
+use legion_host::transport::{Channel, Transport};
 use legion_protocol::{
-    Command, Reply, Request, Response, VERSION, line, send,
-    unix::{SOCKET, private_dir},
+    Command, Reply, Request, Response, VERSION,
+    capabilities::{Capabilities, EngineCapability},
+    line, send,
 };
 use std::{
-    fs,
     io::{BufReader, ErrorKind},
-    os::unix::{
-        fs::{FileTypeExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
     path::Path,
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
-
+type Ticket = Arc<Mutex<Option<uuid::Uuid>>>;
 type Shared = Arc<Mutex<Option<Journal>>>;
 const TICK: Duration = Duration::from_millis(500);
 const IDLE: Duration = Duration::from_secs(2);
@@ -29,17 +26,13 @@ fn access<T>(state: &Shared, path: &Path, f: impl FnOnce(&Journal) -> Result<T>)
     f(guard.as_ref().unwrap())
 }
 
-fn serve(mut stream: UnixStream, state: Shared, path: &Path) -> Result<()> {
-    // Darwin can inherit O_NONBLOCK from the listener on accept.
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut ready = false;
+fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Result<()> {
+    let mut reader = BufReader::new(stream);
+    let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
         let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
             send(
-                &mut stream,
+                reader.get_mut(),
                 &Response {
                     version: VERSION,
                     request: None,
@@ -50,7 +43,7 @@ fn serve(mut stream: UnixStream, state: Shared, path: &Path) -> Result<()> {
         };
         let mut reply = |result| {
             send(
-                &mut stream,
+                reader.get_mut(),
                 &Response {
                     version: VERSION,
                     request: Some(req.request),
@@ -62,23 +55,70 @@ fn serve(mut stream: UnixStream, state: Shared, path: &Path) -> Result<()> {
             reply(Reply::error("incompatible_version"))?;
             break;
         }
-        if matches!(req.command, Command::Hello) {
+        if matches!(req.command, Command::Hello | Command::Negotiate { .. }) {
+            if session.is_some() {
+                reply(Reply::error("already_negotiated"))?;
+                break;
+            }
+            let mut offered = Capabilities::diagnostic();
+            let granted = match req.command {
+                Command::Hello => offered,
+                Command::Negotiate { requested, proof } => {
+                    if let Some(key) = proof {
+                        let mut once = ticket.lock().unwrap();
+                        if *once != Some(key) {
+                            reply(Reply::error("permission_denied"))?;
+                            break;
+                        }
+                        *once = None;
+                        offered.permissions.approve = true;
+                    }
+                    offered.negotiate(&requested)
+                }
+                _ => unreachable!(),
+            };
+            let mut capabilities = Vec::<String>::new();
+            if granted.engine.contains(&EngineCapability::Tasks) {
+                capabilities.extend(
+                    ["diagnostic.start", "diagnostic.watch", "diagnostic.cancel"].map(String::from),
+                );
+                if granted.permissions.approve {
+                    capabilities.push("diagnostic.approve".into());
+                }
+            }
             reply(Reply::Ready {
                 pid: std::process::id(),
-                capabilities: ["diagnostic.start", "diagnostic.watch", "diagnostic.cancel"]
-                    .map(String::from)
-                    .to_vec(),
+                capabilities,
+                granted: granted.clone(),
             })?;
-            ready = true;
-            reader.get_ref().set_read_timeout(None)?;
+            session = Some(granted);
+            reader.get_ref().negotiated()?;
             continue;
         }
-        if !ready {
+        let Some(granted) = &session else {
             reply(Reply::error("hello_required"))?;
             break;
+        };
+        let required = match req.command {
+            Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::Approve { .. }
+            | Command::Apply { .. }
+            | Command::Start { .. }
+            | Command::Cancel { .. }
+            | Command::Watch { .. } => EngineCapability::Tasks,
+        };
+        if !granted.engine.contains(&required) {
+            reply(Reply::error("permission_denied"))?;
+            continue;
         }
         match req.command {
-            Command::Hello => unreachable!(),
+            Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::Approve { project, task } if granted.permissions.approve => {
+                reply(access(&state, path, |j| j.acknowledge(project, task))?)?
+            }
+            Command::Approve { .. } | Command::Apply { .. } => {
+                reply(Reply::error("permission_denied"))?
+            }
             Command::Start {
                 project,
                 thread,
@@ -118,35 +158,22 @@ fn serve(mut stream: UnixStream, state: Shared, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run(profile: &Path) -> Result<()> {
-    private_dir(profile)?;
-    let lock = fs::File::open(profile)?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
-        Err(e) => return Err(e.into()),
-    }
-    let socket = profile.join(SOCKET);
-    if let Ok(meta) = socket.symlink_metadata() {
-        ensure!(meta.file_type().is_socket(), "Ruta de socket ocupada");
-        fs::remove_file(&socket)?;
-    }
-    let listener = UnixListener::bind(&socket)?;
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-    listener.set_nonblocking(true)?;
+pub fn run(transport: impl Transport, profile: &Path, proof: Option<uuid::Uuid>) -> Result<()> {
+    let ticket = Arc::new(Mutex::new(proof));
     let state: Shared = Arc::new(Mutex::new(None));
     let mut last = Instant::now();
     let mut tick = last;
     let mut active = false;
     loop {
-        match listener.accept() {
-            Ok((stream, _)) => {
+        match transport.accept()? {
+            Some(stream) => {
                 last = Instant::now();
                 if Arc::strong_count(&state) <= 32 {
                     let client = Arc::clone(&state);
                     let path = profile.join("diagnostics.sqlite3");
+                    let ticket = Arc::clone(&ticket);
                     thread::spawn(move || {
-                        if let Err(e) = serve(stream, client, &path)
+                        if let Err(e) = serve(stream, client, &path, ticket)
                             && !matches!(
                                 e.downcast_ref::<std::io::Error>().map(|err| err.kind()),
                                 Some(ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)
@@ -157,8 +184,7 @@ pub fn run(profile: &Path) -> Result<()> {
                     });
                 }
             }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(15)),
-            Err(e) => return Err(e.into()),
+            None => thread::sleep(Duration::from_millis(15)),
         }
         if tick.elapsed() >= TICK {
             let guard = state.lock().unwrap();
@@ -176,7 +202,5 @@ pub fn run(profile: &Path) -> Result<()> {
             break;
         }
     }
-    drop(listener);
-    fs::remove_file(socket)?;
     Ok(())
 }

@@ -217,11 +217,12 @@ El último comando incluye el piloto con Node y Git y las pruebas de aislamiento
 2. Pulsa **src → duracion.mjs** en Reloj. Cambia una línea y selecciona la pestaña **Brújula**. Cuando vuelvas a Reloj, la edición seguirá allí.
 3. Guarda con ⌘S o Ctrl+S, vuelve al chat y abre **Git**. Guardar modifica la copia de ejemplo en memoria. Recargar la página restablece los datos y descarta las ediciones de la simulación.
 
-## Tres principios
+## Cuatro principios
 
 1. **Los modelos son reemplazables.** Cambiar de modelo o de coordinador conserva el hilo del proyecto, el trabajo pendiente y las pruebas ya realizadas.
 2. **El conocimiento pertenece al usuario.** La memoria se guarda localmente por proyecto. El usuario decide qué corregir, exportar, eliminar y compartir.
 3. **La infraestructura es independiente del proveedor.** Legion controla las tareas, Git, la memoria, los permisos y Computer Use. Cada proveedor se conecta mediante un adaptador.
+4. **La ubicación del motor es independiente de la interfaz.** El escritorio funciona sin servidor. [Legion Server](PLAN.md#legion-server--homelab-opcional-tras-la-primera-alpha-local) es una opción futura para desarrolladores con un nodo propio 24/7. No se requiere Docker ni K3s.
 
 ## Cero telemetría
 
@@ -254,7 +255,7 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 
 El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
 
-**D-017 · Diagnóstico local disponible en macOS.** Una ventana AppKit y la CLI consultan el mismo proceso Rust por un socket Unix privado. El [ensayo y contrato de la API local](piloto/IPC.md) cubre el arranque, la recuperación y el cierre. La aplicación de diagnóstico incluye su auxiliar. El chat y los ciclos de agentes siguen fuera de esta API. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) detalla las siguientes entregas.
+**D-017.1 · Diagnóstico local y negociación de permisos en macOS.** Una ventana AppKit y la CLI consultan el mismo proceso Rust por un socket Unix privado. El [ensayo y contrato de la API local](piloto/IPC.md) cubre el arranque, la recuperación y el cierre. La aplicación de diagnóstico incluye su auxiliar. El chat y los ciclos de agentes siguen fuera de esta API. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) detalla las siguientes entregas.
 
 Desde la raíz, con Rust y las herramientas de desarrollo de Apple instaladas, puedes compilar la ventana y comparar el PID que muestra con el de la CLI.
 
@@ -262,6 +263,7 @@ Desde la raíz, con Rust y las herramientas de desarrollo de Apple instaladas, p
 sh apps/macos/Diagnostic/build.sh
 open target/DaedalusDiagnostic.app
 ./target/release/legion ipc
+./target/release/legion ipc --check-stream
 ```
 
 - [Plan de desarrollo](PLAN.md) · Arquitectura, memoria, adaptadores y criterios de entrega.

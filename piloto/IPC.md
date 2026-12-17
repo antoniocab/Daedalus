@@ -1,6 +1,6 @@
 # D-017 · Diagnóstico de Legion en macOS
 
-La ventana AppKit y el comando `legion ipc` consultan la misma API local. Esta versión comprueba la conexión y el ciclo de vida mediante tareas de diagnóstico que verifican la integridad de su propio registro SQLite. Los comandos previos de Legion siguen usando el núcleo directamente. Este canal aún no gestiona conversaciones, agentes, secretos, permisos de ejecución ni aprobaciones.
+La ventana AppKit y el comando `legion ipc` consultan la misma API local. Esta versión comprueba la conexión y el ciclo de vida mediante tareas de diagnóstico que verifican la integridad de su propio registro SQLite. Los comandos previos de Legion siguen usando el núcleo directamente. Este diagnóstico no ejecuta agentes ni aprueba cambios en repositorios.
 
 ## Repetir el ensayo
 
@@ -45,3 +45,26 @@ Usa otra conexión para cancelar durante un flujo. La clave de deduplicación es
 ## Alcance de la validación
 
 Probado en macOS Apple Silicon. La firma ad hoc permite el ensayo local. Faltan la firma de distribución, la notarización, las pruebas de instalación, actualización y desinstalación en una cuenta limpia y la validación en Linux. Windows requiere implementar el transporte por tuberías con nombre. Antes de exponer operaciones privilegiadas se necesitará un control de sesión y permisos adicional.
+
+## D-017.1 · Negociación y reanudación
+
+El cliente nativo puede seguir enviando `hello` v1. La CLI nueva envía `negotiate` como primer mensaje. El host valida la versión antes de abrir SQLite y responde con `ready`, la lista compatible de operaciones y `granted`. Solo se concede la intersección entre lo ofrecido y lo solicitado. Una segunda negociación en la misma conexión se rechaza.
+
+```json
+{"version":1,"request":"00000000-0000-4000-8000-000000000002","command":{"op":"negotiate","requested":{"engine":["tasks"],"desktop":[],"permissions":{}}}}
+```
+
+El [contrato de capacidades](../crates/legion-protocol/src/capabilities.rs) separa las operaciones del motor de las del escritorio. Definir una capacidad no implica que exista el servicio. El [transporte](../crates/legion-host/src/transport.rs) se implementa en el host, fuera del protocolo. Solo se ha validado el socket Unix local de macOS.
+
+- Las decisiones de aprobar, aplicar, confirmar y publicar se deniegan de forma predeterminada. El parámetro de laboratorio `--issue-approval` imprime una credencial efímera al iniciar el host. Se consume una vez como `proof` al negociar y solo habilita `approve` para reconocer diagnósticos completados en esa sesión. No registrar ni compartir esa salida. `apply` se rechaza incluso con ese permiso.
+- En v1, `request` identifica cada petición, `project`, `thread` y `task` son UUID y el par proyecto y tarea evita ejecuciones duplicadas. `after` corresponde al último `seq` recibido. El evento lleva `time_ms` en milisegundos Unix.
+- `ipc --check-stream` inicia una tarea de diagnóstico, lee el primer evento, reconecta y exige una secuencia creciente hasta el final. El host se cierra al quedar inactivo. Si queda otra ventana conectada, conserva su sesión.
+
+Las pruebas que crean sockets y procesos reales requieren ejecución explícita fuera del verificador de código aislado.
+
+```sh
+cargo test --locked -p legion-host --test contracts -- --include-ignored
+cargo test --locked -p legion-protocol
+cargo build --workspace --locked --release
+./target/release/legion ipc --check-stream
+```

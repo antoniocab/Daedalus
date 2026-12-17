@@ -13,3 +13,13 @@ uuid.workspace = true
 rusqlite.workspace = true
 clap.workspace = true
 legion-protocol = { path = "../legion-protocol" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[test]]
+name = "contracts"
+path = "../../tests/contracts/main.rs"
