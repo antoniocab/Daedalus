@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 15 · 16 de diciembre de 2026**\
+**Revisión 16 · 17 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. Próximo paso pendiente en la [hoja de ruta](#8-hoja-de-ruta-y-criterios-de-entrega) · D-017. [Guía de uso](README.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017](piloto/IPC.md) validado con tareas de diagnóstico en macOS. Distribución final pendiente. [Guía de uso](README.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -451,13 +451,15 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** se abordarán D-017, D-018 y D-019 en ese orden. Al terminar la primera prueba de D-017 se podrá abrir una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+**Antes de la interfaz principal** se abordarán D-017, D-018 y D-019 en ese orden. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
 
-#### D-017 · API local y distribución integrada · Próximo, sin iniciar
+#### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
-- [ ] **Contrato.** Definir en `legion-protocol` los comandos, respuestas, errores y eventos versionados. Incluir identificadores de petición, proyecto, hilo y tarea cuando corresponda, secuencia y hora. Negociar capacidades y rechazar versiones incompatibles antes de escribir.
-- [ ] **Primer ensayo en macOS.** Crear `legion-host` y un cliente de diagnóstico. Arrancar el auxiliar, consultar capacidades por un socket Unix privado y cerrarlo sin modelo, credenciales ni red. Usar el mismo contrato desde la CLI y la ventana mínima.
-- [ ] **Operación y recuperación.** Probar dos clientes, dos proyectos, transmisión progresiva de eventos, cancelación, desconexión y lectura desde la última secuencia. Simular una caída y una petición duplicada. Verificar que la misma tarea solo se ejecuta una vez y que una sesión sin permiso no puede aprobar cambios.
+El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnostic/main.swift) prueban el protocolo v1 con una comprobación de integridad del registro de diagnóstico. El auxiliar se distribuye dentro de la aplicación de prueba con firma local. Sigue pendiente conectar el chat y las tareas reales del motor. El canal de diagnóstico carece de operaciones de aprobación o ejecución de agentes.
+
+- [x] **Contrato.** Definir en `legion-protocol` los comandos, respuestas, errores y eventos versionados. Incluir identificadores de petición, proyecto, hilo y tarea cuando corresponda, secuencia y hora. Negociar capacidades y rechazar versiones incompatibles antes de escribir.
+- [x] **Primer ensayo en macOS.** Crear `legion-host` y un cliente de diagnóstico. Arrancar el auxiliar, consultar capacidades por un socket Unix privado y cerrarlo sin modelo, credenciales ni red. Usar el mismo contrato desde la CLI y la ventana mínima.
+- [x] **Operación y recuperación con tareas de diagnóstico.** Probar dos clientes, dos proyectos, transmisión progresiva de eventos, cancelación, desconexión y lectura desde la última secuencia. Simular una caída y una petición duplicada. Verificar que la misma tarea solo se ejecuta una vez y que una sesión sin permiso no puede aprobar cambios.
 - [ ] **Distribución por plataforma.** Comprobar el [ciclo de vida del auxiliar](#instalación-y-ciclo-de-vida-de-legion--d-017) en una cuenta limpia sin herramientas de desarrollo. Ensayar instalación, cierre en ambos modos, recuperación, actualización y desinstalación. Repetir con sockets Unix en Linux y tuberías con nombre en Windows al disponer de sus clientes. Registrar los resultados por sistema.
 
 La prueba local de macOS permite avanzar a D-018. La aceptación del empaquetado seguirá abierta en cada plataforma hasta completar su ensayo de instalación.

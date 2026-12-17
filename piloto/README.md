@@ -4,7 +4,7 @@
 
 ## Ejecutar el control automático
 
-Desde la raíz de Daedalus, ejecuta `cargo run --locked -- pilot --key estreno`. La primera versión de Legion prueba una copia temporal del ejemplo, guarda las evidencias con el diff y deja la propuesta en revisión. Usa otra clave para repetir el ensayo. Los pasos de worktrees, aplicación y delegación real de este documento son criterios de aceptación futuros.
+Desde la raíz de Daedalus, ejecuta `cargo run --locked --bin legion -- pilot --key estreno`. La primera versión de Legion prueba una copia temporal del ejemplo, guarda las evidencias con el diff y deja la propuesta en revisión. Usa otra clave para repetir el ensayo. Los pasos de worktrees, aplicación y delegación real de este documento son criterios de aceptación futuros.
 
 ## Reproducir el fallo
 

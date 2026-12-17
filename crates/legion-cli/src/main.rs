@@ -27,6 +27,12 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Consulta el proceso local sin abrir la base del proyecto ni invocar modelos
+    #[cfg(unix)]
+    Ipc {
+        #[arg(long)]
+        profile: Option<PathBuf>,
+    },
     /// Copias portables cifradas, identidades y restauración
     #[command(subcommand)]
     Backup(backup::Cmd),
@@ -179,6 +185,14 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    #[cfg(unix)]
+    if let Action::Ipc { profile } = cli.command {
+        let path = match profile {
+            Some(path) => path,
+            None => default_db()?.with_file_name("ipc"),
+        };
+        return show(&legion_protocol::unix::diagnose(&path)?);
+    }
     if matches!(cli.command, Action::Doctor) {
         tools::doctor();
         return Ok(());
@@ -204,6 +218,8 @@ fn main() -> Result<()> {
     }
     let mut store = Store::open(&path, &cli.project)?;
     match cli.command {
+        #[cfg(unix)]
+        Action::Ipc { .. } => unreachable!(),
         Action::Backup(_) | Action::Doctor | Action::Discover(_) | Action::Verify(_) => {
             unreachable!()
         }

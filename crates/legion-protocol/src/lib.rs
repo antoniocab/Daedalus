@@ -1,0 +1,110 @@
+#![forbid(unsafe_code)]
+//! D-017. One bounded UTF-8 JSON object per line. No command execution.
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, Read, Write};
+use uuid::Uuid;
+#[cfg(unix)]
+pub mod unix;
+pub const VERSION: u16 = 1;
+pub const MAX_FRAME: usize = 16384;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub version: u16,
+    pub request: Uuid,
+    pub command: Command,
+}
+impl Request {
+    pub fn new(command: Command) -> Self {
+        Self {
+            version: VERSION,
+            request: Uuid::new_v4(),
+            command,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    Hello,
+    Start {
+        project: Uuid,
+        thread: Uuid,
+        task: Uuid,
+    },
+    Watch {
+        project: Uuid,
+        task: Uuid,
+        after: u64,
+    },
+    Cancel {
+        project: Uuid,
+        task: Uuid,
+    },
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Response {
+    pub version: u16,
+    pub request: Option<Uuid>,
+    pub result: Reply,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Reply {
+    Ready {
+        pid: u32,
+        capabilities: Vec<String>,
+    },
+    Accepted {
+        duplicate: bool,
+    },
+    Event {
+        project: Uuid,
+        thread: Uuid,
+        task: Uuid,
+        seq: u64,
+        time_ms: u64,
+        state: String,
+    },
+    End,
+    Error {
+        code: String,
+    },
+}
+impl Reply {
+    pub fn error(code: &str) -> Self {
+        Self::Error { code: code.into() }
+    }
+}
+pub fn send(w: &mut impl Write, body: &impl Serialize) -> Result<()> {
+    let mut frame = serde_json::to_vec(body)?;
+    ensure!(frame.len() <= MAX_FRAME, "Mensaje demasiado largo");
+    frame.push(b'\n');
+    w.write_all(&frame)?;
+    w.flush()?;
+    Ok(())
+}
+pub fn line(r: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
+    let mut buf = Vec::new();
+    if r.take(MAX_FRAME as u64 + 1).read_until(b'\n', &mut buf)? == 0 {
+        return Ok(None);
+    }
+    ensure!(
+        buf.pop() == Some(b'\n'),
+        "Mensaje incompleto o demasiado largo"
+    );
+    Ok(Some(buf))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounded() {
+        assert!(line(&mut &vec![b'a'; MAX_FRAME + 2][..]).is_err());
+        assert!(line(&mut &b"{}"[..]).is_err());
+        assert_eq!(line(&mut &b"{}\n"[..]).unwrap().unwrap(), b"{}");
+    }
+}

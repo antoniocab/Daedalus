@@ -32,7 +32,7 @@ cargo build --locked --release
 ./target/release/legion doctor
 ```
 
-En Windows usa `target\release\legion.exe`. En cualquier plataforma puedes sustituir `./target/release/legion` por `cargo run --locked --` desde el proyecto.
+En Windows usa `target\release\legion.exe`. En cualquier plataforma puedes sustituir `./target/release/legion` por `cargo run --locked --bin legion --` desde el proyecto.
 
 ### Ciclo autónomo con aprobación final
 
@@ -254,7 +254,15 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 
 El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
 
-**Próximo paso · D-017, pendiente.** Daedalus incluirá Legion en su instalador y gestionará el proceso local sin exigir una instalación separada. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) sitúa la API local, el chat persistente y los relevos entre proveedores antes de la interfaz principal de macOS. Los objetivos autónomos, las herramientas locales y las cuotas se desarrollarán en paralelo con esa interfaz.
+**D-017 · Diagnóstico local disponible en macOS.** Una ventana AppKit y la CLI consultan el mismo proceso Rust por un socket Unix privado. El [ensayo y contrato de la API local](piloto/IPC.md) cubre el arranque, la recuperación y el cierre. La aplicación de diagnóstico incluye su auxiliar. El chat y los ciclos de agentes siguen fuera de esta API. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) detalla las siguientes entregas.
+
+Desde la raíz, con Rust y las herramientas de desarrollo de Apple instaladas, puedes compilar la ventana y comparar el PID que muestra con el de la CLI.
+
+```sh
+sh apps/macos/Diagnostic/build.sh
+open target/DaedalusDiagnostic.app
+./target/release/legion ipc
+```
 
 - [Plan de desarrollo](PLAN.md) · Arquitectura, memoria, adaptadores y criterios de entrega.
 - [Computer Use](COMPUTER_USE.md) · Permisos, pruebas visuales y ajustes reversibles.

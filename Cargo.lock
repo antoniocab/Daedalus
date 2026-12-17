@@ -395,12 +395,37 @@ dependencies = [
  "chacha20poly1305",
  "clap",
  "legion",
+ "legion-protocol",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "legion-host"
+version = "0.1.0-dev"
+dependencies = [
+ "anyhow",
+ "clap",
+ "legion-protocol",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "legion-protocol"
+version = "0.1.0-dev"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
