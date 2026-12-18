@@ -10,17 +10,27 @@ pub struct Journal(Connection);
 
 impl Journal {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = Connection::open(path)?;
-        db.execute_batch("PRAGMA foreign_keys=ON;
+        let mut db = Connection::open(path)?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        // Upgrade existing triggers and recover unfinished jobs atomically.
+        let tx = db.transaction()?;
+        tx.execute_batch("
  CREATE TABLE IF NOT EXISTS jobs(project TEXT, task TEXT, thread TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(project,task));
  CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, project TEXT, task TEXT, state TEXT NOT NULL, time_ms INTEGER NOT NULL, FOREIGN KEY(project,task) REFERENCES jobs);
  CREATE INDEX IF NOT EXISTS active_jobs ON jobs(state);
  CREATE INDEX IF NOT EXISTS cursor ON events(project,task,seq);
- CREATE TRIGGER IF NOT EXISTS created AFTER INSERT ON jobs BEGIN
- INSERT INTO events(project,task,state,time_ms) VALUES(NEW.project,NEW.task,NEW.state,CAST(unixepoch('subsec')*1000 AS INTEGER)); END;
- CREATE TRIGGER IF NOT EXISTS changed AFTER UPDATE OF state ON jobs WHEN NEW.state<>OLD.state BEGIN
- INSERT INTO events(project,task,state,time_ms) VALUES(NEW.project,NEW.task,NEW.state,CAST(unixepoch('subsec')*1000 AS INTEGER)); END;
+ DROP TRIGGER IF EXISTS created;
+ DROP TRIGGER IF EXISTS changed;
+ CREATE TRIGGER created AFTER INSERT ON jobs BEGIN
+ INSERT INTO events(project,task,state,time_ms) VALUES(NEW.project,NEW.task,NEW.state,CAST(unixepoch('subsec')*1000 AS INTEGER));
+ SELECT CASE WHEN changes() <> 1 THEN RAISE(ABORT,'missing job event') END;
+ END;
+ CREATE TRIGGER changed AFTER UPDATE OF state ON jobs WHEN NEW.state<>OLD.state BEGIN
+ INSERT INTO events(project,task,state,time_ms) VALUES(NEW.project,NEW.task,NEW.state,CAST(unixepoch('subsec')*1000 AS INTEGER));
+ SELECT CASE WHEN changes() <> 1 THEN RAISE(ABORT,'missing job event') END;
+ END;
  UPDATE jobs SET state='interrupted' WHERE state IN ('running','checking');")?;
+        tx.commit()?;
         Ok(Self(db))
     }
     pub fn start(&self, project: Uuid, thread: Uuid, task: Uuid) -> Result<Reply> {
@@ -122,5 +132,43 @@ impl Journal {
             Some((_, _, _, _, s)) if matches!(s.as_str(), "running" | "checking") => None,
             _ => Some(Reply::End),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignored_events_abort_start_cancel_and_recovery() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("journal.db");
+        let (project, thread, task) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let journal = Journal::open(&path)?;
+        let fault = "CREATE TRIGGER skip BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END;";
+        journal.0.execute_batch(fault)?;
+        assert!(journal.start(project, thread, task).is_err());
+        journal.0.execute_batch("DROP TRIGGER skip")?;
+        assert!(matches!(
+            journal.start(project, thread, task)?,
+            Reply::Accepted { duplicate: false }
+        ));
+        journal.0.execute_batch(fault)?;
+        assert!(journal.cancel(project, task).is_err());
+        drop(journal);
+        assert!(Journal::open(&path).is_err());
+        let db = Connection::open(&path)?;
+        let state: String = db.query_row("SELECT state FROM jobs", [], |row| row.get(0))?;
+        assert_eq!(state, "running");
+        db.execute_batch("DROP TRIGGER skip")?;
+        drop(db);
+        let journal = Journal::open(&path)?;
+        let events: String = journal.0.query_row(
+            "SELECT group_concat(state, ',' ORDER BY seq) FROM events",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(events, "running,interrupted");
+        Ok(())
     }
 }

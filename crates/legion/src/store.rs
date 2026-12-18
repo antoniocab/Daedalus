@@ -1,5 +1,6 @@
 mod graph;
 mod portable;
+mod transitions;
 use crate::Edge;
 use anyhow::{Context, Result, bail, ensure};
 pub use graph::Fact;
@@ -212,15 +213,13 @@ impl Store {
                 return Ok((g, false));
             }
         }
-        tx.execute(
+        let inserted = tx.execute(
             "INSERT INTO goals(project,kind,request_key,objective,state) VALUES(?,?,?,?,?)",
             params![self.project, kind, key, objective, state.name()],
         )?;
+        ensure!(inserted == 1, "No se creó el objetivo");
         let id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
-            params![id, state.name(), "Alta"],
-        )?;
+        transitions::record(&tx, &self.project, id, state, "Alta")?;
         tx.commit()?;
         Ok((
             Goal {
@@ -244,20 +243,14 @@ impl Store {
             )
             .optional()?
             .context("Objetivo ajeno o inexistente")?;
-        goal.state = match (goal.state, action) {
+        let previous = goal.state;
+        goal.state = match (previous, action) {
             (State::Queued, Transition::Pause) => State::Paused,
             (State::Paused, Transition::Resume) => State::Queued,
             (State::Queued | State::Paused, Transition::Cancel) => State::Cancelled,
             _ => bail!("Transición no permitida desde {}", goal.state.name()),
         };
-        tx.execute(
-            "UPDATE goals SET state=? WHERE id=?",
-            params![goal.state.name(), id],
-        )?;
-        tx.execute(
-            "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
-            params![id, goal.state.name(), "Usuario"],
-        )?;
+        transitions::transition(&tx, &self.project, id, previous, goal.state, "Usuario")?;
         tx.commit()?;
         Ok(goal)
     }
@@ -314,10 +307,10 @@ impl Store {
             return Ok((g, false));
         }
         let result = work(&|detail| {
-            self.db.execute(
-                "INSERT INTO events(goal,state,detail) VALUES(?, 'running', ?)",
-                params![g.id, detail],
-            )?;
+            // Progress is independent of the worker's final transaction.
+            let tx = self.db.unchecked_transaction()?;
+            transitions::record(&tx, &self.project, g.id, State::Running, detail)?;
+            tx.commit()?;
             Ok(())
         });
         let (state, detail, edges) = match &result {
@@ -333,14 +326,7 @@ impl Store {
                 params![g.id, e.source, e.relation, e.target],
             )?;
         }
-        tx.execute(
-            "UPDATE goals SET state=? WHERE id=?",
-            params![state.name(), g.id],
-        )?;
-        tx.execute(
-            "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
-            params![g.id, state.name(), detail],
-        )?;
+        transitions::transition(&tx, &self.project, g.id, State::Running, state, &detail)?;
         if kind == "cycle" && state == State::Failed {
             graph::index_failures(&tx, Some(g.id))?;
         }
@@ -475,19 +461,22 @@ impl Store {
         let (state, detail) = Self::review_row(&tx, &self.project, id)?;
         ensure!(state == State::Review, "Este ciclo ya se resolvió");
         let next = if approve {
-            action(&detail)?;
             State::Applied
         } else {
             State::Rejected
         };
-        tx.execute(
-            "UPDATE goals SET state=? WHERE id=?",
-            params![next.name(), id],
+        transitions::transition(
+            &tx,
+            &self.project,
+            id,
+            State::Review,
+            next,
+            "Decisión del usuario",
         )?;
-        tx.execute(
-            "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
-            params![id, next.name(), "Decisión del usuario"],
-        )?;
+        // Stage both writes before touching files. An action error rolls them back.
+        if approve {
+            action(&detail)?;
+        }
         tx.commit()?;
         Ok(())
     }
