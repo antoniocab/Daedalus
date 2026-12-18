@@ -340,6 +340,15 @@ impl Live {
         root: &Path,
         requested: Capabilities,
     ) -> Result<Self> {
+        Self::open_with_proof(db, profile, root, requested, None)
+    }
+    pub fn open_with_proof(
+        db: &Path,
+        profile: Option<&Path>,
+        root: &Path,
+        requested: Capabilities,
+        proof: Option<Uuid>,
+    ) -> Result<Self> {
         use legion_protocol::ErrorCode;
         let db = normalize(db)?;
         let parent = db.parent().ok_or(ErrorCode::ProfileBusy)?;
@@ -375,7 +384,7 @@ impl Live {
             &mut stream,
             Command::Negotiate {
                 requested: requested.clone(),
-                proof: None,
+                proof,
             },
         )?;
         match ready.result {
@@ -407,4 +416,20 @@ impl Live {
             reply => Ok(reply),
         }
     }
+}
+
+/// Only a dedicated group leader may supervise its descendants this way.
+pub fn watch_owner() -> Result<()> {
+    use rustix::process::{Signal, getpgrp, getpid, kill_process_group};
+    use std::io::Read;
+    let group = getpgrp();
+    ensure!(
+        group == getpid(),
+        "El worker requiere un grupo de procesos privado"
+    );
+    thread::spawn(move || {
+        let _ = io::stdin().read_exact(&mut [0u8; 1]);
+        let _ = kill_process_group(group, Signal::KILL);
+    });
+    Ok(())
 }

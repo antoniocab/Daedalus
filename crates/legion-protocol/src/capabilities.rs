@@ -13,6 +13,8 @@ pub enum EngineCapability {
     Settings,
     Tasks,
     Workspace,
+    RunCycles,
+    Decisions,
     Terminal,
 }
 

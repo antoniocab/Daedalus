@@ -36,3 +36,29 @@ fn ticket_is_one_use_and_cannot_grant_apply() {
     assert_eq!(trusted.call(approve.clone())["type"], "accepted");
     assert_eq!(trusted.call(approve)["code"], "not_completed");
 }
+
+#[test]
+#[ignore = "Requiere procesos y sockets Unix"]
+fn diagnostic_ticket_cannot_authorize_project_changes() {
+    let h = host();
+    let mut c = h.raw();
+    let ready = c.call(json!({"op":"negotiate","proof":h.ticket,"requested":{
+        "engine":["workspace","decisions","run_cycles"],
+        "permissions":{"approve":true,"apply":true,"commit":true,"publish":true}
+    }}));
+    assert_eq!(ready["granted"]["engine"], json!(["workspace"]));
+    for name in ["apply", "commit", "publish"] {
+        assert_eq!(ready["granted"]["permissions"][name], false);
+    }
+    for action in ["approve", "apply", "reject", "cancel"] {
+        let mut operation = json!({"action":action,"goal":1});
+        if matches!(action, "approve" | "apply") {
+            operation["token"] = json!("guess");
+        }
+        assert_eq!(
+            c.call(json!({"op":"cycle","project":Uuid::new_v4(),"operation":operation}))["code"],
+            "permission_denied"
+        );
+    }
+    assert!(!h.dir.path().join("legion.sqlite3").exists());
+}

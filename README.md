@@ -266,11 +266,11 @@ Ask why the clock format changed. In the planned experience, the graph connects 
 
 The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace and persistent chat are planned.
 
-### Legion Host on macOS · D-017.2 through B5
+### Legion Host on macOS · D-017.2
 
 The CLI can work with a database that a running host owns. It negotiates access over a private Unix socket to manage goals, read history, search or edit graph memory, and configure agents and effort. The host saves each goal state change and its event in one SQLite transaction.
 
-When the host is offline, the CLI can open the database under a shared lock. While the host holds the exclusive lock, commands that still require offline access, such as `cycle`, return `profile_busy`. For a custom profile, pass `--host-profile PATH` and add `--db FILE` if you selected a different database from the profile default. This option requires a running host.
+When the host is offline, the CLI can open the database under a shared lock. While the host holds the exclusive lock, commands that still require offline access, such as `backup list`, return `profile_busy`. For a custom profile, pass `--host-profile PATH` and add `--db FILE` if you selected a different database from the profile default. This option requires a running host.
 
 After [building the debug binaries](#development), run the whole block from the repository root. It creates a temporary profile and a goal without calling a model. The helper exits after a short idle period.
 
@@ -281,7 +281,7 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-**Next steps.** Work on persistent chat will resume after the host enforces permissions for real changes and passes recovery tests with simulated agents. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+**Agent cycles.** A running host requires a [one-use session ticket](piloto/IPC.md#ciclos-de-proyecto) to start or cancel work, approve a proposal, or apply a patch. An interrupted cycle is never relaunched automatically. If the files do not match the expected result, Legion blocks further patch applications in that project. Git commits and publishing remain disabled in the host. Persistent chat is still on hold. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 
 ### AppKit diagnostics
 

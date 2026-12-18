@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
-//! D-017. One bounded UTF-8 JSON object per line. No command execution.
+//! D-017. One bounded UTF-8 JSON object per line. No arbitrary shell commands.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Read, Write};
 use uuid::Uuid;
 
 pub mod capabilities;
+pub mod cycle;
 mod error;
 pub mod project;
 use capabilities::Capabilities;
@@ -54,6 +55,10 @@ pub enum Command {
     Settings {
         project: Uuid,
         operation: project::SettingsOp,
+    },
+    Cycle {
+        project: Uuid,
+        operation: cycle::CycleOp,
     },
     ProjectOpen {
         root: String,
@@ -169,6 +174,14 @@ pub enum Reply {
     },
     Saved {
         project: Uuid,
+    },
+    CycleReview {
+        project: Uuid,
+        goal: i64,
+        state: String,
+        token: String,
+        chunk: String,
+        next: Option<usize>,
     },
     Accepted {
         duplicate: bool,

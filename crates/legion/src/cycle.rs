@@ -97,3 +97,11 @@ pub fn run(
     }
     bail!("Agotados {attempts} intentos. Consulta el historial. No se aplicaron cambios")
 }
+
+/// Private protocol over dedicated pipes. The worker never opens the catalog.
+#[derive(Serialize, Deserialize)]
+pub enum WorkerEvent {
+    Progress(String),
+    Complete(String, Vec<crate::Edge>),
+    Failed(String),
+}

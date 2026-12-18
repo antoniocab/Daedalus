@@ -5,7 +5,7 @@ use rusqlite::{Row, params};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub struct Fact {
     pub id: i64,
     pub source: String,

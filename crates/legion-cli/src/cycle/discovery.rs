@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-#[derive(Default, Clone, Copy, Debug, clap::ValueEnum, Serialize, PartialEq)]
+#[derive(Default, Clone, Copy, Debug, clap::ValueEnum, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Method {
     #[default]
@@ -18,7 +18,7 @@ pub enum Method {
     Manual,
     Assisted,
 }
-#[derive(clap::Args, Default, Serialize)]
+#[derive(clap::Args, Default, Serialize, Deserialize)]
 pub struct Options {
     /// Modo de verificación del proyecto
     #[arg(long, value_enum, default_value = "auto")]
@@ -65,32 +65,7 @@ pub struct Component {
 }
 pub type Plan = Vec<Component>;
 
-pub(super) fn language(path: &str) -> Option<&'static str> {
-    match path.rsplit('.').next()? {
-        "rs" => Some("rust"),
-        "py" => Some("python"),
-        "js" | "cjs" | "mjs" | "ts" | "tsx" | "jsx" => Some("node"),
-        "go" => Some("go"),
-        _ => None,
-    }
-}
-fn kind(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "Cargo.toml" => "rust",
-        "package.json" => "node",
-        "pyproject.toml" | "requirements.txt" | "setup.py" | "setup.cfg" => "python",
-        "go.mod" => "go",
-        "pom.xml" | "build.gradle" | "build.gradle.kts" => "java",
-        "Package.swift" => "swift",
-        "CMakeLists.txt" => "cmake",
-        "composer.json" => "php",
-        _ if name.ends_with(".csproj") => "dotnet",
-        _ => return None,
-    })
-}
-pub fn manifest(name: &str) -> bool {
-    kind(name).is_some()
-}
+use legion::patch::{kind, language};
 fn join(dir: &str, name: &str) -> String {
     if dir == "." {
         name.into()

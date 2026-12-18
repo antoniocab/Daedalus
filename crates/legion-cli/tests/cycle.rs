@@ -60,62 +60,7 @@ fn cli(dir: &Path, args: &[&str], ok: bool) -> String {
 fn autonomous_retry_review_and_approval() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    // Keep an independent broken fixture even after the demo patch is approved.
-    fs::create_dir(root.join("src")).unwrap();
-    fs::create_dir(root.join("tests")).unwrap();
-    fs::write(
-        root.join("Cargo.toml"),
-        include_str!("../../../piloto/ciclo/Cargo.toml"),
-    )
-    .unwrap();
-    fs::write(
-        root.join("Cargo.lock"),
-        include_str!("../../../piloto/ciclo/Cargo.lock"),
-    )
-    .unwrap();
-    fs::write(
-        root.join("tests/reloj.rs"),
-        include_str!("../../../piloto/ciclo/tests/reloj.rs"),
-    )
-    .unwrap();
-    fs::write(
-        root.join("src/reloj.rs"),
-        r#"pub fn duracion(segundos: u64) -> String {
-    format!("{}:{}", segundos / 60, segundos % 60)
-}
-"#,
-    )
-    .unwrap();
-    fs::write(
-        root.join("src/lib.rs"),
-        r#"mod reloj;
-
-pub fn resumen(segundos: u64) -> String {
-    format!("Tiempo: {}", reloj::duracion(segundos))
-}
-"#,
-    )
-    .unwrap();
-    fs::write(root.join("claude"), FAKE).unwrap();
-    fs::set_permissions(root.join("claude"), fs::Permissions::from_mode(0o700)).unwrap();
-    cli(
-        root,
-        &[
-            "mode",
-            "direct",
-            "claude",
-            "--model",
-            "opus",
-            "--executor",
-            "sonnet",
-        ],
-        true,
-    );
-    cli(
-        root,
-        &["effort", "auto", "--executor-levels", "low,low,medium"],
-        true,
-    );
+    fixture(root);
     let args = [
         "cycle",
         "run",
@@ -305,4 +250,295 @@ else:
         format!("opencode/test-free\n{model}\nopencode/test-free\n")
     );
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
+}
+
+fn fixture(root: &Path) {
+    // Keep an independent broken fixture even after the demo patch is approved.
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join("tests")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        include_str!("../../../piloto/ciclo/Cargo.toml"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.lock"),
+        include_str!("../../../piloto/ciclo/Cargo.lock"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/reloj.rs"),
+        include_str!("../../../piloto/ciclo/tests/reloj.rs"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/reloj.rs"),
+        r#"pub fn duracion(segundos: u64) -> String {
+    format!("{}:{}", segundos / 60, segundos % 60)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        r#"mod reloj;
+
+pub fn resumen(segundos: u64) -> String {
+    format!("Tiempo: {}", reloj::duracion(segundos))
+}
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("claude"), FAKE).unwrap();
+    fs::set_permissions(root.join("claude"), fs::Permissions::from_mode(0o700)).unwrap();
+    cli(
+        root,
+        &[
+            "mode",
+            "direct",
+            "claude",
+            "--model",
+            "opus",
+            "--executor",
+            "sonnet",
+        ],
+        true,
+    );
+    cli(
+        root,
+        &["effort", "auto", "--executor-levels", "low,low,medium"],
+        true,
+    );
+}
+
+mod hosted {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{Child, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    struct Host(Child, Vec<String>);
+    impl Drop for Host {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn host(root: &Path, grants: &[&str]) -> Host {
+        let mut cmd =
+            Command::new(Path::new(env!("CARGO_BIN_EXE_legion")).with_file_name("legion-host"));
+        cmd.arg("--profile")
+            .arg(root.join("ipc"))
+            .arg("--db")
+            .arg(root.join("test.sqlite3"))
+            .env("PATH", root)
+            .stdout(Stdio::piped());
+        for g in grants {
+            cmd.args(["--issue-cycle", g]);
+        }
+        let mut child = cmd.spawn().unwrap();
+        let proofs = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .take(grants.len())
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
+        assert_eq!(proofs.len(), grants.len());
+        Host(child, proofs)
+    }
+    fn call(root: &Path, proof: &str, args: &[&str], ok: bool) -> String {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_legion"))
+            .arg("--db")
+            .arg(root.join("test.sqlite3"))
+            .arg("--project")
+            .arg(root)
+            .arg("--host-profile")
+            .arg(root.join("ipc"))
+            .arg("cycle")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if !proof.is_empty() {
+            writeln!(c.stdin.take().unwrap(), "{proof}").unwrap();
+        }
+        let out = c.wait_with_output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.success(), ok, "{args:?} {text}");
+        text
+    }
+    const RUN: &[&str] = &[
+        "run",
+        "Analiza el error, corrige el reloj y verifica las pruebas",
+        "--key",
+        "hosted",
+        "--file",
+        "src/lib.rs",
+        "--file",
+        "src/reloj.rs",
+        "--context",
+        "tests/reloj.rs",
+    ];
+    fn wait(mut ready: impl FnMut() -> bool) {
+        let t = Instant::now();
+        while !ready() {
+            assert!(t.elapsed() < Duration::from_secs(60), "timeout");
+            thread::sleep(Duration::from_millis(80));
+        }
+    }
+    fn history(root: &Path) -> serde_json::Value {
+        serde_json::from_str(&cli(root, &["history", "1"], true)).unwrap()
+    }
+    #[test]
+    #[ignore = "Host, sockets y sandbox macOS. Solo agentes simulados"]
+    fn real_cycle_requires_distinct_one_use_grants() {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fixture(root);
+        let h = host(
+            root,
+            &[
+                "run", "run", "approve", "apply", "approve", "apply", "apply", "apply",
+            ],
+        );
+        let t = &h.1;
+        call(root, &t[0], RUN, true);
+        assert!(call(root, &t[0], RUN, false).contains("permission_denied"));
+        assert!(call(root, &t[1], RUN, true).contains("true"));
+        wait(|| {
+            let history = history(root);
+            let last = history.as_array().unwrap().last().unwrap();
+            assert_ne!(last["state"], "failed", "{history}");
+            last["state"] == "review"
+        });
+        let shown = call(root, "", &["show", "1"], true);
+        let token = shown
+            .split("cycle approve 1 ")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        let apply = ["apply", "1", token];
+        assert!(call(root, &t[2], &apply, false).contains("permission_denied"));
+        assert!(call(root, &t[3], &apply, false).contains("approval_required"));
+        call(root, &t[4], &["authorize", "1", token], true);
+        let file = root.join("src/lib.rs");
+        assert!(fs::read_to_string(&file).unwrap().contains("Tiempo: "));
+        assert!(call(root, &t[5], &["apply", "1", "wrong"], false).contains("patch_conflict"));
+        call(root, &t[6], &apply, true);
+        assert!(fs::read_to_string(file).unwrap().contains("Duración · "));
+        assert!(call(root, &t[7], &apply, false).contains("not_active"));
+        assert_eq!(fs::read_to_string(root.join("drafts")).unwrap(), "3");
+        assert_eq!(fs::read_to_string(root.join("reviews")).unwrap(), "2");
+    }
+    fn interrupted(crash: bool) {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fixture(root);
+        fs::write(
+            root.join("claude"),
+            r#"#!/usr/bin/python3
+import pathlib,time,sys,os
+sys.stdin.read()
+p=pathlib.Path(__file__).parent
+with (p/'calls').open('a') as f: f.write('x')
+(p/'pid').write_text(str(os.getpid()))
+time.sleep(60)
+"#,
+        )
+        .unwrap();
+        let mut h = host(root, &["run", "run", "run"]);
+        call(root, &h.1[0], RUN, true);
+        wait(|| root.join("pid").exists());
+        let seq = history(root).as_array().unwrap().last().unwrap()["seq"]
+            .as_i64()
+            .unwrap();
+        if crash {
+            h.0.kill().unwrap();
+            h.0.wait().unwrap();
+            h = host(root, &["run", "run", "run"]);
+        } else {
+            call(root, &h.1[1], &["cancel", "1"], true);
+        }
+        let result = call(root, &h.1[2], RUN, true);
+        let state = if crash { "failed" } else { "cancelled" };
+        assert!(
+            result.contains(state) && result.contains("true"),
+            "{result}"
+        );
+        // A fresh session resumes from the exact sequence seen before disconnect.
+        use legion_protocol::{
+            Command as Op, Reply,
+            capabilities::{Capabilities, EngineCapability},
+        };
+        let mut caps = Capabilities::default();
+        caps.engine.insert(EngineCapability::Workspace);
+        let mut live = legion_host::unix::Live::open(
+            &root.join("test.sqlite3"),
+            Some(&root.join("ipc")),
+            root,
+            caps,
+        )
+        .unwrap();
+        let project = live.project();
+        let mut after = seq;
+        let mut terminal = 0;
+        loop {
+            match live
+                .call(Op::GoalEvent {
+                    project,
+                    goal: 1,
+                    after,
+                })
+                .unwrap()
+            {
+                Reply::End => break,
+                Reply::GoalEvent {
+                    seq, state: actual, ..
+                } => {
+                    assert!(seq > after);
+                    after = seq;
+                    if actual == state {
+                        terminal += 1;
+                    }
+                }
+                other => panic!("evento inesperado {other:?}"),
+            }
+        }
+        assert_eq!(terminal, 1);
+        let pid = fs::read_to_string(root.join("pid")).unwrap();
+        wait(|| {
+            !Command::new("/bin/kill")
+                .args(["-0", &pid])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        });
+        assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "x");
+        assert!(
+            fs::read_to_string(root.join("src/lib.rs"))
+                .unwrap()
+                .contains("Tiempo: ")
+        );
+    }
+    #[test]
+    #[ignore = "Host y agente simulado macOS"]
+    fn cancel_kills_worker_and_deduplicates() {
+        interrupted(false)
+    }
+    #[test]
+    #[ignore = "Host y agente simulado macOS"]
+    fn crash_stops_worker_and_does_not_repeat() {
+        interrupted(true)
+    }
 }

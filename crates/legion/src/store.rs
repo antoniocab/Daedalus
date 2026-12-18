@@ -1,4 +1,6 @@
+mod cycles;
 mod graph;
+pub use cycles::CycleError;
 mod portable;
 mod transitions;
 mod workspace;
@@ -162,6 +164,13 @@ impl Store {
         if version < 7 {
             portable::migrate(&tx)?;
         }
+        // Local-only operation journal. Portable exports never include grants.
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS cycle_intents(
+            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+            token TEXT NOT NULL, expected TEXT
+        )",
+        )?;
         let project = if let Some(project) = project {
             workspace::register(&tx, &project)?
         } else {
@@ -311,23 +320,35 @@ impl Store {
             Ok((detail, edges)) => (State::Review, detail.clone(), edges.as_slice()),
             Err(e) => (State::Failed, format!("{e:#}"), &[][..]),
         };
+        self.finish(g.id, kind, state, &detail, edges)?;
+        g.state = state;
+        result.with_context(|| format!("Falló la ejecución #{}", g.id))?;
+        Ok((g, true))
+    }
+
+    fn finish(
+        &mut self,
+        id: i64,
+        kind: &str,
+        state: State,
+        detail: &str,
+        edges: &[Edge],
+    ) -> Result<()> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for e in edges {
             tx.execute(
                 "INSERT OR IGNORE INTO evidence(goal,source,relation,target) VALUES(?,?,?,?)",
-                params![g.id, e.source, e.relation, e.target],
+                params![id, e.source, e.relation, e.target],
             )?;
         }
-        transitions::transition(&tx, &self.project, g.id, State::Running, state, &detail)?;
+        transitions::transition(&tx, &self.project, id, State::Running, state, detail)?;
         if kind == "cycle" && state == State::Failed {
-            graph::index_failures(&tx, Some(g.id))?;
+            graph::index_failures(&tx, Some(id))?;
         }
         tx.commit()?;
-        g.state = state;
-        result.with_context(|| format!("Falló la ejecución #{}", g.id))?;
-        Ok((g, true))
+        Ok(())
     }
 
     pub fn memory(&self, id: i64, origin: &str, depth: u8) -> Result<Vec<Edge>> {
@@ -474,7 +495,7 @@ impl Store {
     fn review_row(db: &Connection, project: &str, id: i64) -> Result<(State, String)> {
         db.query_row(
             "SELECT g.state,e.detail FROM goals g JOIN events e ON g.id=e.goal
-          WHERE g.id=? AND g.project=? AND g.kind='cycle' AND e.state='review'",
+          WHERE g.id=? AND g.project=? AND g.kind='cycle' AND e.state='review' ORDER BY e.seq LIMIT 1",
             params![id, project],
             |row| Ok((State::from_db(row.get(0)?)?, row.get(1)?)),
         )
@@ -494,6 +515,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (state, detail) = Self::review_row(&tx, &self.project, id)?;
         ensure!(state == State::Review, "Este ciclo ya se resolvió");
+        ensure!(
+            !tx.prepare("SELECT 1 FROM cycle_intents WHERE goal=? AND expected IS NOT NULL")?
+                .exists([id])?,
+            CycleError::Uncertain
+        );
+        tx.execute("DELETE FROM cycle_intents WHERE goal=?", [id])?;
         let next = if approve {
             State::Applied
         } else {

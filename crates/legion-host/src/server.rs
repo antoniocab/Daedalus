@@ -14,7 +14,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-type Ticket = Arc<Mutex<Option<uuid::Uuid>>>;
+type Grants = std::collections::HashMap<uuid::Uuid, Capabilities>;
+type Ticket = Arc<Mutex<Grants>>;
 type Shared = Arc<Mutex<Option<Journal>>>;
 const TICK: Duration = Duration::from_millis(500);
 const IDLE: Duration = Duration::from_secs(2);
@@ -77,13 +78,13 @@ fn serve(
                         EngineCapability::Settings,
                     ]);
                     if let Some(key) = proof {
-                        let mut once = ticket.lock().unwrap();
-                        if *once != Some(key) {
+                        let grant = ticket.lock().unwrap().remove(&key);
+                        let Some(grant) = grant else {
                             reply(Reply::error(ErrorCode::PermissionDenied))?;
                             break;
-                        }
-                        *once = None;
-                        offered.permissions.approve = true;
+                        };
+                        offered.engine.extend(grant.engine);
+                        offered.permissions = grant.permissions;
                     }
                     offered.negotiate(&requested)
                 }
@@ -134,6 +135,20 @@ fn serve(
                     .map(String::from),
                 );
             }
+            if granted.engine.contains(&EngineCapability::Workspace) {
+                capabilities.push("cycle.show".into());
+                if granted.engine.contains(&EngineCapability::RunCycles) {
+                    capabilities.extend(["cycle.run", "cycle.cancel"].map(String::from));
+                }
+                if granted.engine.contains(&EngineCapability::Decisions) {
+                    if granted.permissions.approve {
+                        capabilities.extend(["cycle.approve", "cycle.reject"].map(String::from));
+                    }
+                    if granted.permissions.apply {
+                        capabilities.push("cycle.apply".into());
+                    }
+                }
+            }
             reply(Reply::Ready {
                 pid: std::process::id(),
                 capabilities,
@@ -151,7 +166,8 @@ fn serve(
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
-            Command::ProjectOpen { .. }
+            Command::Cycle { .. }
+            | Command::ProjectOpen { .. }
             | Command::ProjectNext { .. }
             | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
@@ -170,6 +186,9 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::Cycle { project, operation } => {
+                reply(workspace.cycle(project, operation, granted))?
+            }
             command @ (Command::Memory { .. }
             | Command::Settings { .. }
             | Command::ProjectOpen { .. }
@@ -228,9 +247,15 @@ pub fn run(
     transport: impl Transport,
     profile: &Path,
     database: std::path::PathBuf,
-    proof: Option<uuid::Uuid>,
+    proof: Grants,
 ) -> Result<()> {
     let workspace = Arc::new(Workspace::new(database));
+    // Give the launching client time to review a proposal and redeem its tickets.
+    let idle = if proof.values().any(|grant| !grant.engine.is_empty()) {
+        Duration::from_secs(120)
+    } else {
+        IDLE
+    };
     let ticket = Arc::new(Mutex::new(proof));
     let state: Shared = Arc::new(Mutex::new(None));
     let mut last = Instant::now();
@@ -268,10 +293,10 @@ pub fn run(
             };
             tick = Instant::now();
         }
-        if active || Arc::strong_count(&state) > 1 {
+        if active || Arc::strong_count(&state) > 1 || Arc::strong_count(&workspace) > 1 {
             last = Instant::now()
         }
-        if last.elapsed() >= IDLE {
+        if last.elapsed() >= idle {
             break;
         }
     }

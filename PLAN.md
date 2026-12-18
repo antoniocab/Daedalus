@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 18 · 18 de diciembre de 2026**\
+**Revisión 19 · D-017.2**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) completado hasta B5. Quedan C y D antes de retomar el chat persistente. Distribución final pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. El chat persistente queda en pausa. Distribución final pendiente. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -483,7 +483,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
-El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnostic/main.swift) prueban el protocolo v1 con una comprobación de integridad del registro de diagnóstico. El auxiliar se distribuye dentro de la aplicación de prueba con firma local. La CLI ya gestiona objetivos de proyecto mediante el host. Siguen pendientes la ejecución de agentes a través del host y el chat persistente. El canal de diagnóstico carece de operaciones de aprobación o ejecución de agentes.
+El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnostic/main.swift) prueban el protocolo v1 con una comprobación de integridad del registro de diagnóstico. El auxiliar se distribuye dentro de la aplicación de prueba con firma local. La CLI ya gestiona objetivos de proyecto mediante el host. El host ejecuta ciclos autorizados. El chat persistente queda para D-018. El canal de diagnóstico carece de operaciones de aprobación o ejecución de agentes.
 
 - [x] **Contrato.** Definir en `legion-protocol` los comandos, respuestas, errores y eventos versionados. Incluir identificadores de petición, proyecto, hilo y tarea cuando corresponda, secuencia y hora. Negociar capacidades y rechazar versiones incompatibles antes de escribir.
 - [x] **Primer ensayo en macOS.** Crear `legion-host` y un cliente de diagnóstico. Arrancar el auxiliar, consultar capacidades por un socket Unix privado y cerrarlo sin modelo, credenciales ni red. Usar el mismo contrato desde la CLI y la ventana mínima.
@@ -498,7 +498,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 #### D-017.2 · Operaciones de proyecto en Legion Host
 
-**Estado en macOS.** A y B1–B5 superan las pruebas locales. D-018 sigue en pausa hasta cerrar C y D. La ventana AppKit continúa siendo un cliente de diagnóstico.
+**Estado en macOS.** A, B1–B5, C y D superan las pruebas locales. D-018 sigue en pausa. La ventana AppKit continúa siendo un cliente de diagnóstico.
 
 | Bloque | Estado | Qué se comprueba |
 |---|---|---|
@@ -508,12 +508,12 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | B3 · Proyectos y objetivos | Hecho | Dos clientes pueden abrir proyectos, crear objetivos con claves de idempotencia, pausarlos, reanudarlos, cancelarlos y leer eventos por secuencia. |
 | B4 · Memoria y configuración | Hecho | El host negocia por separado el acceso al grafo y a los ajustes de equipo y esfuerzo. Los datos se aíslan por proyecto. |
 | B5 · CLI conectada | Hecho | La CLI usa el socket del host activo, verifica la base elegida y conserva las claves de texto al volver al modo en frío. Detecta ediciones concurrentes de la política de esfuerzo. |
-| C · Permisos reales | Pendiente | Comprobar por separado los permisos para aprobar, aplicar, crear commits y publicar. Denegar cada operación sin efectos y reconciliar los archivos si falla la aplicación de un parche. |
-| D · Recuperación con agentes simulados | Pendiente | Cancelar, desconectar, reanudar desde la última secuencia y reiniciar tras una caída. Repetir la petición sin duplicar la ejecución ni sus efectos, sin red ni credenciales. |
+| C · Permisos reales | Hecho en macOS | La sesión necesita permisos separados para aprobar y aplicar la propuesta exacta. Los permisos de diagnóstico no conceden acceso a los parches. Commit y publicación permanecen denegados hasta D-021. |
+| D · Recuperación con agentes simulados | Hecho en macOS | El [ciclo de dos archivos](crates/legion-cli/tests/cycle.rs) resiste desconexión, cancelación y caída del host. La reconexión lee los eventos posteriores al cursor guardado. Repetir la clave no lanza otro agente. |
 
-**Límite actual.** La transacción de B2 protege SQLite. Si el proceso cae después de escribir un archivo y antes de confirmar la transacción, queda por verificar el estado del archivo antes de reintentar. Hasta conectar el ciclo al host, la CLI devuelve `profile_busy` para los ciclos y otras operaciones exclusivas en frío cuando la base está ocupada.
+**Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** En macOS, la revisión `575143e` superó 98 pruebas, incluidas las 17 de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 104 pruebas, 18 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

@@ -6,13 +6,16 @@ pub mod cycle;
 pub mod delegation;
 pub mod effort;
 mod pair;
+pub mod patch;
 mod store;
-pub use store::{Event, Fact, Goal, GoalError, MemoryInput, ProjectData, State, Store, Transition};
+pub use store::{
+    CycleError, Event, Fact, Goal, GoalError, MemoryInput, ProjectData, State, Store, Transition,
+};
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Edge {
     pub source: String,
     pub relation: String,

@@ -258,11 +258,11 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 
 El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
 
-### Legion Host en macOS · D-017.2 hasta B5
+### Legion Host en macOS · D-017.2
 
 La CLI puede trabajar con la misma base que un host activo. Para gestionar objetivos, consultar el historial, buscar o editar recuerdos y configurar agentes y esfuerzo, negocia permisos por un socket Unix privado. El host guarda cada cambio de estado del objetivo y su evento en una sola transacción SQLite.
 
-Sin un host activo, la CLI puede abrir la base con un bloqueo compartido. Si el host tiene el bloqueo exclusivo, las operaciones aún pendientes de migración, como `cycle`, devuelven `profile_busy`. Para un perfil personalizado, usa `--host-profile RUTA` y añade `--db ARCHIVO` si elegiste una base distinta de la predeterminada del perfil. Esta opción exige que el host esté activo.
+Sin un host activo, la CLI puede abrir la base con un bloqueo compartido. Si el host tiene el bloqueo exclusivo, las operaciones aún pendientes de migración, como `backup list`, devuelven `profile_busy`. Para un perfil personalizado, usa `--host-profile RUTA` y añade `--db ARCHIVO` si elegiste una base distinta de la predeterminada del perfil. Esta opción exige que el host esté activo.
 
 Tras [compilar los binarios de depuración](#desarrollo), ejecuta el bloque completo desde la raíz. Crea un perfil temporal y un objetivo sin invocar modelos. El auxiliar se cierra tras un breve periodo de inactividad.
 
@@ -273,7 +273,7 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-**Próximos pasos.** Antes de retomar el chat persistente, faltan los permisos para aplicar cambios reales y las pruebas de recuperación con agentes simulados. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+**Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si los archivos no coinciden con el resultado esperado, bloquea nuevas aplicaciones en ese proyecto. El host mantiene desactivados los commits y la publicación. El chat persistente sigue en pausa. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 
 ### Diagnóstico con AppKit
 

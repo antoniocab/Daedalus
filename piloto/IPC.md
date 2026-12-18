@@ -1,6 +1,6 @@
 # D-017 · Diagnóstico de Legion en macOS
 
-La ventana AppKit y el comando `legion ipc` consultan la misma API local. Esta versión comprueba la conexión y el ciclo de vida mediante tareas de diagnóstico que verifican la integridad de su propio registro SQLite. Los comandos previos de Legion siguen usando el núcleo directamente. Este diagnóstico no ejecuta agentes ni aprueba cambios en repositorios.
+La ventana AppKit y el comando `legion ipc` consultan la misma API local. Esta versión comprueba la conexión y el ciclo de vida mediante tareas de diagnóstico que verifican la integridad de su propio registro SQLite. Este diagnóstico no ejecuta agentes ni aprueba cambios en repositorios.
 
 ## Repetir el ensayo
 
@@ -63,6 +63,7 @@ El [contrato de capacidades](../crates/legion-protocol/src/capabilities.rs) sepa
 Las pruebas que crean sockets y procesos reales requieren ejecución explícita fuera del verificador de código aislado.
 
 ```sh
+cargo build --workspace --locked
 cargo test --locked -p legion-host --test contracts -- --include-ignored
 cargo test --locked -p legion-protocol
 cargo build --workspace --locked --release
@@ -75,6 +76,40 @@ El host reserva en exclusiva la base de proyectos y el registro de diagnóstico 
 
 El archivo auxiliar `<base>-legion.lock` identifica la base por su ruta canónica. El sistema operativo libera el bloqueo al terminar el proceso, incluso tras una caída. El archivo vacío permanece en disco. No lo borres para desbloquear la base. El mecanismo requiere que todos los participantes lo respeten. Un binario antiguo o una herramienta SQLite externa puede ignorarlo.
 
-Mientras el host mantenga la reserva, los comandos administrativos que necesiten abrir la base devuelven `profile_busy` antes de abrir o migrar SQLite. Cierra los clientes del perfil y espera la salida del auxiliar para usarlos en frío. Sin host, varios comandos de CLI pueden compartir la reserva y SQLite sigue coordinando sus transacciones. `doctor`, `backup inspect` y `backup keygen` siguen disponibles. La migración de operaciones en vivo al host queda para las siguientes entregas.
+Mientras el host mantenga la reserva, los comandos administrativos que necesiten abrir la base devuelven `profile_busy` antes de abrir o migrar SQLite. Cierra los clientes del perfil y espera la salida del auxiliar para usarlos en frío. Sin host, varios comandos de CLI pueden compartir la reserva y SQLite sigue coordinando sus transacciones. `doctor`, `backup inspect` y `backup keygen` siguen disponibles. Los objetivos, la memoria, los ajustes y los ciclos autorizados pueden usar el host activo.
 
 Tras compilar el workspace en modo release, ejecuta `python3 piloto/aceptacion_d0172b1.py` para comprobar los dos órdenes de arranque, la exclusión entre perfiles, las rutas alternativas, la recuperación tras una caída y el perfil predeterminado con un directorio personal temporal.
+
+## Ciclos de proyecto
+
+El host local y el binario `legion` deben estar juntos. Cada ciclo tiene una clave de idempotencia por proyecto. El host confirma el alta antes de lanzar el proceso de trabajo. Este recibe la configuración, el encargo y los recuerdos solicitados por una tubería privada. El host conserva la conexión a SQLite y registra el progreso aunque el cliente se desconecte.
+
+### Permisos
+
+El cliente que inicia `legion-host` puede pedir varias credenciales con `--issue-cycle`. El host imprime un UUID por línea en el orden solicitado. El cliente debe capturar esa salida en privado, sin registrarla ni entregarla al modelo. Cada credencial se consume al negociar una sesión. El permiso dura lo que dure esa conexión. La CLI abre una conexión por comando. Un host iniciado con credenciales de ciclo espera hasta dos minutos de inactividad antes de salir.
+
+| Credencial | Operación de la CLI con `--host-profile RUTA` |
+|---|---|
+| `run` | `cycle run` devuelve el identificador de inmediato. `cycle cancel ID` detiene el grupo del proceso de trabajo. |
+| `approve` | `cycle authorize ID HUELLA` registra la decisión sin modificar archivos. `cycle reject ID` rechaza la propuesta. |
+| `apply` | `cycle apply ID HUELLA` requiere la aprobación previa de esa propuesta. |
+| `approve+apply` | `cycle approve ID HUELLA` combina ambas operaciones en una sesión. |
+
+Para las operaciones de la tabla, pasa una credencial por la entrada estándar de la CLI desde una tubería privada. Si usas `--db`, selecciona el mismo archivo en el host y la CLI. El cliente de escritorio podrá conservar una sesión abierta. La credencial de diagnóstico `--issue-approval` no permite decidir sobre parches. El host no concede permisos de commit ni de publicación.
+
+`cycle show ID` permite leer la revisión y su huella sin credencial de escritura. La huella identifica el contenido, no concede permisos. En el protocolo, `cycle` con `operation.action=show` devuelve fragmentos del recibo. Para recuperar el historial usa `goal_event` con `after` igual al último `seq` recibido hasta obtener `end`.
+
+### Recuperación y pruebas
+
+El host marca como fallidos los ciclos cuya ejecución quedó interrumpida. Si el mismo encargo vuelve con la misma clave, devuelve el objetivo existente. Si cambian el encargo o su configuración, devuelve `task_conflict`. Para ejecutar de nuevo hace falta una decisión explícita y una clave nueva.
+
+La tabla local `cycle_intents` conserva la aprobación y, antes de escribir archivos, la huella esperada. Las exportaciones portables omiten esta tabla. Tras una caída, la primera apertura del catálogo por el host comprueba las aplicaciones pendientes sin repetir el parche. Ante `operation_uncertain`, revisa el diff y los archivos manualmente. El bloqueo de aplicación permanece hasta que el host compruebe el resultado esperado al volver a abrir el catálogo. No borres la base ni los bloqueos.
+
+En macOS, estos ensayos usan proyectos temporales y agentes simulados. No necesitan credenciales de proveedores.
+
+```sh
+cargo build --workspace --locked
+cargo test --locked -p legion-cli --test cycle hosted -- --ignored --test-threads=1
+cargo test --locked -p legion --lib store::cycles
+cargo test --locked -p legion-host --test contracts -- --include-ignored
+```

@@ -300,6 +300,9 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Cycle(cmd) = action {
+        return crate::cycle::live(db, profile, root, cmd, requested);
+    }
     match &action {
         Action::Goal(_) | Action::History { .. } => {}
         Action::Remember { .. }

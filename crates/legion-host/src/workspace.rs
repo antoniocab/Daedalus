@@ -1,4 +1,8 @@
+mod cycles;
 mod project;
+mod worker;
+use std::sync::{Arc, atomic::AtomicBool};
+type Active = std::collections::HashMap<(Uuid, i64), Arc<AtomicBool>>;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -10,6 +14,7 @@ use uuid::Uuid;
 pub struct Workspace {
     path: PathBuf,
     store: Mutex<Option<Store>>,
+    active: Mutex<Active>,
 }
 
 impl Workspace {
@@ -17,41 +22,46 @@ impl Workspace {
         Self {
             path,
             store: Mutex::new(None),
+            active: Mutex::default(),
         }
     }
 
-    pub fn handle(&self, command: Command) -> Reply {
-        let Ok(mut guard) = self.store.lock() else {
-            return Reply::error(ErrorCode::StorageError);
-        };
-
+    fn with_store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+        let mut guard = self.store.lock().map_err(|_| ErrorCode::StorageError)?;
         if guard.is_none() {
-            let Ok(store) = Store::open_catalog(&self.path) else {
-                return Reply::error(ErrorCode::StorageError);
-            };
+            let mut store = Store::open_catalog(&self.path)?;
+            store.recover_host_cycles()?;
             *guard = Some(store);
         }
-
-        let Some(store) = guard.as_mut() else {
-            return Reply::error(ErrorCode::StorageError);
-        };
-
-        match dispatch(store, command) {
-            Ok(reply) => reply,
-            Err(error) => {
-                let code = match error.downcast_ref::<GoalError>() {
-                    Some(GoalError::Conflict) => ErrorCode::TaskConflict,
-                    Some(GoalError::Missing) => ErrorCode::UnknownTask,
-                    Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
-                    _ if error.is::<legion::MemoryInput>() => ErrorCode::InvalidRequest,
-                    _ => ErrorCode::StorageError,
-                };
-                Reply::error(code)
-            }
-        }
+        work(guard.as_mut().ok_or(ErrorCode::StorageError)?)
+    }
+    pub fn handle(&self, command: Command) -> Reply {
+        self.with_store(|store| dispatch(store, command))
+            .unwrap_or_else(failure)
     }
 }
 
+fn failure(error: anyhow::Error) -> Reply {
+    use legion::CycleError;
+    if let Some(code) = error.downcast_ref::<ErrorCode>() {
+        return Reply::error(*code);
+    }
+    if let Some(error) = error.downcast_ref::<CycleError>() {
+        return Reply::error(match error {
+            CycleError::Conflict => ErrorCode::PatchConflict,
+            CycleError::ApprovalRequired => ErrorCode::ApprovalRequired,
+            CycleError::Uncertain => ErrorCode::OperationUncertain,
+            CycleError::NotActive => ErrorCode::NotActive,
+        });
+    }
+    Reply::error(match error.downcast_ref::<GoalError>() {
+        Some(GoalError::Conflict) => ErrorCode::TaskConflict,
+        Some(GoalError::Missing) => ErrorCode::UnknownTask,
+        Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
+        _ if error.is::<legion::MemoryInput>() => ErrorCode::InvalidRequest,
+        _ => ErrorCode::StorageError,
+    })
+}
 fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
     match command {
         Command::Memory { project, operation } => project::memory(store, project, operation),

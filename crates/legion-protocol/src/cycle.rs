@@ -1,0 +1,48 @@
+//! Project cycles are distinct from the sandboxed diagnostic queue.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Job {
+    pub task: String,
+    pub key: String,
+    pub files: Vec<String>,
+    pub context: Vec<String>,
+    pub attempts: u8,
+    pub recall: Option<String>,
+    pub coordinator_model: Option<String>,
+    pub worker: Option<String>,
+    pub worker_model: Option<String>,
+    #[serde(default)]
+    pub options: Options,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Options {
+    #[serde(default = "auto")]
+    pub verification: String,
+    pub advisor: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CycleOp {
+    Run { job: Box<Job> },
+    Cancel { goal: i64 },
+    Show { goal: i64, offset: usize },
+    Approve { goal: i64, token: String },
+    Apply { goal: i64, token: String },
+    Reject { goal: i64 },
+}
+fn auto() -> String {
+    "auto".into()
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            verification: auto(),
+            advisor: None,
+        }
+    }
+}

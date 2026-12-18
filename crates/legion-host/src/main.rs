@@ -31,17 +31,41 @@ fn run() -> anyhow::Result<()> {
         /// Emit a one-use capability for a diagnostic acknowledgement only.
         #[arg(long)]
         issue_approval: bool,
+        /// One ticket per flag. Each permits run, approve, apply or approve+apply.
+        #[arg(long,conflicts_with="issue_approval",value_parser=["run","approve","apply","approve+apply"])]
+        issue_cycle: Vec<String>,
     }
     let args = Args::parse();
     let Some(transport) = legion_host::unix::Local::bind(&args.profile, args.db.as_deref())? else {
         return Ok(());
     };
-    let proof = args.issue_approval.then(uuid::Uuid::new_v4);
-    if let Some(key) = proof {
+    use legion_protocol::capabilities::{Capabilities, EngineCapability};
+    let mut tickets = std::collections::HashMap::new();
+    if args.issue_approval {
+        let mut grant = Capabilities::default();
+        grant.permissions.approve = true;
+        tickets.insert(uuid::Uuid::new_v4(), grant);
+    }
+    for name in &args.issue_cycle {
+        let mut grant = Capabilities::default();
+        if name == "run" {
+            grant.engine.insert(EngineCapability::RunCycles);
+        } else {
+            grant.engine.insert(EngineCapability::Decisions);
+            grant.permissions.approve = matches!(name.as_str(), "approve" | "approve+apply");
+            grant.permissions.apply = matches!(name.as_str(), "apply" | "approve+apply");
+        }
+        let key = uuid::Uuid::new_v4();
+        tickets.insert(key, grant);
         println!("{key}");
     }
+    if args.issue_approval {
+        for key in tickets.keys() {
+            println!("{key}");
+        }
+    }
     let database = transport.database_path().to_owned();
-    server::run(transport, &args.profile, database, proof)
+    server::run(transport, &args.profile, database, tickets)
 }
 #[cfg(not(unix))]
 fn main() -> anyhow::Result<()> {

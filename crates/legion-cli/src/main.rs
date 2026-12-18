@@ -34,6 +34,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    #[cfg(unix)]
+    #[command(hide = true)]
+    CycleWorker,
     /// Consulta el proceso local sin abrir la base del proyecto ni invocar modelos
     #[cfg(unix)]
     Ipc {
@@ -183,6 +186,10 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     #[cfg(unix)]
+    if matches!(cli.command, Action::CycleWorker) {
+        return cycle::worker();
+    }
+    #[cfg(unix)]
     if let Action::Ipc {
         profile,
         check_stream,
@@ -247,7 +254,7 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Ipc { .. } => unreachable!(),
+        Action::Ipc { .. } | Action::CycleWorker => unreachable!(),
         Action::Backup(_) | Action::Doctor | Action::Discover(_) | Action::Verify(_) => {
             unreachable!()
         }

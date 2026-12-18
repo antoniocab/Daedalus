@@ -6,10 +6,10 @@ mod files;
 use crate::{adapters::OpenCode, effort, native};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
-use files::Sources;
+use files::{Receipt, Sources, token};
 use legion::{
     Agent, Edge, Mode, NativeRoles, State, Store,
-    cycle::{self, Checked, Draft, Edit, Engine, Proposal, Verdict},
+    cycle::{self, Checked, Draft, Edit, Engine, Verdict},
 };
 use legion::{Role, delegation::Coordinator};
 use serde::{Deserialize, Serialize};
@@ -27,14 +27,20 @@ pub enum Cmd {
     Show { id: i64 },
     /// Aplica únicamente la propuesta revisada identificada por la huella
     Approve { id: i64, token: String },
+    /// Registra la aprobación sin escribir archivos (host)
+    Authorize { id: i64, token: String },
+    /// Aplica una propuesta aprobada previamente (host)
+    Apply { id: i64, token: String },
+    /// Cancela un ciclo en ejecución (host)
+    Cancel { id: i64 },
     /// Descarta la propuesta sin modificar el proyecto
     Reject { id: i64 },
 }
 
-#[derive(Args, Serialize)]
+#[derive(Args, Serialize, Deserialize)]
 pub struct Job {
     #[command(flatten)]
-    #[serde(skip_serializing_if = "discovery::Options::is_default")]
+    #[serde(default, skip_serializing_if = "discovery::Options::is_default")]
     options: discovery::Options,
     task: String,
     /// Envía a los agentes recuerdos locales de esta consulta (máximo 2048 bytes)
@@ -63,13 +69,6 @@ pub struct Job {
     context: Vec<String>,
     #[arg(long,default_value_t=3,value_parser=clap::value_parser!(u8).range(1..=4))]
     attempts: u8,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Receipt {
-    base: String,
-    task: String,
-    result: Proposal,
 }
 
 struct AgentCycle<'a> {
@@ -199,13 +198,13 @@ fn clean(text: &str) -> String {
         })
         .collect()
 }
-fn token(id: i64, detail: &str, salt: &str) -> Result<String> {
-    Ok(files::digest(format!("{salt}{id}\n{detail}").as_bytes())?[..20].into())
-}
 fn display(store: &Store, id: i64) -> Result<(State, String)> {
     let (state, detail) = store.cycle_review(id)?;
-    let receipt: Receipt = serde_json::from_str(&detail)?;
     let code = token(id, &detail, &store.approval_salt()?)?;
+    render(id, state, &detail, code)
+}
+fn render(id: i64, state: State, detail: &str, code: String) -> Result<(State, String)> {
+    let receipt: Receipt = serde_json::from_str(detail)?;
     let r = receipt.result;
     println!(
         "{}",
@@ -229,15 +228,9 @@ fn display(store: &Store, id: i64) -> Result<(State, String)> {
     Ok((state, code))
 }
 fn approve(store: &mut Store, root: &Path, id: i64, code: &str) -> Result<()> {
-    let salt = store.approval_salt()?;
-    store.decide_cycle(id, true, |detail| {
-        ensure!(
-            token(id, detail, &salt)? == code,
-            "Huella incorrecta. Consulta cycle show {id}"
-        );
-        let receipt: Receipt = serde_json::from_str(detail)?;
-        files::apply(root, &receipt.result.diff, &receipt.base)
-    })?;
+    ensure!(store.cycle_root()? == root, "Proyecto incorrecto");
+    store.approve_receipt(id, code)?;
+    store.apply_receipt(id, code)?;
     println!("#{id} aplicado. No se prepararon archivos ni se creó un commit.");
     Ok(())
 }
@@ -252,18 +245,65 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Show { id } => return display(store, id).map(|_| ()),
         Cmd::Approve { id, token } => return approve(store, root, id, &token),
         Cmd::Reject { id } => return reject(store, id),
+        Cmd::Authorize { .. } | Cmd::Apply { .. } | Cmd::Cancel { .. } => {
+            bail!("Se requiere un host activo")
+        }
         Cmd::Run(j) => j,
     };
+    let mode = store
+        .mode()?
+        .context("Configura mode direct claude --model opus --executor sonnet")?;
+    let memories = match &job.recall {
+        Some(q) => store.recall(q, 2, 12, 2048)?,
+        None => vec![],
+    };
+    let (label, work) = prepare(root, &job, mode, &store.effort_policy()?, memories)?;
+    let (goal, started) = store.run_cycle(&label, &job.key, work)?;
+
+    if !started {
+        println!("Recuperado sin repetir llamadas");
+    }
+    ensure!(
+        matches!(goal.state, State::Review | State::Applied | State::Rejected),
+        "Ciclo #{} en estado {}. Consulta history",
+        goal.id,
+        goal.state.name()
+    );
+    let (state, code) = display(store, goal.id)?;
+    if started && state == State::Review && io::stdin().is_terminal() && io::stdout().is_terminal()
+    {
+        print!("Escribe APLICAR, RECHAZAR o pulsa Intro para dejarlo pendiente > ");
+        io::stdout().flush()?;
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        match line.trim() {
+            "APLICAR" => approve(store, root, goal.id, &code)?,
+            "RECHAZAR" => reject(store, goal.id)?,
+            _ => println!("Pendiente de aprobación."),
+        }
+    }
+    Ok(())
+}
+
+type Prepared<'a> = (
+    String,
+    Box<dyn FnOnce(&dyn Fn(&str) -> Result<()>) -> WorkResult + 'a>,
+);
+type WorkResult = Result<(String, Vec<Edge>)>;
+fn prepare<'a>(
+    root: &'a Path,
+    job: &'a Job,
+    mode: Mode,
+    policy: &legion::effort::Policy,
+    memories: Vec<legion::Fact>,
+) -> Result<Prepared<'a>> {
     files::supported()?;
     ensure!(
         !job.task.trim().is_empty() && job.task.len() <= 8000,
         "Se requiere un objetivo de hasta 8000 bytes"
     );
-    let mode = store
-        .mode()?
-        .context("Configura mode direct claude --model opus --executor sonnet")?;
     mode.validate()?;
-    let decision = effort::decide(store, Some(&mode), &job.task, Default::default())?;
+    let decision = effort::resolve(policy, Some(&mode), &job.task, Default::default())?;
     let executor = job.worker.as_deref().unwrap_or("claude");
     let (roles, brain) = match (mode, &job.coordinator_model, &job.worker_model) {
         (
@@ -304,110 +344,243 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     } else {
         serde_json::to_string(&(&job, &roles))?
     };
-    let memories = match &job.recall {
-        Some(q) => store.recall(q, 2, 12, 2048)?,
-        None => vec![],
-    };
-    let (goal, started) = store.run_cycle(&label, &job.key, |record| {
-        let log = |line: &str| {
-            let safe = clean(line);
-            record(&safe)?;
-            eprintln!("{safe}");
-            Ok(())
-        };
-        log(&serde_json::to_string(&decision)?)?;
-        let base = files::snapshot(root)?;
-        let hash = files::base_digest(root, &base)?;
-        let editable = files::scope(&base, &job.files, true)?;
-        let context = files::scope(&base, &job.context, false)?;
-        ensure!(
-            editable.keys().all(|k| !context.contains_key(k)),
-            "Archivo marcado editable y de solo lectura"
-        );
-        let checks = discovery::plan(&base, &job.files, &job.options, brain.as_ref())?;
-        discovery::ready(&checks)?;
-        log(&format!(
-            "Verificación · {:?} · {}",
-            job.options.verification,
-            checks
-                .iter()
-                .map(|c| c.id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))?;
-        check::Lab::new(&base)?.preflight(&checks)?;
-        let mut edges = if let Some(model) = &job.coordinator_model {
+    Ok((
+        label,
+        Box::new(move |record: &dyn Fn(&str) -> Result<()>| {
+            let log = |line: &str| {
+                let safe = clean(line);
+                record(&safe)?;
+                eprintln!("{safe}");
+                Ok(())
+            };
+            log(&serde_json::to_string(&decision)?)?;
+            let base = files::snapshot(root)?;
+            let hash = files::base_digest(root, &base)?;
+            let editable = files::scope(&base, &job.files, true)?;
+            let context = files::scope(&base, &job.context, false)?;
+            ensure!(
+                editable.keys().all(|k| !context.contains_key(k)),
+                "Archivo marcado editable y de solo lectura"
+            );
+            let checks = discovery::plan(&base, &job.files, &job.options, brain.as_ref())?;
+            discovery::ready(&checks)?;
             log(&format!(
-                "Plan y revisión solicitados · {model} → {executor} · {}",
-                roles.model
+                "Verificación · {:?} · {}",
+                job.options.verification,
+                checks
+                    .iter()
+                    .map(|c| c.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ))?;
-            vec![
-                Edge::new("Ciclo", "principal", model),
-                Edge::new(model, "delega_en", &roles.model),
-            ]
-        } else {
-            vec![Edge::new("Ciclo", "principal", &roles.model)]
-        };
-        if let Some(executor) = &roles.executor {
-            edges.push(Edge::new(&roles.model, "delega_en", executor));
-        }
-        for c in &checks {
-            edges.push(Edge::new("Ciclo", "componente", &c.id));
-            for cmd in &c.commands {
-                edges.push(Edge::new(&c.id, "usa", &cmd[0]));
+            check::Lab::new(&base)?.preflight(&checks)?;
+            let mut edges = if let Some(model) = &job.coordinator_model {
+                log(&format!(
+                    "Plan y revisión solicitados · {model} → {executor} · {}",
+                    roles.model
+                ))?;
+                vec![
+                    Edge::new("Ciclo", "principal", model),
+                    Edge::new(model, "delega_en", &roles.model),
+                ]
+            } else {
+                vec![Edge::new("Ciclo", "principal", &roles.model)]
+            };
+            if let Some(executor) = &roles.executor {
+                edges.push(Edge::new(&roles.model, "delega_en", executor));
             }
-        }
-        if job.recall.is_some() {
-            log(&format!(
-                "Recuerdos seleccionados · {:?}",
-                memories.iter().map(|m| m.id).collect::<Vec<_>>()
-            ))?;
-        }
-        let mut engine = AgentCycle {
-            memories,
-            checks,
-            worker: executor,
-            brain,
-            roles,
-            task: &job.task,
-            base,
-            editable,
-            context,
-            log: &log,
-        };
-        let result = cycle::run(&mut engine, job.attempts, &log)?;
-        for path in &job.files {
-            edges.push(Edge::new("Ciclo", "alcance", path));
-        }
-        edges.push(Edge::new("Ciclo", "verificado_por", &result.evidence));
-        let receipt = Receipt {
-            base: hash,
-            task: job.task.clone(),
-            result,
-        };
-        Ok((serde_json::to_string(&receipt)?, edges))
-    })?;
-    if !started {
-        println!("Recuperado sin repetir llamadas");
+            for c in &checks {
+                edges.push(Edge::new("Ciclo", "componente", &c.id));
+                for cmd in &c.commands {
+                    edges.push(Edge::new(&c.id, "usa", &cmd[0]));
+                }
+            }
+            if job.recall.is_some() {
+                log(&format!(
+                    "Recuerdos seleccionados · {:?}",
+                    memories.iter().map(|m| m.id).collect::<Vec<_>>()
+                ))?;
+            }
+            let mut engine = AgentCycle {
+                memories,
+                checks,
+                worker: executor,
+                brain,
+                roles,
+                task: &job.task,
+                base,
+                editable,
+                context,
+                log: &log,
+            };
+            let result = cycle::run(&mut engine, job.attempts, &log)?;
+            for path in &job.files {
+                edges.push(Edge::new("Ciclo", "alcance", path));
+            }
+            edges.push(Edge::new("Ciclo", "verificado_por", &result.evidence));
+            let receipt = Receipt {
+                base: hash,
+                task: job.task.clone(),
+                result,
+            };
+            Ok((serde_json::to_string(&receipt)?, edges))
+        }),
+    ))
+}
+
+#[cfg(unix)]
+pub fn worker() -> Result<()> {
+    use legion::cycle::WorkerEvent;
+    use std::io::BufRead;
+    fn emit(event: WorkerEvent) -> Result<()> {
+        let mut out = io::stdout().lock();
+        serde_json::to_writer(&mut out, &event)?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+        Ok(())
     }
-    ensure!(
-        matches!(goal.state, State::Review | State::Applied | State::Rejected),
-        "Ciclo #{} en estado {}. Consulta history",
-        goal.id,
-        goal.state.name()
-    );
-    let (state, code) = display(store, goal.id)?;
-    if started && state == State::Review && io::stdin().is_terminal() && io::stdout().is_terminal()
-    {
-        print!("Escribe APLICAR, RECHAZAR o pulsa Intro para dejarlo pendiente > ");
-        io::stdout().flush()?;
+    let run = || -> WorkResult {
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line)?;
+        ensure!(line.ends_with('\n'), "Entrada incompleta");
+        legion_host::unix::watch_owner()?;
+        let (root, job, mode, policy, memories): (
+            std::path::PathBuf,
+            Job,
+            Mode,
+            legion::effort::Policy,
+            Vec<legion::Fact>,
+        ) = serde_json::from_str(&line)?;
+        let (_, work) = prepare(&root, &job, mode, &policy, memories)?;
+        work(&|detail| emit(WorkerEvent::Progress(detail.to_owned())))
+    };
+    emit(match run() {
+        Ok((receipt, edges)) => WorkerEvent::Complete(receipt, edges),
+        Err(error) => WorkerEvent::Failed(clean(&format!("{error:#}"))),
+    })
+}
+
+#[cfg(unix)]
+pub fn live(
+    db: &Path,
+    profile: Option<&Path>,
+    root: &Path,
+    cmd: Cmd,
+    mut caps: legion_protocol::capabilities::Capabilities,
+) -> Result<()> {
+    use legion_host::unix::Live;
+    use legion_protocol::{
+        Command, ErrorCode, Reply, capabilities::EngineCapability as Cap, cycle::CycleOp as Op,
+    };
+    let proof = if matches!(cmd, Cmd::Show { .. }) {
+        None
+    } else {
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y proporciona el permiso de un uso por stdin"
+        );
         let mut line = String::new();
         io::stdin().read_line(&mut line)?;
-        match line.trim() {
-            "APLICAR" => approve(store, root, goal.id, &code)?,
-            "RECHAZAR" => reject(store, goal.id)?,
-            _ => println!("Pendiente de aprobación."),
+        Some(
+            line.trim()
+                .parse()
+                .map_err(|_| ErrorCode::PermissionDenied)?,
+        )
+    };
+    match cmd {
+        Cmd::Run(_) | Cmd::Cancel { .. } => {
+            caps.engine.insert(Cap::RunCycles);
+        }
+        Cmd::Show { .. } => {}
+        _ => {
+            caps.engine.insert(Cap::Decisions);
+            caps.permissions.approve = !matches!(cmd, Cmd::Apply { .. });
+            caps.permissions.apply = matches!(cmd, Cmd::Approve { .. } | Cmd::Apply { .. });
         }
     }
+    let mut client = Live::open_with_proof(db, profile, root, caps, proof)?;
+    let project = client.project();
+    let mut call = |operation| client.call(Command::Cycle { project, operation });
+    let action = match cmd {
+        Cmd::Show { id } => {
+            let mut detail = String::new();
+            let mut fingerprint = None;
+            loop {
+                let Reply::CycleReview {
+                    project: p,
+                    goal,
+                    state,
+                    token,
+                    chunk,
+                    next,
+                } = call(Op::Show {
+                    goal: id,
+                    offset: detail.len(),
+                })?
+                else {
+                    bail!("Respuesta inesperada")
+                };
+                ensure!(
+                    p == project
+                        && goal == id
+                        && !chunk.is_empty()
+                        && fingerprint.get_or_insert(token.clone()) == &token,
+                    "Revisión incompatible"
+                );
+                detail.push_str(&chunk);
+                if let Some(after) = next {
+                    ensure!(
+                        detail.len() == after && after <= 2 * 1024 * 1024,
+                        "Cursor inválido"
+                    );
+                } else {
+                    let state = match state.as_str() {
+                        "review" => State::Review,
+                        "applied" => State::Applied,
+                        "rejected" => State::Rejected,
+                        _ => bail!("Estado incompatible"),
+                    };
+                    return render(id, state, &detail, token).map(|_| ());
+                }
+            }
+        }
+        Cmd::Run(job) => {
+            let job = serde_json::from_value(serde_json::to_value(job)?)?;
+            let Reply::Goal {
+                project: p,
+                goal,
+                state,
+                duplicate,
+                ..
+            } = call(Op::Run { job })?
+            else {
+                bail!("Respuesta inesperada")
+            };
+            ensure!(p == project, "Proyecto incorrecto");
+            return crate::show(&json!({"id":goal,"state":state,"duplicate":duplicate}));
+        }
+        Cmd::Cancel { id } => Op::Cancel { goal: id },
+        Cmd::Reject { id } => Op::Reject { goal: id },
+        Cmd::Authorize { id, token } => Op::Approve { goal: id, token },
+        Cmd::Apply { id, token } => Op::Apply { goal: id, token },
+        Cmd::Approve { id, token } => {
+            ensure!(
+                matches!(
+                    call(Op::Approve {
+                        goal: id,
+                        token: token.clone()
+                    })?,
+                    Reply::Accepted { .. }
+                ),
+                "Aprobación no confirmada"
+            );
+            Op::Apply { goal: id, token }
+        }
+    };
+    ensure!(
+        matches!(call(action)?, Reply::Accepted { .. }),
+        "Operación no confirmada"
+    );
+    println!("Operación confirmada por Legion Host");
     Ok(())
 }
