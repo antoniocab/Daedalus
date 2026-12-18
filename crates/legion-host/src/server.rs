@@ -1,4 +1,4 @@
-use crate::journal::Journal;
+use crate::{journal::Journal, workspace::Workspace};
 use anyhow::Result;
 use legion_host::transport::{Channel, Transport};
 use legion_protocol::ErrorCode;
@@ -27,7 +27,13 @@ fn access<T>(state: &Shared, path: &Path, f: impl FnOnce(&Journal) -> Result<T>)
     f(guard.as_ref().unwrap())
 }
 
-fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Result<()> {
+fn serve(
+    stream: impl Channel,
+    state: Shared,
+    path: &Path,
+    ticket: Ticket,
+    workspace: Arc<Workspace>,
+) -> Result<()> {
     let mut reader = BufReader::new(stream);
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
@@ -65,6 +71,7 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
             let granted = match req.command {
                 Command::Hello => offered,
                 Command::Negotiate { requested, proof } => {
+                    offered.engine.insert(EngineCapability::Workspace);
                     if let Some(key) = proof {
                         let mut once = ticket.lock().unwrap();
                         if *once != Some(key) {
@@ -87,6 +94,19 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
                     capabilities.push("diagnostic.approve".into());
                 }
             }
+            if granted.engine.contains(&EngineCapability::Workspace) {
+                capabilities.extend(
+                    [
+                        "project.open",
+                        "project.next",
+                        "goal.add",
+                        "goal.next",
+                        "goal.change",
+                        "goal.event",
+                    ]
+                    .map(String::from),
+                );
+            }
             reply(Reply::Ready {
                 pid: std::process::id(),
                 capabilities,
@@ -102,6 +122,12 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
         };
         let required = match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::ProjectOpen { .. }
+            | Command::ProjectNext { .. }
+            | Command::GoalAdd { .. }
+            | Command::GoalChange { .. }
+            | Command::GoalNext { .. }
+            | Command::GoalEvent { .. } => EngineCapability::Workspace,
             Command::Approve { .. }
             | Command::Apply { .. }
             | Command::Start { .. }
@@ -114,6 +140,12 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            command @ (Command::ProjectOpen { .. }
+            | Command::ProjectNext { .. }
+            | Command::GoalAdd { .. }
+            | Command::GoalChange { .. }
+            | Command::GoalNext { .. }
+            | Command::GoalEvent { .. }) => reply(workspace.handle(command))?,
             Command::Approve { project, task } if granted.permissions.approve => {
                 reply(access(&state, path, |j| j.acknowledge(project, task))?)?
             }
@@ -159,7 +191,13 @@ fn serve(stream: impl Channel, state: Shared, path: &Path, ticket: Ticket) -> Re
     Ok(())
 }
 
-pub fn run(transport: impl Transport, profile: &Path, proof: Option<uuid::Uuid>) -> Result<()> {
+pub fn run(
+    transport: impl Transport,
+    profile: &Path,
+    database: std::path::PathBuf,
+    proof: Option<uuid::Uuid>,
+) -> Result<()> {
+    let workspace = Arc::new(Workspace::new(database));
     let ticket = Arc::new(Mutex::new(proof));
     let state: Shared = Arc::new(Mutex::new(None));
     let mut last = Instant::now();
@@ -173,8 +211,9 @@ pub fn run(transport: impl Transport, profile: &Path, proof: Option<uuid::Uuid>)
                     let client = Arc::clone(&state);
                     let path = profile.join("diagnostics.sqlite3");
                     let ticket = Arc::clone(&ticket);
+                    let workspace = Arc::clone(&workspace);
                     thread::spawn(move || {
-                        if let Err(e) = serve(stream, client, &path, ticket)
+                        if let Err(e) = serve(stream, client, &path, ticket, workspace)
                             && !matches!(
                                 e.downcast_ref::<std::io::Error>().map(|err| err.kind()),
                                 Some(ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)

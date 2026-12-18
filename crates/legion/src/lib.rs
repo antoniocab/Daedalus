@@ -7,7 +7,7 @@ pub mod delegation;
 pub mod effort;
 mod pair;
 mod store;
-pub use store::{Event, Fact, Goal, ProjectData, State, Store, Transition};
+pub use store::{Event, Fact, Goal, GoalError, ProjectData, State, Store, Transition};
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};

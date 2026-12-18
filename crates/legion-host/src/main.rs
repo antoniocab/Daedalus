@@ -4,6 +4,8 @@ mod journal;
 #[cfg(unix)]
 mod server;
 #[cfg(unix)]
+mod workspace;
+#[cfg(unix)]
 fn main() -> anyhow::Result<()> {
     match run() {
         Err(e)
@@ -38,7 +40,8 @@ fn run() -> anyhow::Result<()> {
     if let Some(key) = proof {
         println!("{key}");
     }
-    server::run(transport, &args.profile, proof)
+    let database = transport.database_path().to_owned();
+    server::run(transport, &args.profile, database, proof)
 }
 #[cfg(not(unix))]
 fn main() -> anyhow::Result<()> {

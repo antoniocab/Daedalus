@@ -13,6 +13,7 @@ use uuid::Uuid;
 mod handshake;
 mod permissions;
 mod recovery;
+mod workspace;
 
 struct Host {
     dir: tempfile::TempDir,

@@ -410,6 +410,7 @@ version = "0.1.0-dev"
 dependencies = [
  "anyhow",
  "clap",
+ "legion",
  "legion-protocol",
  "rusqlite",
  "rustix",

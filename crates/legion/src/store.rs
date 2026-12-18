@@ -1,6 +1,7 @@
 mod graph;
 mod portable;
 mod transitions;
+mod workspace;
 use crate::Edge;
 use anyhow::{Context, Result, bail, ensure};
 pub use graph::Fact;
@@ -8,6 +9,7 @@ pub use portable::ProjectData;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
+pub use workspace::GoalError;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -161,15 +163,7 @@ impl Store {
             portable::migrate(&tx)?;
         }
         let project = if let Some(project) = project {
-            tx.execute(
-                "INSERT INTO projects(id,root) VALUES(?,?) ON CONFLICT(root) DO NOTHING",
-                params![uuid::Uuid::new_v4().to_string(), project],
-            )?;
-            let project: String =
-                tx.query_row("SELECT id FROM projects WHERE root=?", [&project], |r| {
-                    r.get(0)
-                })?;
-            project
+            workspace::register(&tx, &project)?
         } else {
             String::new()
         };
@@ -209,7 +203,7 @@ impl Store {
         if let Some(k) = key {
             let existing=tx.query_row("SELECT id, objective, state FROM goals WHERE project=? AND kind=? AND request_key=?",params![self.project,kind,k],read_goal).optional()?;
             if let Some(g) = existing {
-                ensure!(g.objective == objective, "Clave ya usada con otro objetivo");
+                ensure!(g.objective == objective, GoalError::Conflict);
                 return Ok((g, false));
             }
         }
@@ -242,13 +236,13 @@ impl Store {
                 read_goal,
             )
             .optional()?
-            .context("Objetivo ajeno o inexistente")?;
+            .ok_or(GoalError::Missing)?;
         let previous = goal.state;
         goal.state = match (previous, action) {
             (State::Queued, Transition::Pause) => State::Paused,
             (State::Paused, Transition::Resume) => State::Queued,
             (State::Queued | State::Paused, Transition::Cancel) => State::Cancelled,
-            _ => bail!("Transición no permitida desde {}", goal.state.name()),
+            _ => bail!(GoalError::InvalidTransition),
         };
         transitions::transition(&tx, &self.project, id, previous, goal.state, "Usuario")?;
         tx.commit()?;

@@ -30,6 +30,14 @@ impl Request {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalAction {
+    Pause,
+    Resume,
+    Cancel,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Hello,
@@ -37,6 +45,31 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    ProjectOpen {
+        root: String,
+    },
+    ProjectNext {
+        after: Option<Uuid>,
+    },
+    GoalAdd {
+        project: Uuid,
+        key: Uuid,
+        objective: String,
+    },
+    GoalNext {
+        project: Uuid,
+        after: i64,
+    },
+    GoalChange {
+        project: Uuid,
+        goal: i64,
+        action: GoalAction,
+    },
+    GoalEvent {
+        project: Uuid,
+        goal: i64,
+        after: i64,
     },
     Approve {
         project: Uuid,
@@ -75,6 +108,27 @@ pub enum Reply {
         capabilities: Vec<String>,
         #[serde(default)]
         granted: Capabilities,
+    },
+    Project {
+        project: Uuid,
+        root: String,
+    },
+    Goal {
+        project: Uuid,
+        goal: i64,
+        objective: String,
+        truncated: bool,
+        state: String,
+        duplicate: bool,
+    },
+    GoalEvent {
+        project: Uuid,
+        goal: i64,
+        seq: i64,
+        created: String,
+        state: String,
+        detail: String,
+        truncated: bool,
     },
     Accepted {
         duplicate: bool,

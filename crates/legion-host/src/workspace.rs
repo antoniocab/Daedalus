@@ -1,0 +1,210 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use anyhow::Result;
+use legion::{Goal, GoalError, Store, Transition};
+use legion_protocol::{Command, ErrorCode, GoalAction, Reply};
+use uuid::Uuid;
+
+pub struct Workspace {
+    path: PathBuf,
+    store: Mutex<Option<Store>>,
+}
+
+impl Workspace {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            store: Mutex::new(None),
+        }
+    }
+
+    pub fn handle(&self, command: Command) -> Reply {
+        let Ok(mut guard) = self.store.lock() else {
+            return Reply::error(ErrorCode::StorageError);
+        };
+
+        if guard.is_none() {
+            let Ok(store) = Store::open_catalog(&self.path) else {
+                return Reply::error(ErrorCode::StorageError);
+            };
+            *guard = Some(store);
+        }
+
+        let Some(store) = guard.as_mut() else {
+            return Reply::error(ErrorCode::StorageError);
+        };
+
+        match dispatch(store, command) {
+            Ok(reply) => reply,
+            Err(error) => {
+                let code = match error.downcast_ref::<GoalError>() {
+                    Some(GoalError::Conflict) => ErrorCode::TaskConflict,
+                    Some(GoalError::Missing) => ErrorCode::UnknownTask,
+                    Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
+                    _ => ErrorCode::StorageError,
+                };
+                Reply::error(code)
+            }
+        }
+    }
+}
+
+fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
+    match command {
+        Command::ProjectOpen { root } => project_open(store, root),
+        Command::ProjectNext { after } => project_next(store, after),
+        Command::GoalAdd {
+            project,
+            key,
+            objective,
+        } => goal_add(store, project, key, objective),
+        Command::GoalNext { project, after } => goal_next(store, project, after),
+        Command::GoalChange {
+            project,
+            goal,
+            action,
+        } => goal_change(store, project, goal, action),
+        Command::GoalEvent {
+            project,
+            goal,
+            after,
+        } => goal_event(store, project, goal, after),
+        _ => Ok(Reply::error(ErrorCode::InvalidRequest)),
+    }
+}
+
+fn project_open(store: &mut Store, root: String) -> Result<Reply> {
+    let path = PathBuf::from(root);
+    if !path.is_absolute() {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    }
+
+    let Ok(canonical) = std::fs::canonicalize(path) else {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    };
+
+    if !canonical.is_dir() {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    }
+
+    let Some(root) = canonical.to_str() else {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    };
+    let root = root.to_owned();
+
+    let project = store.register_project(&canonical)?;
+    Ok(Reply::Project { project, root })
+}
+
+fn project_next(store: &mut Store, after: Option<Uuid>) -> Result<Reply> {
+    match store.next_project(after)? {
+        Some((project, root)) => Ok(Reply::Project { project, root }),
+        None => Ok(Reply::End),
+    }
+}
+
+fn goal_add(store: &mut Store, project: Uuid, key: Uuid, objective: String) -> Result<Reply> {
+    if !store.select_project(project)? {
+        return Ok(Reply::error(ErrorCode::UnknownProject));
+    }
+
+    if key.is_nil() {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    }
+
+    let objective = objective.trim();
+    if objective.is_empty() || objective.len() > 2048 {
+        return Ok(Reply::error(ErrorCode::InvalidRequest));
+    }
+
+    let key = key.to_string();
+    let (goal, created) = store.add_once(&key, objective)?;
+    Ok(goal_reply(project, goal, !created))
+}
+
+fn goal_next(store: &mut Store, project: Uuid, after: i64) -> Result<Reply> {
+    if !store.select_project(project)? {
+        return Ok(Reply::error(ErrorCode::UnknownProject));
+    }
+
+    if after < 0 {
+        return Ok(Reply::error(ErrorCode::InvalidCursor));
+    }
+
+    match store.next_goal(after)? {
+        Some(goal) => Ok(goal_reply(project, goal, false)),
+        None => Ok(Reply::End),
+    }
+}
+
+fn goal_change(store: &mut Store, project: Uuid, goal: i64, action: GoalAction) -> Result<Reply> {
+    if !store.select_project(project)? {
+        return Ok(Reply::error(ErrorCode::UnknownProject));
+    }
+
+    let transition = match action {
+        GoalAction::Pause => Transition::Pause,
+        GoalAction::Resume => Transition::Resume,
+        GoalAction::Cancel => Transition::Cancel,
+    };
+
+    let goal = store.change(goal, transition)?;
+    Ok(goal_reply(project, goal, false))
+}
+
+fn goal_event(store: &mut Store, project: Uuid, goal: i64, after: i64) -> Result<Reply> {
+    if !store.select_project(project)? {
+        return Ok(Reply::error(ErrorCode::UnknownProject));
+    }
+
+    if after < 0 {
+        return Ok(Reply::error(ErrorCode::InvalidCursor));
+    }
+
+    match store.next_event(goal, after)? {
+        Some(event) => {
+            let (detail, truncated) = preview(event.detail);
+            Ok(Reply::GoalEvent {
+                project,
+                goal,
+                seq: event.seq,
+                created: event.created,
+                state: event.state,
+                detail,
+                truncated,
+            })
+        }
+        None => Ok(Reply::End),
+    }
+}
+
+fn goal_reply(project: Uuid, goal: Goal, duplicate: bool) -> Reply {
+    let (objective, truncated) = preview(goal.objective);
+    let id = goal.id;
+    let state = goal.state.name().to_owned();
+    Reply::Goal {
+        project,
+        goal: id,
+        objective,
+        truncated,
+        state,
+        duplicate,
+    }
+}
+
+// Legacy goals and cycle receipts may exceed the frame limit. Even JSON control
+// escapes (six bytes per input byte) fit in one frame at this length.
+fn preview(mut value: String) -> (String, bool) {
+    let limit = value.floor_char_boundary(2048);
+    let truncated = limit < value.len();
+    value.truncate(limit);
+    (value, truncated)
+}
+
+#[test]
+fn preview_keeps_complete_utf8_and_flags_long_values() {
+    let text = "a".repeat(2047);
+    assert_eq!(preview(format!("{text}🦀")), (text, true));
+    assert_eq!(preview("hello".into()), ("hello".into(), false));
+}

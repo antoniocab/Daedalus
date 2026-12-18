@@ -11,6 +11,7 @@ pub enum EngineCapability {
     Git,
     Memory,
     Tasks,
+    Workspace,
     Terminal,
 }
 
