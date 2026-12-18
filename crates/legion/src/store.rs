@@ -4,7 +4,7 @@ mod transitions;
 mod workspace;
 use crate::Edge;
 use anyhow::{Context, Result, bail, ensure};
-pub use graph::Fact;
+pub use graph::{Fact, MemoryInput};
 pub use portable::ProjectData;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
@@ -331,7 +331,36 @@ impl Store {
     }
 
     pub fn memory(&self, id: i64, origin: &str, depth: u8) -> Result<Vec<Edge>> {
-        ensure!((1..=8).contains(&depth), "Usa una profundidad de 1 a 8");
+        self.read_edges(id, origin, depth, None)
+            .map(|(edges, _)| edges)
+    }
+
+    /// Keep a single graph response within the IPC frame, even for escaped text.
+    pub fn bounded_memory(&self, id: i64, origin: &str, depth: u8) -> Result<(Vec<Edge>, bool)> {
+        ensure!(
+            !origin.trim().is_empty(),
+            MemoryInput("Falta el nodo de origen")
+        );
+        ensure!(
+            self.db
+                .prepare_cached("SELECT 1 FROM goals WHERE project=? AND id=?")?
+                .exists(params![self.project, id])?,
+            GoalError::Missing
+        );
+        self.read_edges(id, origin, depth, Some(14000))
+    }
+
+    fn read_edges(
+        &self,
+        id: i64,
+        origin: &str,
+        depth: u8,
+        budget: Option<usize>,
+    ) -> Result<(Vec<Edge>, bool)> {
+        ensure!(
+            (1..=8).contains(&depth),
+            MemoryInput("Usa una profundidad de 1 a 8")
+        );
         let mut stmt = self.db.prepare(
             "WITH RECURSIVE reach(node,level) AS (
                 SELECT ?1,0 FROM goals WHERE project=?2 AND id=?3
@@ -342,15 +371,26 @@ impl Store {
              SELECT DISTINCT source,relation,target FROM evidence e JOIN reach r
              ON e.goal=?3 AND e.source=r.node WHERE r.level < ?4 ORDER BY 1,2,3",
         )?;
-        Ok(stmt
-            .query_map(params![origin, self.project, id, depth], |r| {
-                Ok(Edge {
-                    source: r.get(0)?,
-                    relation: r.get(1)?,
-                    target: r.get(2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?)
+        let rows = stmt.query_map(params![origin, self.project, id, depth], |r| {
+            Ok(Edge {
+                source: r.get(0)?,
+                relation: r.get(1)?,
+                target: r.get(2)?,
+            })
+        })?;
+        let mut edges = Vec::new();
+        let mut used = 2;
+        for row in rows {
+            let edge = row?;
+            if let Some(max) = budget {
+                used += serde_json::to_vec(&edge)?.len() + usize::from(!edges.is_empty());
+                if used > max {
+                    return Ok((edges, true));
+                }
+            }
+            edges.push(edge);
+        }
+        Ok((edges, false))
     }
 }
 

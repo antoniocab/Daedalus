@@ -12,6 +12,7 @@ use std::{
 use uuid::Uuid;
 mod handshake;
 mod permissions;
+mod project;
 mod recovery;
 mod workspace;
 

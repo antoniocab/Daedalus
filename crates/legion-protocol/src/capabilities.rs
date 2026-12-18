@@ -10,6 +10,7 @@ pub enum EngineCapability {
     Files,
     Git,
     Memory,
+    Settings,
     Tasks,
     Workspace,
     Terminal,

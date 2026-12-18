@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 pub mod capabilities;
 mod error;
+pub mod project;
 use capabilities::Capabilities;
 pub use error::ErrorCode;
 pub const VERSION: u16 = 1;
@@ -45,6 +46,14 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    Memory {
+        project: Uuid,
+        operation: project::MemoryOp,
+    },
+    Settings {
+        project: Uuid,
+        operation: project::SettingsOp,
     },
     ProjectOpen {
         root: String,
@@ -129,6 +138,31 @@ pub enum Reply {
         state: String,
         detail: String,
         truncated: bool,
+    },
+    Remembered {
+        project: Uuid,
+        id: i64,
+    },
+    Forgotten {
+        project: Uuid,
+        id: i64,
+    },
+    Facts {
+        project: Uuid,
+        facts: Vec<project::Fact>,
+    },
+    Evidence {
+        project: Uuid,
+        edges: Vec<project::Edge>,
+        truncated: bool,
+    },
+    Settings {
+        project: Uuid,
+        mode: Option<project::Mode>,
+        effort: project::Policy,
+    },
+    Saved {
+        project: Uuid,
     },
     Accepted {
         duplicate: bool,

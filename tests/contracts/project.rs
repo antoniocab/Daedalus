@@ -1,0 +1,138 @@
+use super::*;
+
+fn client(h: &Host, engine: &[&str]) -> Client {
+    let mut c = h.raw();
+    let ready = c.call(json!({"op":"negotiate","requested":{"engine":engine}}));
+    assert_eq!(ready["type"], "ready");
+    for name in engine {
+        assert!(
+            ready["granted"]["engine"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(name))
+        );
+    }
+    c
+}
+
+fn open(c: &mut Client, root: &Path) -> Uuid {
+    let reply = c.call(json!({"op":"project_open","root":root}));
+    serde_json::from_value(reply["project"].clone()).unwrap()
+}
+fn memory(project: Uuid, operation: Value) -> Value {
+    json!({"op":"memory","project":project,"operation":operation})
+}
+fn settings(project: Uuid, operation: Value) -> Value {
+    json!({"op":"settings","project":project,"operation":operation})
+}
+
+#[test]
+#[ignore = "Requiere procesos y sockets Unix"]
+fn capabilities_are_independent_and_denial_never_opens_sqlite() {
+    let h = host();
+    let p = Uuid::new_v4();
+    let remember = memory(
+        p,
+        json!({"action":"remember","source":"a","relation":"b","target":"c"}),
+    );
+    let get = settings(p, json!({"action":"get"}));
+    assert_eq!(
+        h.connect().call(remember.clone())["code"],
+        "permission_denied"
+    );
+    assert_eq!(
+        client(&h, &["workspace"]).call(get.clone())["code"],
+        "permission_denied"
+    );
+    assert_eq!(
+        client(&h, &["settings"]).call(remember.clone())["code"],
+        "permission_denied"
+    );
+    let mut c = client(&h, &["memory"]);
+    assert_eq!(c.call(get)["code"], "permission_denied");
+    assert!(!h.dir.path().join("legion.sqlite3").exists());
+    assert_eq!(c.call(remember)["code"], "unknown_project");
+}
+
+#[test]
+#[ignore = "Requiere procesos y sockets Unix"]
+fn graph_survives_restart_and_forget_is_scoped() {
+    let mut h = host();
+    let other = tempfile::tempdir().unwrap();
+    let mut c = client(&h, &["workspace", "memory"]);
+    let p = open(&mut c, h.dir.path());
+    let q = open(&mut c, other.path());
+    let remember = memory(
+        p,
+        json!({"action":"remember","source":"Daedalus","relation":"uses","target":"Legion"}),
+    );
+    let id = c.call(remember.clone())["id"].as_i64().unwrap();
+    assert_eq!(c.call(remember)["id"], id);
+    c.call(memory(
+        p,
+        json!({"action":"remember","source":"Legion","relation":"uses","target":"SQLite"}),
+    ));
+    let recall = |project, bytes: usize| {
+        memory(
+            project,
+            json!({"action":"recall","query":"Daedalus","limit":10,"hops":1,"bytes":bytes}),
+        )
+    };
+    let forget = |project| memory(project, json!({"action":"forget","id":id}));
+    assert_eq!(c.call(forget(q))["code"], "invalid_request");
+    assert_eq!(c.call(recall(q, 2048))["facts"], json!([]));
+    h.restart();
+    let mut c = client(&h, &["memory"]);
+    assert_eq!(c.call(recall(p, 14001))["code"], "invalid_request");
+    assert_eq!(c.call(recall(p, 2))["facts"], json!([]));
+    let hits = c.call(recall(p, 2048));
+    assert_eq!(hits["facts"].as_array().unwrap().len(), 2);
+    assert_eq!(hits["facts"][1]["target"], "SQLite");
+    assert_eq!(c.call(forget(p))["type"], "forgotten");
+    assert_eq!(c.call(recall(p, 2048))["facts"], json!([]));
+}
+
+#[test]
+#[ignore = "Requiere procesos y sockets Unix"]
+fn modes_effort_and_validation_are_project_scoped() {
+    let mut h = host();
+    let other = tempfile::tempdir().unwrap();
+    let mut c = client(&h, &["workspace", "settings"]);
+    let p = open(&mut c, h.dir.path());
+    let q = open(&mut c, other.path());
+    let get = |project| settings(project, json!({"action":"get"}));
+    let set = |value: Value| settings(p, json!({"action":"set_mode","value":value}));
+    let native = json!({"model":"opus","executor":"sonnet","role":"coordinate_only","effort":"high","executor_effort":"low"});
+    let mode = json!({"mode":"direct","agent":"claude","native":native});
+    let policy = json!({"automatic":true,"levels":["low","medium","high"],"executor_levels":[null,"low","medium"],"manual":{"effort":"high","executor_effort":null}});
+    assert_eq!(c.call(set(mode.clone()))["type"], "saved");
+    assert_eq!(
+        c.call(settings(p, json!({"action":"set_effort","value":policy})))["type"],
+        "saved"
+    );
+    assert_eq!(
+        c.call(set(
+            json!({"mode":"direct","agent":"codex","native":native})
+        ))["code"],
+        "invalid_request"
+    );
+    h.restart();
+    let mut c = client(&h, &["settings"]);
+    let saved = c.call(get(p));
+    assert_eq!(saved["mode"], mode);
+    assert_eq!(saved["effort"], policy);
+    let untouched = c.call(get(q));
+    assert_eq!(untouched["mode"], Value::Null);
+    assert_eq!(untouched["effort"]["automatic"], false);
+    let team = json!({"mode":"team","team":{"coordinator":"opencode","role":"participate","workers":["claude","codex"]}});
+    assert_eq!(c.call(set(team.clone()))["type"], "saved");
+    assert_eq!(c.call(get(p))["mode"], team);
+    assert_eq!(c.call(get(p))["effort"], policy);
+}
+
+#[test]
+fn rejects_malformed_effort_before_dispatch() {
+    let value = json!({"automatic":true,"levels":["low","high"],"manual":{}});
+    let request = settings(Uuid::new_v4(), json!({"action":"set_effort","value":value}));
+    assert!(serde_json::from_value::<legion_protocol::Command>(request).is_err());
+}

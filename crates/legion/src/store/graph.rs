@@ -16,6 +16,16 @@ pub struct Fact {
     pub goal: Option<i64>,
     pub state: String,
 }
+/// Invalid graph input, distinguishable from a database failure.
+#[derive(Debug)]
+pub struct MemoryInput(pub(super) &'static str);
+impl std::fmt::Display for MemoryInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for MemoryInput {}
+
 const SELECT: &str =
     "SELECT f.id,f.source,f.relation,f.target,f.created,f.goal,coalesce(g.state,'usuario')
  FROM facts f LEFT JOIN goals g ON g.project=f.project AND g.id=f.goal ";
@@ -32,7 +42,7 @@ fn fact(r: &Row<'_>) -> rusqlite::Result<Fact> {
 }
 
 fn search_terms(text: &str) -> Result<String> {
-    ensure!(text.len() <= 4096, "Consulta demasiado larga");
+    ensure!(text.len() <= 4096, MemoryInput("Consulta demasiado larga"));
     let mut seen = HashSet::new();
     let terms: Vec<_> = text
         .split(|ch: char| !ch.is_alphanumeric())
@@ -67,7 +77,10 @@ fn search_terms(text: &str) -> Result<String> {
         .take(16)
         .map(|s| format!("\"{s}\""))
         .collect();
-    ensure!(!terms.is_empty(), "Indica términos de búsqueda");
+    ensure!(
+        !terms.is_empty(),
+        MemoryInput("Indica términos de búsqueda")
+    );
     Ok(terms.join(" OR "))
 }
 
@@ -78,7 +91,7 @@ impl Store {
         for (s, max) in [(source, 256), (relation, 80), (target, 2048)] {
             ensure!(
                 !s.is_empty() && s.len() <= max && !s.chars().any(char::is_control),
-                "Campo vacío, demasiado largo o con caracteres de control"
+                MemoryInput("Campo vacío, demasiado largo o con caracteres de control")
             );
         }
         let tx = self.db.transaction()?;
@@ -97,7 +110,7 @@ impl Store {
                 "DELETE FROM facts WHERE project=? AND id=?",
                 params![self.project, id]
             )? == 1,
-            "Recuerdo no encontrado en este proyecto"
+            MemoryInput("Recuerdo no encontrado en este proyecto")
         );
         Ok(())
     }
@@ -105,7 +118,7 @@ impl Store {
     pub fn recall(&self, query: &str, hops: u8, limit: usize, bytes: usize) -> Result<Vec<Fact>> {
         ensure!(
             hops <= 2 && (1..=64).contains(&limit) && (2..=32768).contains(&bytes),
-            "Usa 0–2 saltos, 1–64 resultados y 2–32768 bytes"
+            MemoryInput("Usa 0–2 saltos, 1–64 resultados y 2–32768 bytes")
         );
         let terms = search_terms(query)?;
         let tx = self.db.unchecked_transaction()?;

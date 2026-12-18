@@ -1,3 +1,4 @@
+mod project;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -42,6 +43,7 @@ impl Workspace {
                     Some(GoalError::Conflict) => ErrorCode::TaskConflict,
                     Some(GoalError::Missing) => ErrorCode::UnknownTask,
                     Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
+                    _ if error.is::<legion::MemoryInput>() => ErrorCode::InvalidRequest,
                     _ => ErrorCode::StorageError,
                 };
                 Reply::error(code)
@@ -52,6 +54,8 @@ impl Workspace {
 
 fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
     match command {
+        Command::Memory { project, operation } => project::memory(store, project, operation),
+        Command::Settings { project, operation } => project::settings(store, project, operation),
         Command::ProjectOpen { root } => project_open(store, root),
         Command::ProjectNext { after } => project_next(store, after),
         Command::GoalAdd {

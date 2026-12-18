@@ -71,7 +71,11 @@ fn serve(
             let granted = match req.command {
                 Command::Hello => offered,
                 Command::Negotiate { requested, proof } => {
-                    offered.engine.insert(EngineCapability::Workspace);
+                    offered.engine.extend([
+                        EngineCapability::Workspace,
+                        EngineCapability::Memory,
+                        EngineCapability::Settings,
+                    ]);
                     if let Some(key) = proof {
                         let mut once = ticket.lock().unwrap();
                         if *once != Some(key) {
@@ -107,6 +111,22 @@ fn serve(
                     .map(String::from),
                 );
             }
+            if granted.engine.contains(&EngineCapability::Memory) {
+                capabilities.extend(
+                    [
+                        "memory.remember",
+                        "memory.recall",
+                        "memory.forget",
+                        "memory.evidence",
+                    ]
+                    .map(String::from),
+                );
+            }
+            if granted.engine.contains(&EngineCapability::Settings) {
+                capabilities.extend(
+                    ["settings.get", "settings.set_mode", "settings.set_effort"].map(String::from),
+                );
+            }
             reply(Reply::Ready {
                 pid: std::process::id(),
                 capabilities,
@@ -121,6 +141,8 @@ fn serve(
             break;
         };
         let required = match req.command {
+            Command::Memory { .. } => EngineCapability::Memory,
+            Command::Settings { .. } => EngineCapability::Settings,
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::ProjectOpen { .. }
             | Command::ProjectNext { .. }
@@ -140,7 +162,9 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
-            command @ (Command::ProjectOpen { .. }
+            command @ (Command::Memory { .. }
+            | Command::Settings { .. }
+            | Command::ProjectOpen { .. }
             | Command::ProjectNext { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
