@@ -216,10 +216,11 @@ Legion associates each project folder with a UUID. If you move a folder, use `ba
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked -- --include-ignored
+cargo build --workspace --locked
+cargo test --workspace --locked -- --include-ignored --test-threads=1
 ```
 
-The final command includes the Node and Git pilot and the macOS isolation tests that use Python 3. These tests run without model calls. Omit `-- --include-ignored` for the default Rust suite.
+The CLI contract tests use both debug binaries. The final command includes the Node and Git pilot and the macOS isolation tests that use Python 3. These tests run without model calls. Omit `-- --include-ignored --test-threads=1` for the default Rust suite.
 
 ## Try the design
 
@@ -263,9 +264,28 @@ Ask why the clock format changed. In the planned experience, the graph connects 
 
 ## Project status
 
-The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace and persistent chat are in development.
+The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace and persistent chat are planned.
 
-The AppKit diagnostic window and CLI connect to the same Rust process through a private Unix socket. The diagnostic app bundles its helper. D-017.2-A adds typed protocol errors, and B1 coordinates SQLite access between the host and CLI. Live agent cycles and chat integration are still separate from this diagnostic API. [Local API and recovery tests (Spanish)](piloto/IPC.md)
+### Legion Host on macOS · D-017.2 through B5
+
+The CLI can work with a database that a running host owns. It negotiates access over a private Unix socket to manage goals, read history, search or edit graph memory, and configure agents and effort. The host saves each goal state change and its event in one SQLite transaction.
+
+When the host is offline, the CLI can open the database under a shared lock. While the host holds the exclusive lock, commands that still require offline access, such as `cycle`, return `profile_busy`. For a custom profile, pass `--host-profile PATH` and add `--db FILE` if you selected a different database from the profile default. This option requires a running host.
+
+After [building the debug binaries](#development), run the whole block from the repository root. It creates a temporary profile and a goal without calling a model. The helper exits after a short idle period.
+
+```sh
+profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
+  ./target/debug/legion ipc --profile "$profile" &&
+  ./target/debug/legion --host-profile "$profile" goal add "Demo" --key demo &&
+  ./target/debug/legion --host-profile "$profile" goal list
+```
+
+**Next steps.** Work on persistent chat will resume after the host enforces permissions for real changes and passes recovery tests with simulated agents. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+
+### AppKit diagnostics
+
+The [diagnostic window (Spanish)](piloto/IPC.md) bundles its own helper. Use it to check the connection and resume a test event stream. Diagnostic permissions cannot authorize a patch.
 
 With Rust and Apple's development tools installed, build the window from the repository root and compare its PID with the CLI output.
 

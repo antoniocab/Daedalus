@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 17 · 17 de diciembre de 2026**\
+**Revisión 18 · 18 de diciembre de 2026**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017](piloto/IPC.md) validado con tareas de diagnóstico en macOS. Distribución final pendiente. [Guía de uso](README.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) completado hasta B5. Quedan C y D antes de retomar el chat persistente. Distribución final pendiente. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -125,8 +125,8 @@ Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
                    Ejecutores y pruebas de Legion
 ```
 
-- **Un propietario de la cola.** El cliente arranca un proceso local de Legion bajo la cuenta del usuario. La CLI de diagnóstico usa el mismo contrato. El motor controla la base de datos, los bloqueos y los procesos hijos. Evitar lanzar dos propietarios para el mismo perfil.
-- **Canal privado.** Propuesta de transporte local con sockets Unix en macOS y Linux y tuberías con nombre en Windows, restringidos a la cuenta y la sesión. Los clientes negocian versión y capacidades antes de escribir. No hay un puerto HTTP de la aplicación.
+- **Un propietario de la cola.** El cliente arranca un proceso local de Legion bajo la cuenta del usuario. La CLI negocia las capacidades del host para gestionar objetivos, memoria y ajustes. El motor controla la base de datos, los bloqueos y los procesos hijos. Evitar lanzar dos propietarios para el mismo perfil.
+- **Canal privado.** En macOS ya se usa un socket Unix privado. Se prevé validar el mismo transporte en Linux y usar tuberías con nombre en Windows. Los clientes negocian versión y capacidades antes de escribir. No hay un puerto HTTP de la aplicación.
 - **Coordinador externo opcional.** Si se elige la CLI de OpenCode como coordinador, esta inicia el puente de Legion mediante [entrada y salida estándar](https://opencode.ai/docs/mcp-servers/). El puente valida la identidad de sesión y reenvía solicitudes acotadas al motor. No hereda los permisos del cliente de escritorio. Los ejecutores no reciben capacidad de delegación recursiva.
 - **Coordinación directa.** El motor también puede entregar el contexto a un modelo por API, validar sus llamadas a herramientas y devolverle resultados. Este camino funciona sin OpenCode ni un servidor MCP externo. Ambos caminos utilizan las mismas políticas y el mismo registro de operaciones.
 - **Historial.** Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.
@@ -273,7 +273,7 @@ Al configurar un destino, registrar por modelo el uso de herramientas, visión, 
 
 **Modo por proyecto.** En Proyecto → Equipo se elegirá entre **Directo** y **Equipo**. En Directo solo se muestra un selector de agente. El proyecto puede usar exclusivamente Claude Code, Codex, Antigravity u OpenCode. No hace falta una API de coordinación. Legion no reparte tareas, no cambia de agente automáticamente ni copia la conversación a otro proveedor. La herramienta seleccionada conserva sus propios permisos. Si falta el ejecutable, se muestra cómo configurarlo. La CLI actual hereda la terminal. La integración nativa del chat queda pendiente.
 
-**Esfuerzo por proyecto.** El selector Manual / Automático conserva los ajustes de ambos modos. En automático, tres niveles de complejidad determinan el esfuerzo del modelo principal y, si existe, del ejecutor. La vista previa muestra el motivo y permite cambiar un nivel solo para ese encargo. El historial conserva la decisión en las rutas gestionadas por Legion. En el chat de terminal, el cálculo se realiza con el mensaje inicial de la sesión. La futura interfaz nativa podrá recalcularlo al enviar cada tarea. [Comandos y límites actuales](README.md#esfuerzo-por-proyecto).
+**Esfuerzo por proyecto.** El selector Manual / Automático conserva los ajustes de ambos modos. En automático, tres niveles de complejidad determinan el esfuerzo del modelo principal y, si existe, del ejecutor. La vista previa muestra el motivo y permite cambiar un nivel solo para ese encargo. El historial conserva la decisión en las rutas gestionadas por Legion. En el chat de terminal, el cálculo se realiza con el mensaje inicial de la sesión. La futura interfaz nativa podrá recalcularlo al enviar cada tarea. [Comandos y límites actuales](README.es.md#esfuerzo-por-proyecto).
 
 **Directo con roles nativos.** Al elegir Solo Claude, el usuario puede mantener los ajustes originales, elegir modelo principal o añadir un ejecutor. Opus puede coordinar y Sonnet ejecutar dentro de una única sesión de Claude Code. El control de participación permite pedir que el principal también implemente. Se configura mediante el comando `mode direct claude --model opus --executor sonnet`. Cada rol admite su propio esfuerzo. En modo de un solo modelo se ocultan el segundo selector y el control de participación. El chat individual deshabilita Agent. La CLI permite probar ambos perfiles con `claude-test`. [Resultados verificados](piloto/CLAUDE.md). Las demás CLI conservan el modo directo básico.
 
@@ -483,18 +483,37 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
-El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnostic/main.swift) prueban el protocolo v1 con una comprobación de integridad del registro de diagnóstico. El auxiliar se distribuye dentro de la aplicación de prueba con firma local. Sigue pendiente conectar el chat y las tareas reales del motor. El canal de diagnóstico carece de operaciones de aprobación o ejecución de agentes.
+El [ensayo reproducible](piloto/IPC.md) y el [cliente AppKit](apps/macos/Diagnostic/main.swift) prueban el protocolo v1 con una comprobación de integridad del registro de diagnóstico. El auxiliar se distribuye dentro de la aplicación de prueba con firma local. La CLI ya gestiona objetivos de proyecto mediante el host. Siguen pendientes la ejecución de agentes a través del host y el chat persistente. El canal de diagnóstico carece de operaciones de aprobación o ejecución de agentes.
 
 - [x] **Contrato.** Definir en `legion-protocol` los comandos, respuestas, errores y eventos versionados. Incluir identificadores de petición, proyecto, hilo y tarea cuando corresponda, secuencia y hora. Negociar capacidades y rechazar versiones incompatibles antes de escribir.
 - [x] **Primer ensayo en macOS.** Crear `legion-host` y un cliente de diagnóstico. Arrancar el auxiliar, consultar capacidades por un socket Unix privado y cerrarlo sin modelo, credenciales ni red. Usar el mismo contrato desde la CLI y la ventana mínima.
 - [x] **Operación y recuperación con tareas de diagnóstico.** Probar dos clientes, dos proyectos, transmisión progresiva de eventos, cancelación, desconexión y lectura desde la última secuencia. Simular una caída y una petición duplicada. Verificar que la misma tarea solo se ejecuta una vez y que una sesión sin permiso no puede aprobar cambios.
 - [ ] **Distribución por plataforma.** Comprobar el [ciclo de vida del auxiliar](#instalación-y-ciclo-de-vida-de-legion--d-017) en una cuenta limpia sin herramientas de desarrollo. Ensayar instalación, cierre en ambos modos, recuperación, actualización y desinstalación. Repetir con sockets Unix en Linux y tuberías con nombre en Windows al disponer de sus clientes. Registrar los resultados por sistema.
 
-La prueba local de macOS permite avanzar a D-018. La aceptación del empaquetado seguirá abierta en cada plataforma hasta completar su ensayo de instalación.
+La aceptación del empaquetado seguirá abierta en cada plataforma hasta completar su ensayo de instalación.
 
 #### D-017.1 · Contrato y aislamiento del transporte local
 
-**Implementado para diagnóstico local en macOS.** El [contrato](piloto/IPC.md) distingue motor, escritorio y permisos de sesión, conserva el saludo v1 y aísla el socket Unix tras `Transport`. La CLI prueba la reanudación con `ipc --check-stream`. Las [pruebas de contrato](tests/contracts/) cubren versión, idempotencia, denegación, dos clientes, cancelación y recuperación. El permiso de diagnóstico solo reconoce tareas de prueba terminadas. No autoriza parches ni operaciones de Git. La propiedad única cubre la cola de diagnóstico. La migración de operaciones de proyecto al host y la autenticación remota son trabajos posteriores. Este hito no abre puertos ni instala Legion Server.
+**Implementado para diagnóstico local en macOS.** El [contrato](piloto/IPC.md) distingue motor, escritorio y permisos de sesión, conserva el saludo v1 y aísla el socket Unix tras `Transport`. La CLI prueba la reanudación con `ipc --check-stream`. Las [pruebas de contrato](tests/contracts/) cubren versión, idempotencia, denegación, dos clientes, cancelación y recuperación. El permiso de diagnóstico solo reconoce tareas de prueba terminadas. No autoriza parches ni operaciones de Git. D-017.2 amplía la propiedad exclusiva a la base del proyecto. La autenticación remota queda para Legion Server. Este hito no abre puertos ni instala Legion Server.
+
+#### D-017.2 · Operaciones de proyecto en Legion Host
+
+**Estado en macOS.** A y B1–B5 superan las pruebas locales. D-018 sigue en pausa hasta cerrar C y D. La ventana AppKit continúa siendo un cliente de diagnóstico.
+
+| Bloque | Estado | Qué se comprueba |
+|---|---|---|
+| A · Errores tipados | Hecho | `ErrorCode` conserva los códigos en `snake_case` del protocolo v1. |
+| B1 · Propiedad de SQLite | Hecho | El host mantiene el bloqueo exclusivo de la base. Los comandos en frío adquieren un bloqueo compartido antes de abrirla o migrarla. |
+| B2 · Estado y eventos | Hecho | SQLite confirma el cambio de estado y su evento en la misma transacción. Si el evento falla o se omite, se revierte el cambio. |
+| B3 · Proyectos y objetivos | Hecho | Dos clientes pueden abrir proyectos, crear objetivos con claves de idempotencia, pausarlos, reanudarlos, cancelarlos y leer eventos por secuencia. |
+| B4 · Memoria y configuración | Hecho | El host negocia por separado el acceso al grafo y a los ajustes de equipo y esfuerzo. Los datos se aíslan por proyecto. |
+| B5 · CLI conectada | Hecho | La CLI usa el socket del host activo, verifica la base elegida y conserva las claves de texto al volver al modo en frío. Detecta ediciones concurrentes de la política de esfuerzo. |
+| C · Permisos reales | Pendiente | Comprobar por separado los permisos para aprobar, aplicar, crear commits y publicar. Denegar cada operación sin efectos y reconciliar los archivos si falla la aplicación de un parche. |
+| D · Recuperación con agentes simulados | Pendiente | Cancelar, desconectar, reanudar desde la última secuencia y reiniciar tras una caída. Repetir la petición sin duplicar la ejecución ni sus efectos, sin red ni credenciales. |
+
+**Límite actual.** La transacción de B2 protege SQLite. Si el proceso cae después de escribir un archivo y antes de confirmar la transacción, queda por verificar el estado del archivo antes de reintentar. Hasta conectar el ciclo al host, la CLI devuelve `profile_busy` para los ciclos y otras operaciones exclusivas en frío cuando la base está ocupada.
+
+**Verificación.** En macOS, la revisión `575143e` superó 98 pruebas, incluidas las 17 de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

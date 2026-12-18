@@ -10,7 +10,7 @@
 
 Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.
 
-Cada proyecto tiene su pestaña, sus conversaciones, su terminal y su memoria. El chat es la vista habitual. Pulsa un archivo de texto en **Archivos** para editarlo y vuelve al mismo hilo al terminar. Las diferencias solo aparecen en **Git**.
+En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, su terminal y su memoria. El chat es la vista habitual. Pulsa un archivo de texto en **Archivos** para editarlo y vuelve al mismo hilo al terminar. Las diferencias solo aparecen en **Git**.
 
 ## Legion 0.1.0-dev · Primer arranque
 
@@ -208,10 +208,11 @@ Legion vincula cada carpeta con un UUID. Si la mueves, usa `backup list` y luego
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked -- --include-ignored
+cargo build --workspace --locked
+cargo test --workspace --locked -- --include-ignored --test-threads=1
 ```
 
-El último comando incluye el piloto con Node y Git y las pruebas de aislamiento de macOS con Python 3, sin llamadas a modelos. Para probar únicamente el código Rust y los lanzadores simulados omite `-- --include-ignored`.
+Los contratos de la CLI usan los dos binarios de depuración. El último comando incluye el piloto con Node y Git y las pruebas de aislamiento de macOS con Python 3, sin llamadas a modelos. Para probar únicamente el código Rust y los lanzadores simulados omite `-- --include-ignored --test-threads=1`.
 
 ## Probar el diseño
 
@@ -257,7 +258,26 @@ Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará 
 
 El [núcleo de Legion](crates/legion/src/lib.rs) y su [CLI](crates/legion-cli/src/main.rs) funcionan en macOS Apple Silicon. Ya se pueden probar los ciclos con aprobación, Project Discovery, la memoria de grafos y las copias cifradas. Windows y Linux quedan por verificar.
 
-**D-017.1 · Diagnóstico local y negociación de permisos en macOS.** Una ventana AppKit y la CLI consultan el mismo proceso Rust por un socket Unix privado. El [ensayo y contrato de la API local](piloto/IPC.md) cubre el arranque, la recuperación y el cierre. La aplicación de diagnóstico incluye su auxiliar. El chat y los ciclos de agentes siguen fuera de esta API. La [hoja de ruta](PLAN.md#8-hoja-de-ruta-y-criterios-de-entrega) detalla las siguientes entregas.
+### Legion Host en macOS · D-017.2 hasta B5
+
+La CLI puede trabajar con la misma base que un host activo. Para gestionar objetivos, consultar el historial, buscar o editar recuerdos y configurar agentes y esfuerzo, negocia permisos por un socket Unix privado. El host guarda cada cambio de estado del objetivo y su evento en una sola transacción SQLite.
+
+Sin un host activo, la CLI puede abrir la base con un bloqueo compartido. Si el host tiene el bloqueo exclusivo, las operaciones aún pendientes de migración, como `cycle`, devuelven `profile_busy`. Para un perfil personalizado, usa `--host-profile RUTA` y añade `--db ARCHIVO` si elegiste una base distinta de la predeterminada del perfil. Esta opción exige que el host esté activo.
+
+Tras [compilar los binarios de depuración](#desarrollo), ejecuta el bloque completo desde la raíz. Crea un perfil temporal y un objetivo sin invocar modelos. El auxiliar se cierra tras un breve periodo de inactividad.
+
+```sh
+profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
+  ./target/debug/legion ipc --profile "$profile" &&
+  ./target/debug/legion --host-profile "$profile" goal add "Demo" --key demo &&
+  ./target/debug/legion --host-profile "$profile" goal list
+```
+
+**Próximos pasos.** Antes de retomar el chat persistente, faltan los permisos para aplicar cambios reales y las pruebas de recuperación con agentes simulados. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+
+### Diagnóstico con AppKit
+
+La [ventana de diagnóstico](piloto/IPC.md) incluye su propio auxiliar. Permite comprobar la conexión y reanudar eventos de prueba. Los permisos de diagnóstico no autorizan la aplicación de parches.
 
 Desde la raíz, con Rust y las herramientas de desarrollo de Apple instaladas, puedes compilar la ventana y comparar el PID que muestra con el de la CLI.
 
