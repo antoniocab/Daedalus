@@ -1,0 +1,323 @@
+use crate::{Action, GoalCmd, show};
+use anyhow::{Result, bail, ensure};
+use legion_host::unix::Live;
+use legion_protocol::{Command, GoalAction, Reply, project::MemoryOp};
+use serde_json::json;
+
+fn goal_json(goal: i64, objective: &str, state: &str) -> serde_json::Value {
+    json!({
+        "id": goal,
+        "objective": objective,
+        "state": state
+    })
+}
+
+fn goal_reply(
+    reply: Reply,
+    project: uuid::Uuid,
+    expected: Option<i64>,
+) -> Result<serde_json::Value> {
+    match reply {
+        Reply::Goal {
+            project: reply_project,
+            goal,
+            objective,
+            state,
+            truncated,
+            ..
+        } => {
+            ensure!(
+                reply_project == project,
+                "El proyecto de la respuesta no coincide"
+            );
+            if let Some(expected) = expected {
+                ensure!(goal == expected, "El objetivo de la respuesta no coincide");
+            }
+            if truncated {
+                eprintln!("Advertencia: respuesta truncada");
+            }
+            Ok(goal_json(goal, &objective, &state))
+        }
+        _ => bail!("Respuesta inesperada del servidor"),
+    }
+}
+
+fn change_goal(
+    client: &mut Live,
+    project: uuid::Uuid,
+    goal: i64,
+    action: GoalAction,
+) -> Result<()> {
+    let reply = client.call(Command::GoalChange {
+        project,
+        goal,
+        action,
+    })?;
+    show(&goal_reply(reply, project, Some(goal))?)
+}
+
+fn list_goals(client: &mut Live, project: uuid::Uuid) -> Result<Vec<serde_json::Value>> {
+    let mut goals = Vec::new();
+    let mut after = 0_i64;
+
+    loop {
+        match client.call(Command::GoalNext { project, after })? {
+            Reply::End => break,
+            Reply::Goal {
+                project: reply_project,
+                goal,
+                objective,
+                state,
+                truncated,
+                ..
+            } => {
+                ensure!(
+                    reply_project == project,
+                    "El proyecto de la respuesta no coincide"
+                );
+                ensure!(
+                    goal > after,
+                    "Los identificadores de objetivo no son estrictamente crecientes"
+                );
+                if truncated {
+                    eprintln!("Advertencia: respuesta truncada");
+                }
+                goals.push(goal_json(goal, &objective, &state));
+                after = goal;
+            }
+            _ => bail!("Respuesta inesperada del servidor"),
+        }
+    }
+
+    goals.reverse();
+    Ok(goals)
+}
+
+fn history(client: &mut Live, project: uuid::Uuid, goal: i64) -> Result<Vec<serde_json::Value>> {
+    let mut events = Vec::new();
+    let mut after = 0_i64;
+
+    loop {
+        match client.call(Command::GoalEvent {
+            project,
+            goal,
+            after,
+        })? {
+            Reply::End => break,
+            Reply::GoalEvent {
+                project: reply_project,
+                goal: reply_goal,
+                seq,
+                created,
+                state,
+                detail,
+                truncated,
+            } => {
+                ensure!(
+                    reply_project == project,
+                    "El proyecto de la respuesta no coincide"
+                );
+                ensure!(
+                    reply_goal == goal,
+                    "El objetivo de la respuesta no coincide"
+                );
+                ensure!(
+                    seq > after,
+                    "La secuencia de eventos no es estrictamente creciente"
+                );
+                if truncated {
+                    eprintln!("El evento {seq} se muestra truncado");
+                }
+                events.push(json!({
+                    "seq": seq,
+                    "created": created,
+                    "state": state,
+                    "detail": detail
+                }));
+                after = seq;
+            }
+            _ => bail!("Respuesta inesperada del servidor"),
+        }
+    }
+
+    Ok(events)
+}
+
+pub(super) fn run(client: &mut Live, action: Action) -> Result<()> {
+    let project = client.project();
+
+    match action {
+        Action::Goal(cmd) => match cmd {
+            GoalCmd::Add { objective, key } => {
+                let key = key.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                let reply = client.call(Command::GoalCreate {
+                    project,
+                    key,
+                    objective,
+                })?;
+                show(&goal_reply(reply, project, None)?)
+            }
+            GoalCmd::Pause { id } => change_goal(client, project, id, GoalAction::Pause),
+            GoalCmd::Resume { id } => change_goal(client, project, id, GoalAction::Resume),
+            GoalCmd::Cancel { id } => change_goal(client, project, id, GoalAction::Cancel),
+            GoalCmd::List => {
+                let goals = list_goals(client, project)?;
+                show(&goals)
+            }
+        },
+        Action::History { id } => {
+            let events = history(client, project, id)?;
+            show(&events)
+        }
+        Action::Remember {
+            source,
+            relation,
+            target,
+        } => {
+            let reply = client.call(Command::Memory {
+                project,
+                operation: MemoryOp::Remember {
+                    source,
+                    relation,
+                    target,
+                },
+            })?;
+
+            match reply {
+                Reply::Remembered {
+                    project: reply_project,
+                    id,
+                } => {
+                    ensure!(
+                        reply_project == project,
+                        "El proyecto de la respuesta no coincide"
+                    );
+                    show(&id)
+                }
+                _ => bail!("Respuesta inesperada del servidor"),
+            }
+        }
+        Action::Forget { id } => {
+            let reply = client.call(Command::Memory {
+                project,
+                operation: MemoryOp::Forget { id },
+            })?;
+
+            match reply {
+                Reply::Forgotten {
+                    project: reply_project,
+                    id: reply_id,
+                } => {
+                    ensure!(
+                        reply_project == project,
+                        "El proyecto de la respuesta no coincide"
+                    );
+                    ensure!(
+                        reply_id == id,
+                        "El identificador de la respuesta no coincide"
+                    );
+                    Ok(())
+                }
+                _ => bail!("Respuesta inesperada del servidor"),
+            }
+        }
+        Action::Recall {
+            query,
+            hops,
+            limit,
+            bytes,
+        } => {
+            let limit = u8::try_from(limit)
+                .map_err(|_| anyhow::anyhow!("El límite está fuera de rango"))?;
+            let bytes = u16::try_from(bytes)
+                .map_err(|_| anyhow::anyhow!("El tamaño en bytes está fuera de rango"))?;
+
+            let reply = client.call(Command::Memory {
+                project,
+                operation: MemoryOp::Recall {
+                    query,
+                    hops,
+                    limit,
+                    bytes,
+                },
+            })?;
+
+            match reply {
+                Reply::Facts {
+                    project: reply_project,
+                    facts,
+                } => {
+                    ensure!(
+                        reply_project == project,
+                        "El proyecto de la respuesta no coincide"
+                    );
+                    let line = serde_json::to_string(&facts)?;
+                    println!("{line}");
+                    Ok(())
+                }
+                _ => bail!("Respuesta inesperada del servidor"),
+            }
+        }
+        Action::Memory { id, origin, depth } => {
+            let reply = client.call(Command::Memory {
+                project,
+                operation: MemoryOp::Evidence {
+                    goal: id,
+                    origin,
+                    depth,
+                },
+            })?;
+
+            match reply {
+                Reply::Evidence {
+                    project: reply_project,
+                    edges,
+                    truncated,
+                } => {
+                    ensure!(
+                        reply_project == project,
+                        "El proyecto de la respuesta no coincide"
+                    );
+                    if truncated {
+                        eprintln!("Advertencia: la evidencia está truncada");
+                    }
+                    show(&edges)
+                }
+                _ => bail!("Respuesta inesperada del servidor"),
+            }
+        }
+        _ => bail!("Operación no disponible"),
+    }
+}
+
+pub(super) fn dispatch(
+    db: &std::path::Path,
+    profile: Option<&std::path::Path>,
+    root: &std::path::Path,
+    action: Action,
+) -> Result<()> {
+    use crate::settings;
+    use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
+    let mut requested = Capabilities::default();
+    requested.engine.insert(Cap::Workspace);
+    match &action {
+        Action::Goal(_) | Action::History { .. } => {}
+        Action::Remember { .. }
+        | Action::Recall { .. }
+        | Action::Forget { .. }
+        | Action::Memory { .. } => {
+            requested.engine.insert(Cap::Memory);
+        }
+        Action::Mode(_) | Action::Chat { .. } | Action::Effort(_) => {
+            requested.engine.insert(Cap::Settings);
+        }
+        _ => return Err(legion_protocol::ErrorCode::ProfileBusy.into()),
+    }
+    let mut client = Live::open(db, profile, root, requested)?;
+    match action {
+        Action::Mode(_) | Action::Chat { .. } | Action::Effort(_) => {
+            settings::run(settings::Config::Host(client), action, root)
+        }
+        _ => run(&mut client, action),
+    }
+}

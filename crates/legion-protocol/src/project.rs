@@ -30,6 +30,7 @@ pub enum SettingsOp {
     Get,
     SetMode { value: Mode },
     SetEffort { value: Policy },
+    CompareEffort { expected: Policy, value: Policy },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -63,7 +63,7 @@ pub fn private_dir(path: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn selected_db(profile: &Path, db: Option<&Path>) -> Result<PathBuf> {
+pub fn selected_db(profile: &Path, db: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = db {
         return normalize(path);
     }
@@ -75,28 +75,34 @@ fn selected_db(profile: &Path, db: Option<&Path>) -> Result<PathBuf> {
     }
     normalize(&profile.join("legion.sqlite3"))
 }
+fn existing(profile: &Path, selected: &Path) -> Result<Option<UnixStream>> {
+    let socket = profile.join(SOCKET);
+    if socket.try_exists()? {
+        let meta = socket.symlink_metadata()?;
+        ensure!(
+            meta.file_type().is_socket() && meta.uid() == rustix::process::geteuid().as_raw(),
+            "Socket inválido"
+        );
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            let active = fs::read_link(profile.join(MARKER))?;
+            ensure!(
+                active == lock_path(selected),
+                "El perfil activo pertenece a otra base de datos"
+            );
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+            return Ok(Some(stream));
+        }
+    }
+    Ok(None)
+}
 fn connect(profile: &Path, db: Option<&Path>) -> Result<UnixStream> {
     private_dir(profile)?;
-    let socket = profile.join(SOCKET);
     let selected = selected_db(profile, db)?;
     let mut child: Option<std::process::Child> = None;
     for _ in 0..100 {
-        if socket.try_exists()? {
-            let meta = socket.symlink_metadata()?;
-            ensure!(
-                meta.file_type().is_socket() && meta.uid() == rustix::process::geteuid().as_raw(),
-                "Socket inválido"
-            );
-            if let Ok(stream) = UnixStream::connect(&socket) {
-                let active = fs::read_link(profile.join(MARKER))?;
-                ensure!(
-                    active == lock_path(&selected),
-                    "El perfil activo pertenece a otra base de datos"
-                );
-                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-                stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-                return Ok(stream);
-            }
+        if let Some(stream) = existing(profile, &selected)? {
+            return Ok(stream);
         }
         if child.is_none() {
             let exe = std::env::current_exe()?.with_file_name("legion-host");
@@ -196,9 +202,25 @@ impl Transport for Local {
     fn accept(&self) -> io::Result<Option<UnixStream>> {
         match self.listener.accept() {
             Ok((s, _)) => {
-                s.set_nonblocking(false)?;
-                s.set_read_timeout(Some(Duration::from_secs(5)))?;
-                s.set_write_timeout(Some(Duration::from_secs(5)))?;
+                // A peer may disconnect before accept. On macOS setting socket
+                // options can then fail with EINVAL. Discard only that session.
+                let timeout = Some(Duration::from_secs(5));
+                if let Err(e) = s
+                    .set_nonblocking(false)
+                    .and_then(|_| s.set_read_timeout(timeout))
+                    .and_then(|_| s.set_write_timeout(timeout))
+                {
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::InvalidInput
+                            | ErrorKind::NotConnected
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::BrokenPipe
+                    ) {
+                        return Ok(None);
+                    }
+                    return Err(e);
+                }
                 Ok(Some(s))
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
@@ -303,4 +325,86 @@ pub fn diagnose(profile: &Path, db: Option<&Path>, check_stream: bool) -> Result
         eprintln!("Secuencia recuperada sin duplicados · {after}");
     }
     Ok(ready)
+}
+
+/// Client of an already running host. Never spawn a process or retry a command.
+pub struct Live {
+    stream: BufReader<UnixStream>,
+    project: Uuid,
+}
+
+impl Live {
+    pub fn open(
+        db: &Path,
+        profile: Option<&Path>,
+        root: &Path,
+        requested: Capabilities,
+    ) -> Result<Self> {
+        use legion_protocol::ErrorCode;
+        let db = normalize(db)?;
+        let parent = db.parent().ok_or(ErrorCode::ProfileBusy)?;
+        let mut candidates = match profile {
+            Some(path) => vec![path.to_owned()],
+            None => vec![parent.join("ipc"), parent.to_owned()],
+        };
+        if profile.is_none()
+            && let Ok(default) = default_db()
+        {
+            candidates.push(default.with_file_name("ipc"));
+        }
+        let mut found = None;
+        for path in candidates {
+            if !path.join(SOCKET).try_exists()? {
+                continue;
+            }
+            if fs::read_link(path.join(MARKER)).ok().as_ref() != Some(&lock_path(&db)) {
+                ensure!(
+                    profile.is_none(),
+                    "El perfil activo pertenece a otra base de datos"
+                );
+                continue;
+            }
+            private_dir(&path)?;
+            if let Some(stream) = existing(&path, &db)? {
+                found = Some(stream);
+                break;
+            }
+        }
+        let mut stream = BufReader::new(found.ok_or(ErrorCode::ProfileBusy)?);
+        let ready = call(
+            &mut stream,
+            Command::Negotiate {
+                requested: requested.clone(),
+                proof: None,
+            },
+        )?;
+        match ready.result {
+            Reply::Ready { granted, .. } if granted == requested => {}
+            Reply::Error { code } => return Err(code.into()),
+            _ => return Err(ErrorCode::PermissionDenied.into()),
+        }
+        let root = root
+            .canonicalize()?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| ErrorCode::InvalidRequest)?;
+        let project = match call(&mut stream, Command::ProjectOpen { root: root.clone() })?.result {
+            Reply::Project {
+                project,
+                root: actual,
+            } if actual == root => project,
+            Reply::Error { code } => return Err(code.into()),
+            _ => anyhow::bail!("Respuesta de proyecto incompatible"),
+        };
+        Ok(Self { stream, project })
+    }
+    pub fn project(&self) -> Uuid {
+        self.project
+    }
+    pub fn call(&mut self, command: Command) -> Result<Reply> {
+        match call(&mut self.stream, command)?.result {
+            Reply::Error { code } => Err(code.into()),
+            reply => Ok(reply),
+        }
+    }
 }

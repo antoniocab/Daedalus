@@ -4,13 +4,16 @@ mod backup;
 mod cycle;
 mod delegate;
 mod effort;
+#[cfg(unix)]
+mod live;
 mod native;
 mod pilot;
+mod settings;
 mod tools;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
-use legion::{Agent, Mode, Role, State, Store, Team, Transition};
+use legion::{Agent, State, Store, Transition};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -22,6 +25,10 @@ struct Cli {
     /// Base SQLite alternativa
     #[arg(long, global = true)]
     db: Option<PathBuf>,
+    /// Perfil privado de un host activo. Exige conexión, sin acceso directo a SQLite.
+    #[cfg(unix)]
+    #[arg(long, global = true)]
+    host_profile: Option<PathBuf>,
     #[command(subcommand)]
     command: Action,
 }
@@ -206,6 +213,10 @@ fn main() -> Result<()> {
     }
     let path = match cli.db {
         Some(p) => p,
+        #[cfg(unix)]
+        None if cli.host_profile.is_some() => {
+            legion_host::unix::selected_db(cli.host_profile.as_deref().unwrap(), None)?
+        }
         None => default_db()?,
     };
     // Commands that never open SQLite must remain usable with a running host.
@@ -215,7 +226,21 @@ fn main() -> Result<()> {
         return backup::run(cmd, &path, &cli.project);
     }
     // Acquire before Store::open, including migrations and backup restore.
-    let lease = DatabaseLease::cold(&path)?;
+    #[cfg(unix)]
+    if let Some(profile) = cli.host_profile.as_deref() {
+        return live::dispatch(&path, Some(profile), &cli.project, cli.command);
+    }
+    let lease = match DatabaseLease::cold(&path) {
+        Ok(lease) => lease,
+        #[cfg(unix)]
+        Err(e)
+            if e.downcast_ref::<legion_protocol::ErrorCode>()
+                == Some(&legion_protocol::ErrorCode::ProfileBusy) =>
+        {
+            return live::dispatch(&path, None, &cli.project, cli.command);
+        }
+        Err(e) => return Err(e),
+    };
     if let Action::Backup(cmd) = cli.command {
         return backup::run(cmd, lease.path(), &cli.project);
     }
@@ -228,102 +253,15 @@ fn main() -> Result<()> {
         }
         Action::Cycle(cmd) => cycle::run(&mut store, &cli.project.canonicalize()?, cmd),
         Action::ClaudeTest { key, overrides } => native::run(&mut store, &key, overrides.into()),
-        Action::Effort(cmd) => effort::run(&mut store, cmd),
         Action::Delegate(job) => delegate::run(&mut store, job),
-        Action::Mode(cmd) => {
-            let saving = !matches!(cmd, ModeCmd::Show);
-            let mode = match cmd {
-                ModeCmd::Show => store.mode()?,
-                ModeCmd::Direct {
-                    agent,
-                    model,
-                    effort,
-                    executor_effort,
-                    executor,
-                    participate,
-                } => Some(Mode::Direct {
-                    agent,
-                    native: model.map(|model| legion::NativeRoles {
-                        model,
-                        effort,
-                        executor_effort,
-                        role: if participate || executor.is_none() {
-                            Role::Participate
-                        } else {
-                            Role::CoordinateOnly
-                        },
-                        executor,
-                    }),
-                }),
-                ModeCmd::Team {
-                    coordinator,
-                    workers,
-                    participate,
-                } => Some(Mode::Team {
-                    team: Team {
-                        coordinator,
-                        workers,
-                        role: if participate {
-                            Role::Participate
-                        } else {
-                            Role::CoordinateOnly
-                        },
-                    },
-                }),
-            };
-            if saving && let Some(m) = &mode {
-                store.set_mode(m)?;
-            }
-            if let Some(Mode::Team { team }) = &mode {
-                show(&serde_json::json!({"config":mode,"eligible":team.eligible()?}))
-            } else {
-                show(&mode)
-            }
-        }
-        Action::Chat {
-            bin,
-            check,
-            task,
-            overrides,
-        } => {
-            let mode = store
-                .mode()?
-                .context("Elige primero un agente con mode direct <agente>")?;
-            let overrides = legion::effort::Levels::from(overrides);
-            let mut selected = None;
-            if !check && mode.direct_agent()? == Agent::Claude {
-                let mut policy = store.effort_policy()?;
-                let automatic = policy.automatic;
-                if automatic && task.is_none() {
-                    eprintln!(
-                        "Sin objetivo inicial. Se mantienen los niveles del perfil. Usa chat --task para calcular el esfuerzo."
-                    );
-                }
-                if !automatic || task.is_some() || overrides != Default::default() {
-                    if task.is_none() && automatic {
-                        policy = Default::default();
-                    }
-                    let decision = effort::resolve(
-                        &policy,
-                        Some(&mode),
-                        task.as_deref().unwrap_or("chat"),
-                        overrides,
-                    )?;
-                    if task.is_some() || overrides != Default::default() {
-                        eprintln!("{}", serde_json::to_string(&decision)?);
-                    }
-                    selected = Some(decision.requested);
-                }
-            } else {
-                ensure!(
-                    task.is_none() && overrides == Default::default(),
-                    "El objetivo y el esfuerzo del chat requieren Claude Code sin --check"
-                );
-            }
-            drop(store);
-            drop(lease);
-            tools::launch(&cli.project, &mode, bin, check, task.as_deref(), selected)
-        }
+        cmd @ (Action::Mode(_) | Action::Chat { .. } | Action::Effort(_)) => settings::run(
+            settings::Config::Cold {
+                store,
+                _lease: lease,
+            },
+            cmd,
+            &cli.project,
+        ),
         Action::Goal(cmd) => match cmd {
             GoalCmd::List => show(&store.list()?),
             GoalCmd::Add { objective, key } => show(&store.add(&objective, key.as_deref())?),

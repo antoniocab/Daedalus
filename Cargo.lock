@@ -396,6 +396,7 @@ dependencies = [
  "clap",
  "legion",
  "legion-host",
+ "legion-protocol",
  "serde",
  "serde_json",
  "sha2",

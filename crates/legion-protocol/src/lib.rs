@@ -61,6 +61,12 @@ pub enum Command {
     ProjectNext {
         after: Option<Uuid>,
     },
+    /// Preserve textual idempotency keys shared with the administrative CLI.
+    GoalCreate {
+        project: Uuid,
+        key: String,
+        objective: String,
+    },
     GoalAdd {
         project: Uuid,
         key: Uuid,

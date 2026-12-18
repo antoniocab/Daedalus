@@ -104,6 +104,7 @@ fn serve(
                         "project.open",
                         "project.next",
                         "goal.add",
+                        "goal.create",
                         "goal.next",
                         "goal.change",
                         "goal.event",
@@ -124,7 +125,13 @@ fn serve(
             }
             if granted.engine.contains(&EngineCapability::Settings) {
                 capabilities.extend(
-                    ["settings.get", "settings.set_mode", "settings.set_effort"].map(String::from),
+                    [
+                        "settings.get",
+                        "settings.set_mode",
+                        "settings.set_effort",
+                        "settings.compare_effort",
+                    ]
+                    .map(String::from),
                 );
             }
             reply(Reply::Ready {
@@ -146,6 +153,7 @@ fn serve(
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::ProjectOpen { .. }
             | Command::ProjectNext { .. }
+            | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
             | Command::GoalNext { .. }
@@ -166,6 +174,7 @@ fn serve(
             | Command::Settings { .. }
             | Command::ProjectOpen { .. }
             | Command::ProjectNext { .. }
+            | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
             | Command::GoalNext { .. }

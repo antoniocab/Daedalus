@@ -136,3 +136,27 @@ fn rejects_malformed_effort_before_dispatch() {
     let request = settings(Uuid::new_v4(), json!({"action":"set_effort","value":value}));
     assert!(serde_json::from_value::<legion_protocol::Command>(request).is_err());
 }
+
+#[test]
+#[ignore = "Requiere procesos y sockets Unix"]
+fn stale_effort_edit_cannot_overwrite_another_client() {
+    let h = host();
+    let mut c = client(&h, &["workspace", "settings"]);
+    let mut other = client(&h, &["settings"]);
+    let p = open(&mut c, h.dir.path());
+    let get = settings(p, json!({"action":"get"}));
+    let original = c.call(get.clone())["effort"].clone();
+    let mut updated = original.clone();
+    updated["automatic"] = json!(true);
+    let edit = settings(
+        p,
+        json!({"action":"compare_effort","expected":original,"value":updated}),
+    );
+    assert_eq!(c.call(edit)["type"], "saved");
+    let stale = settings(
+        p,
+        json!({"action":"compare_effort","expected":original,"value":original}),
+    );
+    assert_eq!(other.call(stale)["code"], "task_conflict");
+    assert_eq!(other.call(get)["effort"], updated);
+}

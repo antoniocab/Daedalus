@@ -46,3 +46,5 @@ impl std::fmt::Display for ErrorCode {
         f.write_str(self.as_str())
     }
 }
+
+impl std::error::Error for ErrorCode {}

@@ -92,6 +92,15 @@ pub(super) fn settings(
             store.set_mode(&mode)?;
             Ok(Reply::Saved { project })
         }
+        SettingsOp::CompareEffort { expected, value } => {
+            // The workspace mutex covers both the comparison and the write.
+            let previous: Policy = convert(store.effort_policy()?)?;
+            if previous != expected {
+                return Ok(Reply::error(ErrorCode::TaskConflict));
+            }
+            store.set_effort_policy(&convert(value)?)?;
+            Ok(Reply::Saved { project })
+        }
         SettingsOp::SetEffort { value } => {
             let policy: legion::effort::Policy = convert(value)?;
             store.set_effort_policy(&policy)?;

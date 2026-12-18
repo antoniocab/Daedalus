@@ -58,11 +58,16 @@ fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
         Command::Settings { project, operation } => project::settings(store, project, operation),
         Command::ProjectOpen { root } => project_open(store, root),
         Command::ProjectNext { after } => project_next(store, after),
+        Command::GoalCreate {
+            project,
+            key,
+            objective,
+        } => goal_add(store, project, &key, objective),
         Command::GoalAdd {
             project,
             key,
             objective,
-        } => goal_add(store, project, key, objective),
+        } if !key.is_nil() => goal_add(store, project, &key.to_string(), objective),
         Command::GoalNext { project, after } => goal_next(store, project, after),
         Command::GoalChange {
             project,
@@ -108,12 +113,12 @@ fn project_next(store: &mut Store, after: Option<Uuid>) -> Result<Reply> {
     }
 }
 
-fn goal_add(store: &mut Store, project: Uuid, key: Uuid, objective: String) -> Result<Reply> {
+fn goal_add(store: &mut Store, project: Uuid, key: &str, objective: String) -> Result<Reply> {
     if !store.select_project(project)? {
         return Ok(Reply::error(ErrorCode::UnknownProject));
     }
 
-    if key.is_nil() {
+    if key.trim().is_empty() {
         return Ok(Reply::error(ErrorCode::InvalidRequest));
     }
 
@@ -122,8 +127,7 @@ fn goal_add(store: &mut Store, project: Uuid, key: Uuid, objective: String) -> R
         return Ok(Reply::error(ErrorCode::InvalidRequest));
     }
 
-    let key = key.to_string();
-    let (goal, created) = store.add_once(&key, objective)?;
+    let (goal, created) = store.add_once(key, objective)?;
     Ok(goal_reply(project, goal, !created))
 }
 

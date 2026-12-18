@@ -57,12 +57,12 @@ pub enum Cmd {
         overrides: Overrides,
     },
 }
-pub fn run(store: &mut Store, cmd: Cmd) -> Result<()> {
+pub fn run(store: &mut crate::settings::Config, cmd: Cmd) -> Result<()> {
     let policy = match cmd {
-        Cmd::Show => return show(&store.effort_policy()?),
+        Cmd::Show => return show(&store.snapshot()?.1),
         Cmd::Preview { task, overrides } => {
-            let mode = store.mode()?;
-            return show(&decide(store, mode.as_ref(), &task, overrides.into())?);
+            let (mode, policy) = store.snapshot()?;
+            return show(&resolve(&policy, mode.as_ref(), &task, overrides.into())?);
         }
         Cmd::Auto {
             levels,

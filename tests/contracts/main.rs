@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 use uuid::Uuid;
+mod cli;
 mod handshake;
 mod permissions;
 mod project;
