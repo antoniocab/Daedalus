@@ -83,6 +83,7 @@ enum Provider {
     Claude,
     Opencode,
     Codex,
+    Api,
 }
 #[derive(Args)]
 pub struct Send {
@@ -140,6 +141,7 @@ impl Send {
                 );
                 return Ok(None);
             }
+            Provider::Api => External::Api,
             Provider::Claude => External::Claude,
             Provider::Opencode => External::Opencode,
             Provider::Codex => External::Codex,
@@ -332,7 +334,7 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
     }
     let provider = match &target {
         Some(t) => {
-            legion_host::adapters::chat(t)?;
+            legion_host::adapters::check_chat(t)?;
             t.label()?
         }
         None => "cabra".into(),

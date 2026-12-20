@@ -19,6 +19,7 @@ struct Events {
 impl Events {
     fn complete(&self, provider: Provider) -> bool {
         match provider {
+            Provider::Api => false,
             Provider::Claude => self.claude.finished,
             Provider::Opencode => self.text,
             Provider::Codex => self.text && self.codex_done,
@@ -79,6 +80,9 @@ pub fn stream(
 ) -> Result<()> {
     let label = target.label()?;
     let model = target.model.as_str();
+    if target.provider == Provider::Api {
+        return emit(&legion_host::api::ask(model, prompt)?);
+    }
     let dir = tempfile::tempdir()?;
     let mut input = tempfile::tempfile()?;
     input.write_all(prompt.as_bytes())?;
@@ -90,6 +94,7 @@ pub fn stream(
     std::fs::remove_file(out.path())?;
     let path = legion_host::adapters::chat(target)?;
     let mut command = match target.provider {
+        Provider::Api => unreachable!(),
         Provider::Claude => {
             let mut cmd = Command::new(&path);
             cmd.args([

@@ -90,7 +90,8 @@ pub fn plan(mode: &Mode) -> Result<Plan, E> {
             let id = team.coordinator.trim().to_ascii_lowercase();
             p.coordinator = Some(id.clone());
             p.participation = Some(team.role);
-            if id != "opencode" || !supports(&id, Role::CycleCoordinator) {
+            if !matches!(id.as_str(), "opencode" | "api") || !supports(&id, Role::CycleCoordinator)
+            {
                 p.blocked = Some("unsupported_cycle_coordinator");
             } else {
                 p.reviewer = Some(id);
@@ -133,7 +134,7 @@ pub fn check_cycle_roles(
         Mode::Team { .. } if mixed => {
             let route = plan(mode)?;
             let coordinator = route.coordinator.ok_or(E::UnsupportedRole)?;
-            if coordinator != "opencode" {
+            if !matches!(coordinator.as_str(), "opencode" | "api") {
                 return Err(E::UnsupportedRole);
             }
             let selected = worker.map(str::to_owned).or(route.selected).ok_or(

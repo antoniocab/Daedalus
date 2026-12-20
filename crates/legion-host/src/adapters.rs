@@ -24,7 +24,7 @@ fn binding(
         validate_model(id, role, model)?;
     }
     match id {
-        "cabra" => Ok(None),
+        "cabra" | "api" => Ok(None),
         "antigravity" => Ok(locate("agy")),
         "deepseek" => Ok(locate("dsh")),
         "claude" | "codex" | "opencode" => Ok(locate(id)),
@@ -37,6 +37,8 @@ pub fn inspect(q: &Probe) -> Result<Availability, E> {
     Ok(Availability {
         runtime: if q.adapter == "cabra" {
             Runtime::Builtin
+        } else if q.adapter == "api" && crate::api::configured() {
+            Runtime::Configured
         } else if path.is_some() {
             Runtime::Located
         } else {
@@ -51,6 +53,21 @@ pub fn inspect(q: &Probe) -> Result<Availability, E> {
 }
 pub fn resolve(id: &str, role: Role, model: Option<&str>) -> Result<PathBuf, E> {
     binding(id, role, model, None)?.ok_or(E::ProviderUnavailable)
+}
+fn check(id: &str, role: Role, model: &str) -> Result<(), E> {
+    if id == "api" {
+        binding(id, role, Some(model), None)?;
+        if !crate::api::configured() {
+            return Err(E::ProviderUnavailable);
+        }
+    } else {
+        resolve(id, role, Some(model))?;
+    }
+    Ok(())
+}
+pub fn check_chat(t: &legion_protocol::chat::Target) -> Result<(), E> {
+    t.label()?;
+    check(t.provider.adapter_id(), Role::Chat, &t.model)
 }
 pub fn chat(t: &legion_protocol::chat::Target) -> Result<PathBuf, E> {
     binding(
@@ -85,9 +102,13 @@ pub fn cycle(
                 Some(roles.executor.as_ref().unwrap_or(&roles.model)),
             )?;
         }
-        (legion::Mode::Team { .. }, Some(brain), Some(executor)) => {
-            resolve("opencode", Role::CycleCoordinator, Some(brain))?;
-            resolve(&selected, Role::Executor, Some(executor))?;
+        (legion::Mode::Team { team }, Some(brain), Some(executor)) => {
+            check(
+                &team.coordinator.trim().to_ascii_lowercase(),
+                Role::CycleCoordinator,
+                brain,
+            )?;
+            check(&selected, Role::Executor, executor)?;
         }
         _ => return Err(E::InvalidRequest),
     }

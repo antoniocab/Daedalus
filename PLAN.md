@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 28 · Relevos y panel Proveedores**\
+**Revisión 29 · API compatible y validación con Ollama**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -552,8 +552,9 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 - **D-019.3 · Modos locales por proyecto.** `mode plan` muestra el reparto efectivo para los ciclos compatibles. Se conserva el agente directo, el perfil nativo de Claude o un equipo parcial con ejecutor preferido. El chat persistente permite elegir explícitamente el perfil del proyecto. La participación requiere capacidad de ejecución. DeepSeek Harness se detecta como `dsh` y admite lanzamiento directo de una tarea con perfil headless, probado con simulador.
 - **D-019.4 · Validación local con simuladores.** `legion relay-demo` conserva la propuesta y las evidencias del reloj tras reabrir SQLite. Los [contratos de relevo](tests/contracts/relay.rs) cubren participación, alias, claves, vistas previas y pausas por pérdida de respuesta. El chat por IPC se probó con tres CLI simuladas. El relevo de una propuesta ya existente sigue en el piloto.
 - **Ciclos reales.** OpenCode Go con DeepSeek V4.1 Flash Fast planificó, Codex Luna propuso un cambio y Claude Sonnet 5.5 revisó el diff tras las pruebas. [Procedimiento](piloto/CICLO.md). Un intento con aprobación humana final pendiente. No existe sustitución automática ante fallos.
+- **Ensayo local con Ollama.** Inkling 2 Mini UD-Q2_K_XL en los tres roles del ciclo Rust sintético. Verificación automática en una copia, revisión pendiente de aprobación humana y recuperación sin repetir llamadas en el mismo perfil.
 - **Proveedores en macOS.** Panel nativo de diagnóstico con roles, rutas, versiones bajo demanda y consulta manual de versiones estables de npm. El historial puede registrar las versiones de cada ciclo. Queda ampliar la detección a los canales de distribución de las apps contenedoras.
-- **DeepSeek Harness.** Probar `dsh --profile headless --json -` en un perfil sin herramientas y verificar los eventos de texto, cierre, cancelación y denegación. Evitar heredar sesiones del agente. Validar permisos y eventos de DeepSeek Harness antes de habilitar chat persistente o delegación. Antigravity sigue limitado al lanzador directo. La API genérica y Ollama están pendientes. La función de coordinación general con herramientas no se anuncia en ningún adaptador de serie.
+- **API compatible.** [Configuración local y ejemplo de Ollama](README.es.md#api-compatible-con-ollama-local). Chat persistente por mensaje final y ciclos fijos con coordinación, ejecución y revisión JSON. La participación explícita permite reutilizar la misma conexión. Sin herramientas autónomas ni detección de cuota. DeepSeek Harness queda limitado al lanzador existente.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

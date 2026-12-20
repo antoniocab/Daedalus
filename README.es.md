@@ -288,7 +288,27 @@ Puedes guardar la elección por proyecto o cambiarla para un solo encargo. Con O
 
 > Si la cabra te sirve un LLM, bienvenida al equipo.
 
-La cabra puede conversar si su adaptador sabe intercambiar mensajes. Para coordinar tendrá que demostrar que sabe usar herramientas. Y por muy buena que sea la cabra, el botón de publicar sigue siendo tuyo.
+### API compatible con Ollama local
+
+El adaptador `api` usa [Chat Completions](https://docs.ollama.com/api/openai-compatibility) para el chat persistente y los ciclos fijos. Entrega un mensaje final por petición. Para repartir tareas, proponer cambios o revisar un parche, el modelo debe respetar el contrato JSON. Legion ejecuta las comprobaciones y espera tu aprobación. El adaptador carece de acceso a herramientas y terminal.
+
+Configura estas variables en la CLI o antes de arrancar el host. Sustituye `<UUID>` por el identificador del hilo. El ajuste de parada es específico de esta versión de Inkling, que devolvía texto vacío con los valores originales. Omítelo con otros modelos.
+
+```sh
+export LEGION_API_BASE_URL=http://127.0.0.1:11434/v1
+unset LEGION_API_KEY_FILE LEGION_API_STOP
+export LEGION_API_STOP='<|content_model_end_sampling|>'
+MODEL='hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'
+./target/release/legion providers api --check
+./target/release/legion thread new "Ollama"
+./target/release/legion thread send "<UUID>" "6 + 7?" --provider api --model "$MODEL"
+```
+
+Para reutilizar la conexión, ejecuta `legion mode team --coordinator api --participate` y añade `--coordinator-model "$MODEL" --worker api --worker-model "$MODEL" --attempts 1` al [ciclo](piloto/CICLO.md). Planificación, edición y revisión son peticiones distintas con la misma cuenta. Para separar la ejecución, omite la participación y elige otro ejecutor.
+
+En una prueba local con Inkling 2 Mini UD-Q2_K_XL, una conexión cubrió los tres roles. Legion verificó una corrección de una línea de Rust en una copia temporal y conservó el original. Al repetir la tarea con la misma clave de idempotencia recuperó la propuesta.
+
+Incluye la versión en la URL base. Legion añade `/chat/completions`. HTTP solo se admite en la máquina local. Para HTTPS remoto puedes indicar en `LEGION_API_KEY_FILE` la ruta absoluta a un archivo externo al repositorio (permisos 600 en Unix) con la clave Bearer. Legion no busca claves automáticamente. La comprobación pasiva solo valida la configuración. Cada petición tiene un límite de 180 segundos y solicita hasta 2048 tokens de salida.
 
 En la [maqueta interactiva](Mapa.html), pulsa **OpenCode Go** y elige **Cabra 🐐**. Activa **Permitir que el coordinador también trabaje** y compara el reparto. La cabra puede dirigir la reunión y luego ponerse a picar código. El grafo conserva las decisiones aunque la cabra se vaya al monte. Es una simulación local, sin credenciales ni llamadas a modelos.
 

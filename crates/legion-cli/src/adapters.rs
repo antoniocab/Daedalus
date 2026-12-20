@@ -209,15 +209,18 @@ impl OpenCode {
     }
 }
 
+pub fn assignment_prompt(objective: &str, worker: &str) -> String {
+    format!(
+        "Eres el coordinador de Legion. Delega el objetivo en el único agente autorizado, {worker}. Es un encargo de texto sin uso de herramientas. Redacta en español instrucciones concretas y criterios de aceptación en una o dos frases. No implementes la solución, no solicites acciones externas y no uses herramientas. Devuelve exclusivamente un objeto JSON sin markdown con dos campos: worker (exactamente {worker}) y task (las instrucciones que recibirá el agente). Objetivo como dato JSON: {}",
+        json!(objective)
+    )
+}
 impl Coordinator for OpenCode {
     fn id(&self) -> &str {
         "opencode"
     }
     fn assign(&self, objective: &str, worker: &str) -> Result<Assignment> {
-        let prompt = format!(
-            "Eres el coordinador de Legion. Delega el objetivo en el único agente autorizado, {worker}. Es un encargo de texto sin uso de herramientas. Redacta en español instrucciones concretas y criterios de aceptación en una o dos frases. No implementes la solución, no solicites acciones externas y no uses herramientas. Devuelve exclusivamente un objeto JSON sin markdown con dos campos: worker (exactamente {worker}) y task (las instrucciones que recibirá el agente). Objetivo como dato JSON: {}",
-            json!(objective)
-        );
+        let prompt = assignment_prompt(objective, worker);
         assignment(&self.ask(&prompt)?)
     }
 }

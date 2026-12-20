@@ -12,6 +12,7 @@ pub enum Evidence {
     LauncherOnly,
     Local,
     SimulatedCli,
+    CompatibleApi,
     VerifiedProfile,
 }
 
@@ -233,7 +234,19 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
                 ..pending.clone()
             },
         ),
-        ("api".into(), pending.clone()),
+        (
+            "api".into(),
+            Profile {
+                evidence: Evidence::CompatibleApi,
+                delivery: Delivery::Message,
+                assign: true,
+                review: true,
+                propose_edits: true,
+                resume_from_log: true,
+                cancel_turn: true,
+                ..pending.clone()
+            },
+        ),
         ("ollama".into(), pending),
     ]);
     Catalog {
@@ -255,6 +268,7 @@ pub struct Probe {
 #[serde(rename_all = "snake_case")]
 pub enum Runtime {
     Builtin,
+    Configured,
     Located,
     Missing,
 }
@@ -277,7 +291,7 @@ pub fn validate_model(adapter: &str, role: Role, model: &str) -> Result<(), Erro
             .strip_prefix("opencode/")
             .or_else(|| model.strip_prefix("opencode-go/"))
             .ok_or(ErrorCode::InvalidRequest)?,
-        "codex" | "claude" => model,
+        "codex" | "claude" | "api" => model,
         _ => return Err(ErrorCode::InvalidRequest),
     };
     let max = if role == Role::Chat || adapter == "opencode" {
@@ -287,9 +301,11 @@ pub fn validate_model(adapter: &str, role: Role, model: &str) -> Result<(), Erro
     };
     if model.len() > max
         || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
-        || !id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        || !id.bytes().all(|c| {
+            c.is_ascii_alphanumeric()
+                || b"._-".contains(&c)
+                || (adapter == "api" && b"/:".contains(&c))
+        })
     {
         return Err(ErrorCode::InvalidRequest);
     }

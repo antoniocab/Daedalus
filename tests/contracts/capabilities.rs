@@ -66,7 +66,7 @@ fn delivery_effort_and_usage_are_independent() {
     assert_eq!(cabra.usage, Usage::NotMetered);
     assert_eq!(cabra.check_chat(Some("low")), Err(E::InvalidRequest));
     assert!(BUILTIN.require("antigravity", Role::Direct).is_ok());
-    for id in ["antigravity", "api", "ollama"] {
+    for id in ["antigravity", "ollama"] {
         assert_eq!(BUILTIN.require(id, Role::Chat), Err(E::UnsupportedRole));
     }
     assert_eq!(
@@ -176,7 +176,10 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
             json!({"runtime":"builtin","model":"not_requested"})
         );
         assert_eq!(run(&[]), catalog);
-        assert_eq!(run(&["--role", "executor"]), json!(["claude", "codex"]));
+        assert_eq!(
+            run(&["--role", "executor"]),
+            json!(["api", "claude", "codex"])
+        );
         assert_eq!(run(&["--role", "tool_coordinator"]), json!([]));
         assert_eq!(run(&["codex"]), catalog["profiles"]["codex"]);
     }

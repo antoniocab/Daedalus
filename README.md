@@ -296,7 +296,27 @@ The design supports a default per project and an override per task. OpenCode Go 
 
 > If the goat serves an LLM, it can join the team.
 
-The goat can chat if its adapter exchanges messages. To coordinate, it must demonstrate that it can use tools. However good the goat gets, you decide when to publish.
+### Compatible API with local Ollama
+
+The `api` adapter uses [Chat Completions](https://docs.ollama.com/api/openai-compatibility) for persistent chat and fixed cycles. It delivers one final message per request. Models must follow the JSON contract to assign work, suggest edits or review a patch. Legion runs the checks and waits for human approval. The adapter grants no shell or tool access.
+
+Set these variables in the process running the CLI or before starting the host. Replace `<UUID>` with the thread ID. The stop override is specific to this Inkling build, which returned empty text with the default stops. Omit it for other models.
+
+```sh
+export LEGION_API_BASE_URL=http://127.0.0.1:11434/v1
+unset LEGION_API_KEY_FILE LEGION_API_STOP
+export LEGION_API_STOP='<|content_model_end_sampling|>'
+MODEL='hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'
+./target/release/legion providers api --check
+./target/release/legion thread new "Ollama"
+./target/release/legion thread send "<UUID>" "6 + 7?" --provider api --model "$MODEL"
+```
+
+To reuse the connection, run `legion mode team --coordinator api --participate` and add `--coordinator-model "$MODEL" --worker api --worker-model "$MODEL" --attempts 1` to a [cycle](piloto/CICLO.md). Planning, editing and review are separate requests sharing one account. Omit participation and select a different worker for independent execution.
+
+A local test with Inkling 2 Mini UD-Q2_K_XL used one endpoint for all three roles. Legion verified a one-line Rust correction in a temporary copy and left the original untouched. Repeating the task with the same idempotency key reused the proposal.
+
+The base URL includes the version path. Legion appends `/chat/completions`. HTTP is restricted to loopback. For a remote HTTPS endpoint, optionally set `LEGION_API_KEY_FILE` to an absolute path outside the repository (mode 600 on Unix) containing the bearer token. No key is auto-discovered. The passive check validates configuration only. Requests have a 180-second timeout and ask for at most 2,048 output tokens.
 
 In the mockup, select **OpenCode Go**, choose **Cabra 🐐**, and enable **Permitir que el coordinador también trabaje** to compare how tasks are assigned. The graph keeps the decisions even after the goat heads back up the mountain. The simulation runs locally without credentials or model calls. [Interactive mockup (Spanish)](Mapa.html)
 

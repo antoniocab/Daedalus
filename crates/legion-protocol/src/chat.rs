@@ -60,6 +60,7 @@ pub enum Provider {
     Claude,
     Opencode,
     Codex,
+    Api,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +73,7 @@ pub struct Target {
 impl Provider {
     pub fn adapter_id(self) -> &'static str {
         match self {
+            Self::Api => "api",
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Opencode => "opencode",
@@ -86,6 +88,7 @@ impl Target {
             .check_chat(self.effort.as_deref())?;
         crate::providers::validate_model(self.provider.adapter_id(), Role::Chat, &self.model)?;
         let prefix = match self.provider {
+            Provider::Api => "api/",
             Provider::Claude => "claude/",
             Provider::Codex => "codex/",
             Provider::Opencode => "",
