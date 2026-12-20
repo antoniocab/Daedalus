@@ -77,6 +77,8 @@ pub enum Cmd {
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Provider {
+    /// Usa el agente directo o el coordinador del proyecto para este turno externo.
+    Project,
     Cabra,
     Claude,
     Opencode,
@@ -111,9 +113,22 @@ pub struct Send {
     preview: bool,
 }
 impl Send {
-    fn target(&self) -> Result<Option<legion_protocol::chat::Target>> {
+    fn target(&self, mode: Option<&legion::Mode>) -> Result<Option<legion_protocol::chat::Target>> {
         use legion_protocol::chat::{Provider as External, Target};
+        let mut model = self.model.clone();
         let provider = match self.provider {
+            Provider::Project => {
+                let mode = mode.context("Configura el proyecto con mode direct o mode team")?;
+                let id = legion_host::routing::chat_id(mode)?;
+                if let legion::Mode::Direct {
+                    native: Some(roles),
+                    ..
+                } = mode
+                {
+                    model.get_or_insert_with(|| roles.model.clone());
+                }
+                serde_json::from_value(serde_json::Value::String(id))?
+            }
             Provider::Cabra => {
                 use legion_protocol::providers::{BUILTIN, Role};
                 BUILTIN
@@ -131,7 +146,7 @@ impl Send {
         };
         let target = Target {
             provider,
-            model: self.model.clone().context("Indica --model")?,
+            model: model.context("Indica --model")?,
             effort: self.effort.clone(),
         };
         target.label()?;
@@ -140,13 +155,22 @@ impl Send {
 }
 #[cfg(unix)]
 impl Cmd {
+    pub(crate) fn project_provider(&self) -> bool {
+        matches!(
+            self,
+            Self::Send(Send {
+                provider: Provider::Project,
+                ..
+            })
+        )
+    }
     pub(crate) fn external(&self) -> Result<bool> {
         if let Self::Send(job) = self {
             ensure!(
                 !job.preview && job.attach.is_empty() && !job.share_files && job.recall.is_none(),
                 "El host admite texto y --history. Vista previa, archivos y grafo requieren el modo en frío"
             );
-            return Ok(job.target()?.is_some());
+            return Ok(self.project_provider() || job.target(None)?.is_some());
         }
         Ok(false)
     }
@@ -246,7 +270,12 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     }
 }
 fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
-    let target = job.target()?;
+    let mode = if matches!(job.provider, Provider::Project) {
+        store.mode()?
+    } else {
+        None
+    };
+    let target = job.target(mode.as_ref())?;
     let id = job.id;
     let _guard = store.writer(id)?.context("Ya hay una respuesta en curso")?;
     let (_, draft, _, archived) = store

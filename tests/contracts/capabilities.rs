@@ -109,6 +109,7 @@ fn goat_roles_depend_on_capabilities_not_names_or_provider_claims() {
 fn fixed_cycles_check_both_roles_and_the_project_allowlist() {
     let mode = legion::Mode::Team {
         team: legion::Team {
+            default_worker: None,
             coordinator: "opencode".into(),
             role: legion::Role::CoordinateOnly,
             workers: vec!["codex".into()],
@@ -239,4 +240,56 @@ fn passive_checks_fail_closed_before_discovery() {
         };
         assert_eq!(legion_host::adapters::inspect(&q).unwrap_err(), expected);
     }
+}
+
+#[test]
+fn team_selection_never_guesses_or_promotes_a_launcher() {
+    use legion_host::{
+        check_cycle_roles,
+        routing::{plan, validate},
+    };
+    let team = |workers: &[&str], default: Option<&str>| legion::Mode::Team {
+        team: legion::Team {
+            coordinator: "opencode".into(),
+            role: legion::Role::Participate,
+            workers: workers.iter().map(|w| w.to_string()).collect(),
+            default_worker: default.map(String::from),
+        },
+    };
+    let empty = team(&["antigravity", "deepseek"], None);
+    assert_eq!(plan(&empty).unwrap().blocked, Some("no_eligible_executor"));
+    assert_eq!(
+        check_cycle_roles(&empty, true, None),
+        Err(E::PermissionDenied)
+    );
+    let one = team(&["codex", " Codex ", "deepseek"], None);
+    assert_eq!(check_cycle_roles(&one, true, None).unwrap(), "codex");
+    let ambiguous = team(&["codex", "claude"], None);
+    assert_eq!(plan(&ambiguous).unwrap().blocked, Some("choose_worker"));
+    assert_eq!(
+        check_cycle_roles(&ambiguous, true, None),
+        Err(E::InvalidRequest)
+    );
+    let preferred = team(&["codex", "claude"], Some("codex"));
+    assert_eq!(check_cycle_roles(&preferred, true, None).unwrap(), "codex");
+    assert_eq!(
+        check_cycle_roles(&preferred, true, Some("claude")).unwrap(),
+        "claude"
+    );
+    assert_eq!(
+        validate(&team(&["claude"], Some("codex"))),
+        Err(E::InvalidRequest)
+    );
+    assert_eq!(
+        validate(&team(&["deepseek"], Some("deepseek"))),
+        Err(E::UnsupportedRole)
+    );
+    assert_eq!(
+        BUILTIN.require("deepseek", Role::Direct).unwrap().evidence,
+        Evidence::LauncherOnly
+    );
+    assert_eq!(
+        BUILTIN.require("deepseek", Role::Chat),
+        Err(E::UnsupportedRole)
+    );
 }

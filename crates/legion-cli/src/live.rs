@@ -306,6 +306,9 @@ pub(super) fn dispatch(
     match action {
         Action::Thread(cmd) => {
             requested.engine.insert(Cap::Chat);
+            if cmd.project_provider() {
+                requested.engine.insert(Cap::Settings);
+            }
             let proof = if cmd.external()? {
                 use std::io::{self, IsTerminal};
                 ensure!(

@@ -215,3 +215,82 @@ fn chat_requires_grant_and_scopes_cursors_to_the_project() {
     assert_eq!(c.call(event(q))["code"], "unknown_thread");
     assert_eq!(c.call(event(p))["code"], "invalid_cursor");
 }
+
+#[test]
+#[ignore = "Unix sockets and both debug binaries"]
+fn saved_team_survives_restart_and_stays_with_its_project() {
+    let mut h = host();
+    run(
+        &h,
+        &[
+            "mode",
+            "team",
+            "--coordinator",
+            "opencode",
+            "--worker",
+            "claude",
+            "--worker",
+            "codex",
+            "--default-worker",
+            "codex",
+            "--participate",
+        ],
+    );
+    let second = h.dir.path().join("second");
+    std::fs::create_dir(&second).unwrap();
+    let other = |h: &Host, args: &[&str]| {
+        let out =
+            Command::new(Path::new(env!("CARGO_BIN_EXE_legion-host")).with_file_name("legion"))
+                .arg("--db")
+                .arg(h.dir.path().join("legion.sqlite3"))
+                .arg("--project")
+                .arg(&second)
+                .args(args)
+                .output()
+                .unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    other(
+        &h,
+        &[
+            "mode",
+            "direct",
+            "claude",
+            "--model",
+            "opus",
+            "--executor",
+            "sonnet",
+        ],
+    );
+    h.child.kill().unwrap();
+    h.child.wait().unwrap();
+    (h.child, h.ticket) = launch(h.dir.path());
+    let saved = run(&h, &["mode", "plan"]);
+    assert_eq!(saved["selected"], "codex");
+    assert_eq!(saved["participation"], "participate");
+    assert_eq!(saved["executors"], json!(["claude", "codex"]));
+    assert_eq!(
+        other(&h, &["mode", "plan"])["participation"],
+        "coordinate_only"
+    );
+    assert_eq!(other(&h, &["mode", "show"])["native"]["executor"], "sonnet");
+    assert!(
+        !cli(&h)
+            .args([
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "claude",
+                "--default-worker",
+                "codex"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(run(&h, &["mode", "plan"]), saved);
+}

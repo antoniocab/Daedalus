@@ -32,6 +32,7 @@ fn profiles_are_scoped_to_canonical_project_paths() -> Result<()> {
 #[test]
 fn team_respects_role_and_has_no_direct_fallback() -> Result<()> {
     let mut team = Team {
+        default_worker: None,
         coordinator: "Cabra".into(),
         role: Role::CoordinateOnly,
         workers: vec!["cabra".into(), "X".into(), " x ".into()],

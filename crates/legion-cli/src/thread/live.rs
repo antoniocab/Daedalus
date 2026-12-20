@@ -15,6 +15,19 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
         return Ok(());
     }
     let project = client.project();
+    let mode: Option<legion::Mode> = if cmd.project_provider() {
+        match client.call(Command::Settings {
+            project,
+            operation: legion_protocol::project::SettingsOp::Get,
+        })? {
+            Reply::Settings {
+                project: p, mode, ..
+            } if p == project => serde_json::from_value(serde_json::to_value(mode)?)?,
+            _ => bail!("Configuración de proyecto incompatible"),
+        }
+    } else {
+        None
+    };
     let mut call = |operation| client.call(Command::Chat { project, operation });
     let op = match cmd {
         Cmd::Watch { .. } => unreachable!(),
@@ -100,7 +113,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Send(job) => {
             let key = job.key.unwrap_or_else(Uuid::new_v4);
             let id = job.id;
-            let op = if let Some(target) = job.target()? {
+            let op = if let Some(target) = job.target(mode.as_ref())? {
                 Op::SendProvider {
                     thread: id,
                     key,

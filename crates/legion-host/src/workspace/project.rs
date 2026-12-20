@@ -86,7 +86,9 @@ pub(super) fn settings(
         }
         SettingsOp::SetMode { value } => {
             let mode: legion::Mode = convert(value)?;
-            if mode.validate().is_err() || serde_json::to_vec(&mode)?.len() > 14_000 {
+            if legion_host::routing::validate(&mode).is_err()
+                || serde_json::to_vec(&mode)?.len() > 14_000
+            {
                 return Ok(Reply::error(ErrorCode::InvalidRequest));
             }
             store.set_mode(&mode)?;

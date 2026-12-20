@@ -96,7 +96,7 @@ enum Action {
     Mode(ModeCmd),
     /// Abre la CLI interactiva del agente directo en la terminal actual
     Chat {
-        /// Primer mensaje de Claude Code. En automático define el esfuerzo de la sesión
+        /// Mensaje inicial de Claude Code o tarea directa para DeepSeek Harness
         #[arg(long, conflicts_with = "check")]
         task: Option<String>,
         #[command(flatten)]
@@ -148,8 +148,10 @@ enum Action {
 
 #[derive(Subcommand)]
 enum ModeCmd {
+    /// Muestra las rutas permitidas por la configuración sin llamar a agentes
+    Plan,
     Show,
-    /// Un único agente sin coordinador. Opciones: codex, claude, antigravity, opencode
+    /// Un único agente sin coordinador. Opciones: codex, claude, antigravity, opencode, deepseek
     Direct {
         agent: Agent,
         /// Modelo principal de Claude Code
@@ -174,6 +176,9 @@ enum ModeCmd {
         coordinator: String,
         #[arg(long = "worker")]
         workers: Vec<String>,
+        /// Ejecutor preferido del equipo para ciclos, salvo --worker en la tarea
+        #[arg(long)]
+        default_worker: Option<String>,
         #[arg(long)]
         participate: bool,
     },

@@ -202,7 +202,10 @@ else:
         true,
     );
     if worker == "codex" {
-        args.extend(["--worker", worker, "--recall", "demo"]);
+        if lint {
+            args.extend(["--worker", worker]);
+        }
+        args.extend(["--recall", "demo"]);
     }
     cli(
         root,

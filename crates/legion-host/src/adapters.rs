@@ -26,6 +26,7 @@ fn binding(
     match id {
         "cabra" => Ok(None),
         "antigravity" => Ok(locate("agy")),
+        "deepseek" => Ok(locate("dsh")),
         "claude" | "codex" | "opencode" => Ok(locate(id)),
         _ => Err(E::UnsupportedRole),
     }
@@ -66,8 +67,8 @@ pub fn cycle(
     coordinator: Option<&str>,
     worker: Option<&str>,
     model: Option<&str>,
-) -> Result<(), E> {
-    crate::check_cycle_roles(mode, coordinator.is_some(), worker)?;
+) -> Result<String, E> {
+    let selected = crate::check_cycle_roles(mode, coordinator.is_some(), worker)?;
     match (mode, coordinator, model) {
         (
             legion::Mode::Direct {
@@ -86,11 +87,11 @@ pub fn cycle(
         }
         (legion::Mode::Team { .. }, Some(brain), Some(executor)) => {
             resolve("opencode", Role::CycleCoordinator, Some(brain))?;
-            resolve(worker.unwrap_or("claude"), Role::Executor, Some(executor))?;
+            resolve(&selected, Role::Executor, Some(executor))?;
         }
         _ => return Err(E::InvalidRequest),
     }
-    Ok(())
+    Ok(selected)
 }
 pub fn executable(path: &Path) -> bool {
     if !path.is_absolute() || !path.is_file() {

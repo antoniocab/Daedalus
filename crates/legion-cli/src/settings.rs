@@ -95,6 +95,13 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
         Action::Mode(cmd) => {
             let saving = !matches!(cmd, ModeCmd::Show);
             let mode = match cmd {
+                ModeCmd::Plan => {
+                    let mode = store
+                        .snapshot()?
+                        .0
+                        .context("Configura el proyecto con mode direct o mode team")?;
+                    return show(&legion_host::routing::plan(&mode)?);
+                }
                 ModeCmd::Show => store.snapshot()?.0,
                 ModeCmd::Direct {
                     agent,
@@ -120,9 +127,11 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                 ModeCmd::Team {
                     coordinator,
                     workers,
+                    default_worker,
                     participate,
                 } => Some(Mode::Team {
                     team: Team {
+                        default_worker: default_worker.map(|w| w.trim().to_ascii_lowercase()),
                         coordinator,
                         workers,
                         role: if participate {
@@ -134,6 +143,7 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                 }),
             };
             if saving && let Some(m) = &mode {
+                legion_host::routing::validate(m)?;
                 store.set_mode(m)?;
             }
             if let Some(Mode::Team { team }) = &mode {
@@ -152,7 +162,13 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
             let mode = mode.context("Elige primero un agente con mode direct <agente>")?;
             let overrides = legion::effort::Levels::from(overrides);
             let mut selected = None;
-            if !check && mode.direct_agent()? == Agent::Claude {
+            if !check && mode.direct_agent()? == Agent::DeepSeek {
+                ensure!(
+                    task.as_ref().is_some_and(|s| !s.trim().is_empty())
+                        && overrides == Default::default(),
+                    "DeepSeek Harness requiere chat --task y usa su propio perfil de esfuerzo"
+                );
+            } else if !check && mode.direct_agent()? == Agent::Claude {
                 let automatic = policy.automatic;
                 if automatic && task.is_none() {
                     eprintln!(

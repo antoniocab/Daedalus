@@ -48,6 +48,8 @@ pub enum Role {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Team {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_worker: Option<String>,
     pub coordinator: String,
     pub role: Role,
     pub workers: Vec<String>,
@@ -70,6 +72,12 @@ impl Team {
         if self.role == Role::Participate {
             ids.push(coordinator);
         }
+        if let Some(worker) = &self.default_worker {
+            ensure!(
+                ids.contains(worker),
+                "El ejecutor predeterminado debe pertenecer al equipo y tener permiso para participar"
+            );
+        }
         Ok(ids)
     }
 }
@@ -79,6 +87,7 @@ impl Team {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
+    DeepSeek,
     Codex,
     Claude,
     Antigravity,
@@ -86,11 +95,19 @@ pub enum Agent {
 }
 
 impl Agent {
+    pub fn adapter_id(self) -> &'static str {
+        match self {
+            Self::Antigravity => "antigravity",
+            Self::DeepSeek => "deepseek",
+            _ => self.executable(),
+        }
+    }
     pub fn executable(self) -> &'static str {
         match self {
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::Antigravity => "agy",
+            Self::DeepSeek => "dsh",
             Self::OpenCode => "opencode",
         }
     }
@@ -100,11 +117,12 @@ impl std::str::FromStr for Agent {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
+            "deepseek" | "dsh" => Ok(Self::DeepSeek),
             "codex" => Ok(Self::Codex),
             "claude" | "claude-code" => Ok(Self::Claude),
             "antigravity" | "agy" => Ok(Self::Antigravity),
             "opencode" => Ok(Self::OpenCode),
-            _ => Err("Elige codex, claude, antigravity u opencode".into()),
+            _ => Err("Elige codex, claude, deepseek, antigravity u opencode".into()),
         }
     }
 }

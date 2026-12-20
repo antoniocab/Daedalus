@@ -74,11 +74,25 @@ Usa `--check` para validar el rol, el identificador de modelo y el esfuerzo opci
 ./target/release/legion chat
 ```
 
-Elige `claude`, `codex`, `antigravity` ([CLI agy](https://antigravity.google/docs/cli/headless/)) u `opencode`. Con `--project /ruta/al/proyecto` puedes apuntar a otra carpeta en cada comando. Cada raíz conserva su propia elección. El modo inicial está sin configurar. Elige un agente antes de abrir el chat.
+Elige `claude`, `codex`, `antigravity` ([CLI agy](https://antigravity.google/docs/cli/headless/)), `opencode` o `deepseek`. Con `--project /ruta/al/proyecto` puedes apuntar a otra carpeta en cada comando. Cada raíz conserva su propia elección. El modo inicial está sin configurar. Elige un agente antes de abrir el chat.
 
 `doctor` muestra rutas sin iniciar programas. `chat --check` pide la versión. `chat` abre únicamente la CLI seleccionada, con los ajustes de rol que elijas, en la terminal y carpeta del proyecto. Busca en el PATH y, en macOS, también en las instalaciones conocidas de Codex, OpenCode y la extensión de Claude Code para VS Code. Puedes indicar un ejecutable de confianza con `chat --bin /ruta/absoluta` para esa sesión. Si falta, Legion se detiene.
 
 La CLI usa su propia autenticación, permisos, configuración, historial y cuota. Legion no captura el chat ni activa otro proveedor. Solo añade instrucciones si eliges un ejecutor nativo. Este lanzador no aísla los procesos del equipo. Comprueba los permisos y las herramientas que hayas habilitado en la CLI.
+
+### Modos por proyecto · D-019.3
+
+```sh
+./target/release/legion mode team --coordinator opencode --worker claude --worker codex --default-worker codex
+./target/release/legion mode plan
+./target/release/legion providers deepseek --role direct --check
+```
+
+`mode plan` muestra los roles guardados sin iniciar agentes. En ciclos mixtos, `--worker` en la tarea tiene prioridad sobre la preferencia del proyecto dentro del equipo autorizado. Sin preferencia, Legion selecciona al único ejecutor compatible o se detiene si falta elegir. La ausencia de una CLI nunca provoca un cambio de proveedor. `--participate` permite ejecutar al coordinador si el adaptador admite ese rol. OpenCode actualmente coordina y revisa ciclos fijos.
+
+`thread send ID "Hola" --provider project` envía un turno externo al agente directo o al coordinador del equipo. Indica `--model` salvo que hayas guardado un modelo de Claude. El host sigue exigiendo un permiso de chat de un solo uso. Si omites `--provider`, el turno sigue siendo local.
+
+**DeepSeek Harness** solo admite lanzamiento directo. Con [dsh](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md) configurado, elige `mode direct deepseek` y usa `chat --task "…"`. Ejecuta una tarea sin interfaz en la carpeta del proyecto con los permisos y la cuota del perfil. Las solicitudes de aprobación se rechazan, pero las herramientas ya autorizadas pueden modificar archivos. Probado con CLI simulada.
 
 ### Esfuerzo por proyecto
 

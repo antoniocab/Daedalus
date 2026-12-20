@@ -408,3 +408,64 @@ fn missing_cli_rejects_before_recording_a_turn() {
     );
     assert!(!h.dir.path().join("calls").exists());
 }
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn project_turn_requires_explicit_opt_in_and_takes_the_saved_model() {
+    let (h, tickets) = fixture(1);
+    let status = cli::cli(&h)
+        .arg("--host-profile")
+        .arg(h.dir.path())
+        .args(["mode", "direct", "claude", "--model", "sonnet"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    let id = run(&h, &["new", "profile"], None, true);
+    let t = id.as_str().unwrap();
+    run(
+        &h,
+        &[
+            "send",
+            t,
+            "test",
+            "--provider",
+            "project",
+            "--effort",
+            "low",
+        ],
+        None,
+        false,
+    );
+    assert!(!h.dir.path().join("calls").exists());
+    run(
+        &h,
+        &[
+            "send",
+            t,
+            "test",
+            "--provider",
+            "project",
+            "--effort",
+            "low",
+        ],
+        Some(&tickets[0]),
+        true,
+    );
+    let out = cli::cli(&h)
+        .arg("--host-profile")
+        .arg(h.dir.path())
+        .args(["thread", "watch", t, "--after", "0"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let saved = run(&h, &["resume", t], None, true);
+    assert_eq!(saved["events"][0]["body"]["provider"], "claude/sonnet#low");
+    assert_eq!(saved["events"][3]["body"]["kind"], "completed");
+    assert_eq!(
+        fs::read_to_string(h.dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}

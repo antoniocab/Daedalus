@@ -51,7 +51,7 @@ pub struct Job {
     #[arg(long, requires = "worker_model")]
     #[serde(skip_serializing_if = "Option::is_none")]
     coordinator_model: Option<String>,
-    /// Ejecutor del equipo (por compatibilidad, claude si se omite)
+    /// Ejecutor del equipo. Si se omite, usa el preferido o el único compatible
     #[arg(long, requires="worker_model",value_parser=["codex","claude"])]
     #[serde(skip_serializing_if = "Option::is_none")]
     worker: Option<String>,
@@ -304,13 +304,13 @@ fn prepare<'a>(
     );
     mode.validate()?;
     let decision = effort::resolve(policy, Some(&mode), &job.task, Default::default())?;
-    legion_host::adapters::cycle(
+    let selected = legion_host::adapters::cycle(
         &mode,
         job.coordinator_model.as_deref(),
         job.worker.as_deref(),
         job.worker_model.as_deref(),
     )?;
-    let executor = job.worker.as_deref().unwrap_or("claude");
+
     let (roles, brain) = match (mode, &job.coordinator_model, &job.worker_model) {
         (
             Mode::Direct {
@@ -326,7 +326,7 @@ fn prepare<'a>(
         }
         (Mode::Team { team }, Some(model), Some(worker))
             if team.coordinator.trim().eq_ignore_ascii_case("opencode")
-                && team.eligible()?.iter().any(|id| id == executor) =>
+                && team.eligible()?.contains(&selected) =>
         {
             let roles = NativeRoles {
                 model: worker.clone(),
@@ -345,7 +345,10 @@ fn prepare<'a>(
             "Usa Claude directo con modelo o un equipo OpenCode → Claude o Codex con --coordinator-model y --worker-model"
         ),
     };
-    let label = if brain.is_some() {
+    let label = if brain.is_some() && job.worker.is_none() && selected != "claude" {
+        // Historical jobs without a worker always meant Claude.
+        serde_json::to_string(&(&job, &roles, decision.requested.effort, &selected))?
+    } else if brain.is_some() {
         serde_json::to_string(&(&job, &roles, decision.requested.effort))?
     } else {
         serde_json::to_string(&(&job, &roles))?
@@ -382,7 +385,7 @@ fn prepare<'a>(
             check::Lab::new(&base)?.preflight(&checks)?;
             let mut edges = if let Some(model) = &job.coordinator_model {
                 log(&format!(
-                    "Plan y revisión solicitados · {model} → {executor} · {}",
+                    "Plan y revisión solicitados · {model} → {selected} · {}",
                     roles.model
                 ))?;
                 vec![
@@ -410,7 +413,7 @@ fn prepare<'a>(
             let mut engine = AgentCycle {
                 memories,
                 checks,
-                worker: executor,
+                worker: &selected,
                 brain,
                 roles,
                 task: &job.task,

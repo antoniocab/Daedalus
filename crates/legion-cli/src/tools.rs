@@ -15,7 +15,7 @@ pub fn doctor() {
         env::consts::ARCH
     );
     for name in [
-        "git", "node", "cargo", "rustc", "codex", "claude", "agy", "opencode", "ollama",
+        "git", "node", "cargo", "rustc", "codex", "claude", "agy", "dsh", "opencode", "ollama",
     ] {
         let found =
             locate(name).map_or_else(|| "sin localizar".into(), |p| p.display().to_string());
@@ -35,11 +35,7 @@ pub fn launch(
     mode.validate()?;
     let agent = mode.direct_agent()?;
     let name = agent.executable();
-    let adapter = if agent == legion::Agent::Antigravity {
-        "antigravity"
-    } else {
-        name
-    };
+    let adapter = agent.adapter_id();
     legion_protocol::providers::BUILTIN
         .require(adapter, legion_protocol::providers::Role::Direct)?;
     let path = explicit.or_else(|| locate(name)).with_context(|| {
@@ -50,6 +46,24 @@ pub fn launch(
         "Usa una ruta absoluta a un ejecutable de confianza"
     );
     let mut command = Command::new(&path);
+    if agent == legion::Agent::DeepSeek && !check {
+        use std::{io::Write, process::Stdio};
+        let text = task.context("Usa chat --task con DeepSeek Harness")?;
+        let mut child = command
+            .current_dir(root)
+            .args(["--profile", "headless", "--approval-policy", "never", "-"])
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let sent = child
+            .stdin
+            .take()
+            .context("stdin de dsh")?
+            .write_all(text.as_bytes());
+        let status = child.wait()?;
+        sent?;
+        ensure!(status.success(), "dsh terminó con {status}");
+        return Ok(());
+    }
     if let Mode::Direct {
         native: Some(roles),
         ..

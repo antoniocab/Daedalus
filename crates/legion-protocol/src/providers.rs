@@ -225,6 +225,14 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
                 ..pending.clone()
             },
         ),
+        (
+            "deepseek".into(),
+            Profile {
+                evidence: Evidence::LauncherOnly,
+                direct: true,
+                ..pending.clone()
+            },
+        ),
         ("api".into(), pending.clone()),
         ("ollama".into(), pending),
     ]);

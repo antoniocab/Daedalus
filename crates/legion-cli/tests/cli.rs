@@ -638,3 +638,43 @@ fn effort_manual_partial_updates_preserve_other_level_and_scales() {
     assert_eq!(p["executor_levels"], executor_levels);
     assert_eq!(effort_json(dir, &["show"]), p);
 }
+
+#[cfg(unix)]
+#[test]
+fn deepseek_is_direct_only_and_uses_stdin() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let exe = dir.join("dsh");
+    fs::write(
+        &exe,
+        r#"#!/bin/sh
+echo call >> calls
+echo "$@"
+/bin/cat
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |args: &[&str]| cli(dir).env("PATH", dir).args(args).output().unwrap();
+    assert!(run(&["mode", "direct", "dsh"]).status.success());
+    assert!(
+        run(&["providers", "deepseek", "--check", "--role", "direct"])
+            .status
+            .success()
+    );
+    assert!(
+        !run(&["providers", "deepseek", "--role", "chat"])
+            .status
+            .success()
+    );
+    assert!(!run(&["chat"]).status.success());
+    assert!(!dir.join("calls").exists());
+    let out = run(&["chat", "--task", "texto $HOME"]);
+    assert!(out.status.success(), "{:?}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        b"--profile headless --approval-policy never -\ntexto $HOME"
+    );
+    assert_eq!(fs::read_to_string(dir.join("calls")).unwrap(), "call\n");
+}

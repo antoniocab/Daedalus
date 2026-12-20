@@ -186,9 +186,11 @@ D-019.2 añade `providers.check` a la misma negociación. Si está disponible, e
 
 El envío requiere su propia autorización. Si falta el ejecutable, Legion devuelve `provider_unavailable` antes de registrar un turno nuevo. En ciclos fijos comprueba ambos extremos antes de iniciar el trabajo. Una repetición con la misma clave conserva las reglas de idempotencia aunque desaparezca la CLI.
 
+D-019.3 añade `team.default_worker` opcional en `settings` y el agente directo `deepseek`. Los equipos anteriores se leen sin preferencia. En ciclos mixtos se resuelve primero el ejecutor explícito de la tarea, luego el preferido y finalmente el único candidato compatible. Si hay varios sin elección, usa `mode plan` para consultar `choose_worker` y especifica `--worker`. El plan describe roles del contrato. Para comprobar instalaciones usa `providers.check`. La selección del chat con `--provider project` solicita `settings`, `chat`, `workspace` y `external_chat` en la misma conexión. El turno conserva el destino concreto.
+
 | Filtro `--role` | Alcance del contrato actual |
 |---|---|
-| `direct` | Lanzar la CLI propia de Claude Code, Codex, OpenCode o Antigravity. |
+| `direct` | Lanzar la CLI propia de Claude Code, Codex, OpenCode, Antigravity o DeepSeek Harness. |
 | `chat` | Chat persistente, lectura desde el registro y cancelación del turno en Legion. Cabra emite bloques, Claude fragmentos, OpenCode bloques y Codex mensajes completos. |
 | `cycle_coordinator` | Asignación y revisión de ciclos fijos. Claude Code usa su flujo nativo. OpenCode coordina los equipos mixtos compatibles. |
 | `executor` | Claude Code y Codex proponen ediciones. No se concede permiso de escritura. |

@@ -79,11 +79,25 @@ Use `--check` to validate the role, model ID and optional chat effort, then look
 ./target/release/legion chat
 ```
 
-Choose `claude`, `codex`, `antigravity`, or `opencode`. Use `--project /path/to/project` to target a different folder. Legion stores the selection for each project root. Set an agent before starting your first chat. Antigravity uses the `agy` executable. [Antigravity CLI documentation](https://antigravity.google/docs/cli/headless/)
+Choose `claude`, `codex`, `antigravity`, `opencode` or `deepseek`. Use `--project /path/to/project` to target a different folder. Legion stores the selection for each project root. Set an agent before starting your first chat. Antigravity uses the `agy` executable. [Antigravity CLI documentation](https://antigravity.google/docs/cli/headless/)
 
 `doctor` reports executable paths without launching the programs. `chat --check` asks the selected CLI for its version. `chat` opens that CLI in the project's directory and your terminal. Legion looks on your PATH and checks known macOS installation locations for Codex, OpenCode, and the Claude Code VS Code extension. Use `chat --bin /absolute/path` to select a trusted executable for that session.
 
 The agent CLI manages its own authentication, permissions, configuration, history, and quota. Direct mode leaves the conversation with that CLI. Legion adds instructions when you configure a native worker. Direct mode runs with the selected CLI's existing permissions and tools, so check those settings before starting.
+
+### Project routing · D-019.3
+
+```sh
+./target/release/legion mode team --coordinator opencode --worker claude --worker codex --default-worker codex
+./target/release/legion mode plan
+./target/release/legion providers deepseek --role direct --check
+```
+
+`mode plan` previews the saved roles without running any agent. For mixed cycles, a task’s `--worker` overrides the project preference within the allowed team. Without a preference, Legion selects the sole compatible executor or stops for a choice. A missing executable never triggers a provider switch. `--participate` allows the coordinator to execute only when the adapter supports that role. OpenCode currently coordinates and reviews fixed cycles.
+
+`thread send ID "Hello" --provider project` opts into an external turn using the direct agent or team coordinator. Supply `--model` unless a Claude model is saved. Host sessions still require a one-use chat grant. Omitting `--provider` keeps the turn local.
+
+**DeepSeek Harness** is a direct launcher only. With [dsh](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md) configured, select `mode direct deepseek` and use `chat --task "…"`. This runs one headless task in the project using the profile’s permissions and quota. The launcher refuses approval prompts but tools already allowed by the profile may run and modify files. Tested with a simulated CLI.
 
 ### Effort per project
 
