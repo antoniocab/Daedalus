@@ -2,6 +2,7 @@
 mod claude;
 #[cfg(unix)]
 pub(crate) mod live;
+pub(crate) mod provider;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use legion::{
@@ -79,6 +80,7 @@ enum Provider {
     Cabra,
     Claude,
     Opencode,
+    Codex,
 }
 #[derive(Args)]
 pub struct Send {
@@ -91,6 +93,8 @@ pub struct Send {
     provider: Provider,
     #[arg(long)]
     model: Option<String>,
+    #[arg(long,value_parser=["low","medium","high"])]
+    effort: Option<String>,
     #[arg(long)]
     attach: Vec<String>,
     /// Read and send the selected UTF-8 files for this turn only.
@@ -105,6 +109,43 @@ pub struct Send {
     /// Print the exact prompt locally, without saving it or calling a provider.
     #[arg(long)]
     preview: bool,
+}
+impl Send {
+    fn target(&self) -> Result<Option<legion_protocol::chat::Target>> {
+        use legion_protocol::chat::{Provider as External, Target};
+        let provider = match self.provider {
+            Provider::Cabra => {
+                ensure!(
+                    self.model.is_none() && self.effort.is_none(),
+                    "Cabra no usa modelo ni esfuerzo"
+                );
+                return Ok(None);
+            }
+            Provider::Claude => External::Claude,
+            Provider::Opencode => External::Opencode,
+            Provider::Codex => External::Codex,
+        };
+        let target = Target {
+            provider,
+            model: self.model.clone().context("Indica --model")?,
+            effort: self.effort.clone(),
+        };
+        target.label()?;
+        Ok(Some(target))
+    }
+}
+#[cfg(unix)]
+impl Cmd {
+    pub(crate) fn external(&self) -> Result<bool> {
+        if let Self::Send(job) = self {
+            ensure!(
+                !job.preview && job.attach.is_empty() && !job.share_files && job.recall.is_none(),
+                "El host admite texto y --history. Vista previa, archivos y grafo requieren el modo en frío"
+            );
+            return Ok(job.target()?.is_some());
+        }
+        Ok(false)
+    }
 }
 fn attachments(root: &Path, files: &[String], share: bool) -> Result<Vec<serde_json::Value>> {
     ensure!(files.len() <= 8, "Máximo 8 adjuntos");
@@ -201,6 +242,7 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     }
 }
 fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
+    let target = job.target()?;
     let id = job.id;
     let _guard = store.writer(id)?.context("Ya hay una respuesta en curso")?;
     let session = store.session(id)?;
@@ -255,28 +297,9 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
         println!("{prompt}");
         return Ok(());
     }
-    let model = job.model.as_deref().unwrap_or_default();
-    let provider = match job.provider {
-        Provider::Cabra => {
-            ensure!(model.is_empty(), "Cabra es local y no requiere modelo");
-            "cabra".into()
-        }
-        Provider::Opencode => {
-            ensure!(!model.is_empty(), "Falta --model");
-            format!("opencode/{model}")
-        }
-        Provider::Claude => {
-            ensure!(
-                !model.is_empty()
-                    && model.len() < 128
-                    && !model.starts_with('-')
-                    && model
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)),
-                "Se requiere --model válido"
-            );
-            format!("claude/{model}")
-        }
+    let provider = match &target {
+        Some(t) => t.label()?,
+        None => "cabra".into(),
     };
     let revision = crate::backup::repo::head(root)?;
     store.chat_append(
@@ -322,18 +345,15 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
             }
             Ok(())
         };
-        match job.provider {
-            Provider::Cabra => {
+        match &target {
+            None => {
                 emit("🐐 Cabra · Ensayo local\n")?;
                 emit(&message.text)?;
                 for f in sources {
                     emit(&format!("\n{} · {} · {}", f.source, f.relation, f.target))?;
                 }
             }
-            Provider::Claude => claude::stream(model, &prompt, &mut emit)?,
-            Provider::Opencode => {
-                emit(&crate::adapters::OpenCode::new(model, None)?.ask(&prompt)?)?
-            }
+            Some(t) => provider::stream(t, &prompt, &mut emit)?,
         }
         store.chat_append(id, &Body::Completed)?;
         println!();

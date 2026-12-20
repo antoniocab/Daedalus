@@ -284,6 +284,48 @@ impl Store {
             .as_ref()
             .is_some_and(active))
     }
+    /// Fetch only recent, complete exchanges. Never truncate the middle of a turn.
+    pub fn chat_history(&self, id: Uuid) -> Result<Vec<(String, String)>> {
+        let mut query=self.db.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 512")?;
+        let mut rows = query.query(params![self.project, id.to_string()])?;
+        let mut events = vec![];
+        let mut bytes = 0;
+        while let Some(row) = rows.next()? {
+            let raw: String = row.get(2)?;
+            bytes += raw.len();
+            if bytes > 65536 {
+                break;
+            }
+            let body: Body = serde_json::from_str(&raw)?;
+            let boundary = matches!(body, Body::Clear | Body::Compact { .. });
+            events.push(Entry {
+                seq: row.get(0)?,
+                created: row.get(1)?,
+                body,
+            });
+            if boundary {
+                break;
+            }
+        }
+        events.reverse();
+        let start = events
+            .iter()
+            .position(|e| matches!(e.body, Body::User { .. } | Body::Compact { .. }))
+            .unwrap_or(events.len());
+        events.drain(..start);
+        let mut history = Session {
+            id,
+            title: String::new(),
+            draft: Draft::default(),
+            events,
+        }
+        .context();
+        while serde_json::to_vec(&history)?.len() > 16384 {
+            let count = if history[0].0 == "summary" { 1 } else { 2 };
+            history.drain(..count);
+        }
+        Ok(history)
+    }
     pub fn session(&self, id: Uuid) -> Result<Session> {
         let tx = self.db.unchecked_transaction()?;
         let (title, draft): (String, String) = tx

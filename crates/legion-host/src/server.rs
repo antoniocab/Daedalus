@@ -200,6 +200,9 @@ fn serve(
                 );
             }
             if granted.engine.contains(&EngineCapability::Chat) {
+                if granted.engine.contains(&EngineCapability::ExternalChat) {
+                    capabilities.push("chat.send_provider".into());
+                }
                 capabilities.extend(
                     [
                         "chat.create",
@@ -285,7 +288,19 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
-            Command::Chat { project, operation } => reply(workspace.chat(project, operation))?,
+            Command::Chat { project, operation } => {
+                if matches!(
+                    operation,
+                    legion_protocol::chat::ChatOp::SendProvider { .. }
+                ) && !session
+                    .as_mut()
+                    .is_some_and(|s| s.engine.remove(&EngineCapability::ExternalChat))
+                {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                }
+                reply(workspace.chat(project, operation))?
+            }
             Command::Cycle { project, operation } => {
                 reply(workspace.cycle(project, operation, granted))?
             }

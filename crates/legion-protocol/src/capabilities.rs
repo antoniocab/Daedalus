@@ -12,6 +12,7 @@ pub enum EngineCapability {
     Memory,
     Settings,
     Chat,
+    ExternalChat,
     Tasks,
     Workspace,
     RunCycles,

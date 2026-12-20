@@ -46,10 +46,32 @@ fn read_event(reader: &mut impl BufRead) -> anyhow::Result<WorkerEvent> {
 pub(super) fn run(
     input: &[u8],
     cancel: &AtomicBool,
+    progress: impl FnMut(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<(String, Vec<legion::Edge>)> {
+    supervise(
+        "cycle-worker",
+        input,
+        || cancel.load(Ordering::Acquire),
+        progress,
+    )
+}
+
+pub(super) fn chat(
+    input: &[u8],
+    cancelled: impl Fn() -> bool,
+    progress: impl FnMut(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    supervise("chat-worker", input, cancelled, progress).map(|_| ())
+}
+
+fn supervise(
+    mode: &str,
+    input: &[u8],
+    cancelled: impl Fn() -> bool,
     mut progress: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<(String, Vec<legion::Edge>)> {
     let started = Instant::now();
-    if cancel.load(Ordering::Acquire) {
+    if cancelled() {
         return Err(anyhow!("Cancelado"));
     }
 
@@ -57,7 +79,7 @@ pub(super) fn run(
         .map_err(|_| anyhow!("No se pudo localizar el ejecutable actual"))?;
     let mut command = Command::new(exe.with_file_name("legion"));
     command
-        .arg("cycle-worker")
+        .arg(mode)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -93,7 +115,7 @@ pub(super) fn run(
     stdin.write_all(b"\n")?;
     let mut completed = None;
     loop {
-        anyhow::ensure!(!cancel.load(Ordering::Acquire), "Cancelado");
+        anyhow::ensure!(!cancelled(), "Cancelado");
         anyhow::ensure!(started.elapsed() < MAX_RUNTIME, "Tiempo agotado");
         if completed.is_some() {
             if let Some(status) = child.try_wait()? {

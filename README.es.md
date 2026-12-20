@@ -284,7 +284,7 @@ Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sust
 - `thread watch ID --after 0` sigue el turno activo e imprime un evento JSON por línea. Para reconectar, sustituye 0 por el último `seq` procesado. Cerrar el lector deja que Cabra continúe. Al alcanzar el final de un hilo inactivo, el lector termina. [Ensayo de desconexión](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Rama"` copia el historial. `thread archive ID` oculta el hilo, `thread list --archived` lo encuentra y `thread archive ID --undo` lo reactiva.
 
-El host solo admite Cabra local sin compartir archivos ni invocar modelos externos. El modo en frío conserva el envío experimental a proveedores elegidos explícitamente. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor.
+Cabra sigue siendo el valor local predeterminado. Para usar Claude Code, OpenCode o Codex en el host, consulta [permisos y ejemplos](piloto/IPC.md#turnos-con-proveedores-externos). Cada turno externo consume un permiso de un uso y puede gastar cuota. Elige el modelo y, si procede, el esfuerzo. Solo `--history` añade intercambios anteriores, incluso de otro proveedor del hilo. Los archivos y el grafo se quedan fuera del envío en vivo. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor. Los contratos se han probado con simuladores.
 
 ### Diagnóstico con AppKit
 

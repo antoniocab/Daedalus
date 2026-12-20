@@ -39,6 +39,9 @@ fn run() -> anyhow::Result<()> {
         chat_db: Option<std::path::PathBuf>,
         #[arg(long, requires = "chat_db")]
         chat_project: Option<uuid::Uuid>,
+        /// Print a one-use ticket for one external chat turn.
+        #[arg(long,action=clap::ArgAction::Count,conflicts_with_all=["chat_db","issue_approval","issue_cycle"])]
+        issue_chat: u8,
         /// One ticket per flag. Each permits run, approve, apply or approve+apply.
         #[arg(long,conflicts_with_all=["issue_approval","chat_db"],value_parser=["run","approve","apply","approve+apply"])]
         issue_cycle: Vec<String>,
@@ -57,6 +60,13 @@ fn run() -> anyhow::Result<()> {
         let mut grant = Capabilities::default();
         grant.permissions.approve = true;
         tickets.insert(uuid::Uuid::new_v4(), grant);
+    }
+    for _ in 0..args.issue_chat {
+        let key = uuid::Uuid::new_v4();
+        let mut grant = Capabilities::default();
+        grant.engine.insert(EngineCapability::ExternalChat);
+        tickets.insert(key, grant);
+        println!("{key}");
     }
     for name in &args.issue_cycle {
         let mut grant = Capabilities::default();

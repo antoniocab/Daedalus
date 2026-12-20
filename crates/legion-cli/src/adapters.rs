@@ -100,14 +100,13 @@ fn failure(raw: &str) -> &'static str {
     "fallo de la CLI. Comprueba su sesión y versión"
 }
 
+pub(crate) const DENY_TOOLS: &str =
+    r#"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#;
 pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Result<String> {
     let temp = tempfile::tempdir()?;
     if opencode {
         // OpenCode 2.x permissions. This config exists only in the temporary location.
-        fs::write(
-            temp.path().join("opencode.jsonc"),
-            r#"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#,
-        )?;
+        fs::write(temp.path().join("opencode.jsonc"), DENY_TOOLS)?;
     }
     let mut input = tempfile::tempfile()?;
     input.write_all(prompt.as_bytes())?;

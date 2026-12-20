@@ -306,7 +306,28 @@ pub(super) fn dispatch(
     match action {
         Action::Thread(cmd) => {
             requested.engine.insert(Cap::Chat);
-            return crate::thread::live::run(Live::open(db, profile, root, requested)?, root, cmd);
+            let proof = if cmd.external()? {
+                use std::io::{self, IsTerminal};
+                ensure!(
+                    profile.is_some() && !io::stdin().is_terminal(),
+                    "Usa --host-profile y proporciona el permiso de --issue-chat por stdin"
+                );
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                requested.engine.insert(Cap::ExternalChat);
+                Some(
+                    line.trim()
+                        .parse()
+                        .map_err(|_| legion_protocol::ErrorCode::PermissionDenied)?,
+                )
+            } else {
+                None
+            };
+            return crate::thread::live::run(
+                Live::open_with_proof(db, profile, root, requested, proof)?,
+                root,
+                cmd,
+            );
         }
         Action::Goal(_) | Action::History { .. } => {}
         Action::Remember { .. }

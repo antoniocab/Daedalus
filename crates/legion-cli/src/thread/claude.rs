@@ -1,18 +1,16 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use std::{
-    io::{Read, Seek, Write},
-    process::Command,
-    time::{Duration, Instant},
-};
-
 #[derive(Default)]
-struct Stream {
+pub(super) struct Claude {
     text: String,
-    finished: bool,
+    pub(super) finished: bool,
 }
-impl Stream {
-    fn event(&mut self, line: &[u8], emit: &mut impl FnMut(&str) -> Result<()>) -> Result<()> {
+impl Claude {
+    pub(super) fn event(
+        &mut self,
+        line: &[u8],
+        emit: &mut impl FnMut(&str) -> Result<()>,
+    ) -> Result<()> {
         let item: Value = serde_json::from_slice(line)?;
         ensure!(!self.finished, "Eventos después del resultado");
         match item["type"].as_str() {
@@ -46,78 +44,16 @@ impl Stream {
                 }
                 self.finished = true;
             }
+            Some("assistant")
+                if item
+                    .pointer("/message/content")
+                    .and_then(Value::as_array)
+                    .is_some_and(|parts| parts.iter().any(|part| part["type"] == "tool_use")) =>
+            {
+                anyhow::bail!("Herramienta no autorizada")
+            }
             _ => {}
         }
         Ok(())
     }
-}
-pub fn stream(model: &str, prompt: &str, emit: &mut impl FnMut(&str) -> Result<()>) -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let mut input = tempfile::tempfile()?;
-    input.write_all(prompt.as_bytes())?;
-    input.rewind()?;
-    let out = tempfile::NamedTempFile::new_in(dir.path())?;
-    let mut reader = out.reopen()?;
-    let mut child = Command::new(crate::tools::locate("claude").context("Claude no disponible")?)
-        .args([
-            "-p",
-            "--safe-mode",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--no-session-persistence",
-            "--disable-slash-commands",
-            "--output-format",
-            "stream-json",
-            "--include-partial-messages",
-            "--verbose",
-            "--max-turns",
-            "1",
-            "--model",
-            model,
-        ])
-        .current_dir(dir.path())
-        .stdin(input)
-        .stdout(out.as_file().try_clone()?)
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let result = (|| -> Result<()> {
-        let start = Instant::now();
-        let mut stream = Stream::default();
-        let mut buf = vec![];
-        loop {
-            emit("")?; // cancellation check even when the provider is quiet
-            let status = child.try_wait()?;
-            ensure!(
-                start.elapsed() < Duration::from_secs(120)
-                    && out.as_file().metadata()?.len() <= 4_194_304,
-                "Límite de tiempo o salida"
-            );
-            (&mut reader).take(4_194_305).read_to_end(&mut buf)?;
-            let mut used = 0;
-            for line in buf.split_inclusive(|b| *b == b'\n') {
-                if status.is_none() && !line.ends_with(b"\n") {
-                    break;
-                }
-                if !line.iter().all(u8::is_ascii_whitespace) {
-                    stream.event(line, emit)?;
-                }
-                used += line.len();
-            }
-            buf.drain(..used);
-            if let Some(status) = status {
-                ensure!(
-                    status.success() && stream.finished,
-                    "Claude terminó sin confirmar el resultado"
-                );
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    result
 }

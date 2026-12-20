@@ -14,6 +14,7 @@ mod cli;
 mod handshake;
 mod permissions;
 mod project;
+mod providers;
 mod recovery;
 mod streaming;
 mod workspace;

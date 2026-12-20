@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 21 · D-018.3**\
+**Revisión 22 · D-018.4**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente local en desarrollo. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -319,6 +319,26 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **La cabra también trabaja.** Una API compatible puede planificar y, si el usuario lo permite, utilizar las herramientas que Legion le expone para ejecutar una parte del plan. El contrato de integración es el mismo que para el resto del equipo.
 
+### Delegación automática a subagentes · D-020
+
+**Planificado.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
+
+1. Elegir la vía directa para trabajo pequeño o estrictamente secuencial. Para trabajo divisible, estimar el ahorro de tiempo teniendo en cuenta preparación, espera, revisión e integración. Identificar dependencias, recursos de escritura y criterios de aceptación.
+2. Legion valida el plan, los límites del proyecto y las capacidades de D-019. Cada hijo recibe un ID, un contexto mínimo y un presupuesto descontado del padre. Limitar profundidad, concurrencia, tiempo, reintentos y cuota compartida de D-022. Sin permiso explícito para volver a delegar, el hijo solo puede proponer un relevo.
+3. Ejecutar en paralelo únicamente ramas independientes. Serializar escrituras que se solapen o usar entornos aislados y resolver conflictos antes de integrar. Recoger evidencias, ejecutar verificaciones comunes y presentar un resultado consolidado para aprobación. Cancelar el padre detiene a sus hijos. Recuperar el árbol tras una caída sin repetir efectos.
+4. Si el proveedor gestiona subagentes internos, exigir que sus controles permitan respetar la política. Si no se puede medir o limitar el reparto, mantener la ejecución bajo Legion o pedir intervención.
+
+**Aceptación con Cabra.** Simular dos ramas independientes, una modificación en conflicto y una revisión que dependa de ambas. Comprobar paralelismo, exclusión de escrituras, límites de cuota y profundidad, cancelación conjunta y cero subagentes en modo manual. Comparar tiempo total y consumo con la ruta directa para saber si compensa.
+
+### Aprendizaje local de los resultados · D-020 y D-022
+
+**Propuesta opcional, desactivada inicialmente.** Usar resultados verificados para mejorar el reparto entre agentes. Registrar por proyecto el tipo de tarea, lenguaje, adaptador y versión, modelo, esfuerzo, tiempo, reintentos, consumo disponible y resultado de pruebas o revisión. Separar fallos del entorno, límites de cuota y cancelaciones de los errores del cambio. Los datos desconocidos siguen siendo desconocidos.
+
+- Comparar tareas semejantes. Mostrar cuántos casos respaldan una recomendación, antigüedad y motivos. Con pocos datos o un cambio de versión, conservar las preferencias del usuario. Comparar rutas directas y paralelas incluyendo los costes de coordinación.
+- Empezar por recomendaciones consultables. Solo con una segunda autorización podrán alterar el orden de candidatos aptos. No ampliar permisos, elevar presupuesto, reenviar código ni editar automáticamente el propio motor. Las salidas de proveedores son datos sin autoridad sobre las reglas de Legion.
+- Mantener estadísticas agregadas locales, separadas por proyecto, sin prompts, respuestas, código, secretos ni telemetría. Permitir consultar, desactivar y borrar. No requiere entrenar un modelo.
+- Probar con resultados sintéticos que el proveedor más rápido queda descartado si falla las pruebas, que una cuota desconocida no equivale a coste cero y que los datos de un proyecto no influyen en otro.
+
 ### Cambio de modelo o coordinador
 
 1. Detener nuevas delegaciones y comprobar el estado de cada operación en curso. Esperar a que termine, cancelarla de forma verificable o marcarla como incierta. Nunca repetir una acción incierta automáticamente.
@@ -513,14 +533,15 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 114 pruebas, 23 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 118 pruebas, 26 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
 - **D-018.1** · SQLite v8 con copia previa, historial por proyecto e hilo, borradores, referencias a adjuntos, fuentes, eventos de herramientas, bifurcación, compactación, archivo reversible y restauración en D-015. Un turno interrumpido queda registrado sin relanzarse.
 - **D-018.2** · Capacidad negociada `chat` y operaciones tipadas de [ChatOp](crates/legion-protocol/src/chat.rs). La CLI con host opera por IPC. Cabra responde localmente, con clave de petición, cancelación por turno e historial paginado. [Contratos de aceptación](tests/contracts/cli.rs).
 - **D-018.3** · [Streaming local](piloto/IPC.md#streaming-de-chat-local) con `thread watch ID --after SEQ`. Recuperación explícita desde la última secuencia procesada, cancelación independiente y notificación de espera sin avanzar el cursor. Los [contratos](tests/contracts/streaming.rs) prueban dos proyectos, dos lectores, desconexión y caída real del host con Cabra.
-- **Pendiente** · D-018.4, proveedores y contexto autorizado desde el host. D-018.5, pruebas de aceptación completas. El cliente nativo sigue pendiente.
+- **D-018.4** · [Chat con proveedores](piloto/IPC.md#turnos-con-proveedores-externos) en Claude Code, OpenCode y Codex. Permiso de un turno, modelo y esfuerzo explícitos, historial opcional y acotado, cancelación del grupo de procesos, transmisión de eventos y recuperación en el mismo hilo. [Contratos con ejecutables simulados](tests/contracts/providers.rs). Falta validar con cuentas reales.
+- **Pendiente** · D-018.5, pruebas de aceptación completas. El cliente nativo sigue pendiente.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

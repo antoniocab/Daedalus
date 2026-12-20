@@ -137,3 +137,39 @@ El host termina al cabo de unos segundos sin clientes. Para reproducir la descon
 ```sh
 cargo test --locked -p legion-host --test contracts streaming -- --ignored --test-threads=1
 ```
+
+## Turnos con proveedores externos
+
+D-018.4 conserva el historial en Legion. Cada turno se inicia en una carpeta temporal con texto por entrada estándar. Cabra sigue siendo la opción local predeterminada. Las otras opciones utilizan ejecutables instalados y autenticados por el usuario y pueden consumir cuota. La CLI del proveedor conserva sus propias políticas sobre datos y sesiones. Los ensayos de esta entrega usan simuladores.
+
+| `--provider` | `--model` | Eventos visibles |
+|---|---|---|
+| `claude` | Alias o ID de Claude Code | Fragmentos de texto y sufijo final sin duplicar la respuesta |
+| `opencode` | `opencode/<id>` u `opencode-go/<id>` | Bloques de texto JSON de OpenCode |
+| `codex` | ID de modelo de Codex | Mensajes de asistente completados. Un turno puede producir un único bloque |
+
+El esfuerzo opcional `--effort low|medium|high` se pasa al adaptador. Omitirlo conserva el valor predeterminado del proveedor. Comprueba que tu modelo admite el nivel elegido. Las referencias de formato son [Claude Code](https://code.claude.com/docs/en/cli-reference), [OpenCode](https://opencode.ai/docs/cli/) y [Codex](https://developers.openai.com/codex/noninteractive/).
+
+**Permisos.** Inicia el host con `--issue-chat` por cada turno que quieras autorizar. Cada opción imprime un UUID privado. Lee las líneas desde una tubería privada sin registrarlas. El cliente debe negociar `workspace`, `chat` y `external_chat` con ese permiso y utilizar `send_provider` una sola vez. Un intento inválido también consume la autorización. No habilita ciclos, aprobaciones ni commits. Para nuevos permisos una vez agotados, reinicia el host cuando termine el trabajo pendiente. La CLI en frío usa la selección explícita del proveedor sin este mecanismo del host.
+
+**Ejemplo de un turno real con Claude en macOS**. Ejecutar en zsh o bash desde la raíz tras compilar ambos binarios. Desactiva el trazado de comandos. El segundo bloque envía el mensaje al proveedor.
+
+```sh
+set +x
+profile=$(mktemp -d /tmp/legion-chat.XXXXXXXX)
+read -r ticket < <(./target/debug/legion-host --profile "$profile" --issue-chat)
+legion_chat() { ./target/debug/legion --host-profile "$profile" thread "$@"; }
+id=$(legion_chat new "Ensayo" | tr -d '"')
+```
+
+```sh
+printf '%s\n' "$ticket" | legion_chat send "$id" "Responde hola" --provider claude --model sonnet --effort low
+unset ticket
+legion_chat watch "$id" --after 0
+```
+
+Para otro proveedor cambia el par proveedor y modelo y utiliza un permiso nuevo. Para reconectar usa solo `watch` con el último cursor procesado. Para detener el turno desde otra conexión usa `stop ID --key UUID` con la clave del acuse de envío, distinta del permiso privado.
+
+**Contexto.** El modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. Omite las herramientas, turnos incompletos, archivos y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
+
+**Validación sin cuota.** Tras `cargo build --workspace --locked`, ejecuta `cargo test --locked -p legion-host --test contracts providers:: -- --ignored`. Los ejecutables de prueba se crean en un directorio temporal.

@@ -1,5 +1,5 @@
 //! Live clients only speak IPC. Never reopen the profile's SQLite database.
-use super::{Cmd, Provider, attachments};
+use super::{Cmd, attachments};
 use crate::show;
 use anyhow::{Result, bail, ensure};
 use legion_host::unix::Live;
@@ -98,23 +98,25 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
             }
         }
         Cmd::Send(job) => {
-            ensure!(
-                matches!(job.provider, Provider::Cabra)
-                    && job.model.is_none()
-                    && !job.history
-                    && !job.preview
-                    && job.attach.is_empty()
-                    && !job.share_files
-                    && job.recall.is_none(),
-                "El host admite ensayos locales con Cabra sin contexto adicional"
-            );
             let key = job.key.unwrap_or_else(Uuid::new_v4);
             let id = job.id;
-            return match call(Op::SendLocal {
-                thread: id,
-                key,
-                text: job.text,
-            })? {
+            let op = if let Some(target) = job.target()? {
+                Op::SendProvider {
+                    thread: id,
+                    key,
+                    target,
+                    text: job.text,
+                    history: job.history,
+                }
+            } else {
+                ensure!(!job.history, "Cabra no usa historial");
+                Op::SendLocal {
+                    thread: id,
+                    key,
+                    text: job.text,
+                }
+            };
+            return match call(op)? {
                 Reply::ChatAccepted {
                     project: p,
                     thread,

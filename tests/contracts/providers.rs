@@ -1,0 +1,274 @@
+use super::*;
+use std::{fs, io::Write, os::unix::fs::PermissionsExt};
+
+const FAKE: &str = r#"#!/usr/bin/python3
+import sys,json,time,pathlib,os
+exe=pathlib.Path(__file__)
+name=exe.name
+args=sys.argv[1:]
+def arg(k):return args[args.index(k)+1]
+def emit(**event): print(json.dumps(event),flush=True)
+prompt=json.loads(sys.stdin.read().split('\n',1)[1])
+with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
+assert not (pathlib.Path.cwd()/'secret.md').exists()
+if prompt['message']=='silent':
+ time.sleep(3)
+ (exe.parent/'leaked').touch()
+ sys.exit(1)
+if prompt['message']=='bad':
+ emit(type='error',message='DO_NOT_PERSIST')
+ sys.exit(1)
+if name=='claude':
+ assert arg('--model')=='sonnet' and arg('--effort')=='low' and arg('--tools')=='' and '--include-partial-messages' in args
+ emit(type='stream_event',event={'delta':{'type':'text_delta','text':'uno'}})
+ time.sleep(.35)
+ emit(type='result',subtype='success',is_error=False,result='uno dos')
+elif name=='opencode':
+ assert arg('--format')=='json' and arg('--model')=='opencode-go/test#low' and '--standalone' in args
+ assert 'deny' in pathlib.Path('opencode.jsonc').read_text()
+ emit(type='text',part={'text':'uno'})
+ time.sleep(.35)
+ emit(type='text',part={'text':' dos'})
+ emit(type='step_finish',part={'reason':'stop'})
+elif name=='codex':
+ assert '--json' in args and '--ephemeral' in args and arg('--sandbox')=='read-only' and 'model_reasoning_effort="low"' in args
+ emit(type='item.completed',item={'type':'reasoning','text':'DO_NOT_PERSIST'})
+ emit(type='item.completed',item={'type':'agent_message','id':'a','text':'uno'})
+ time.sleep(.35)
+ emit(type='item.completed',item={'type':'agent_message','id':'b','text':' dos'})
+ emit(type='turn.completed')
+else:sys.exit(1)
+"#;
+
+fn fixture(n: usize) -> (Host, Vec<String>) {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    for bin in ["codex", "opencode", "claude"] {
+        let path = dir.path().join(bin);
+        fs::write(&path, FAKE).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(dir.path().join("secret.md"), "private").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(dir.path())
+        .args(std::iter::repeat_n("--issue-chat", n))
+        .env("PATH", dir.path())
+        .env("HOME", dir.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let tickets = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .take(n)
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(tickets.len(), n);
+    (
+        Host {
+            dir,
+            child,
+            ticket: Uuid::nil(),
+        },
+        tickets,
+    )
+}
+
+fn run(h: &Host, args: &[&str], proof: Option<&str>, ok: bool) -> Value {
+    let mut child = cli::cli(h)
+        .arg("--host-profile")
+        .arg(h.dir.path())
+        .arg("thread")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if let Some(ticket) = proof {
+        writeln!(child.stdin.take().unwrap(), "{ticket}").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        out.status.success(),
+        ok,
+        "{:?}: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if out.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn three_adapters_stream_reconnect_and_share_only_authorized_history() {
+    let (h, tickets) = fixture(4);
+    let id = run(&h, &["new", "test"], None, true);
+    let t = id.as_str().unwrap();
+    for (i, (provider, model)) in [
+        ("claude", "sonnet"),
+        ("opencode", "opencode-go/test"),
+        ("codex", "test"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = Uuid::new_v4().to_string();
+        let mut args = vec![
+            "send",
+            t,
+            provider,
+            "--provider",
+            provider,
+            "--model",
+            model,
+            "--effort",
+            "low",
+            "--key",
+            &key,
+        ];
+        if i == 1 {
+            args.push("--history");
+        }
+        let ack = run(&h, &args, Some(&tickets[i]), true);
+        assert_eq!(ack["duplicate"], false);
+        if i == 0 {
+            run(&h, &args, Some(&tickets[0]), false);
+        }
+        let mut c = h.raw();
+        c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+        let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+        let first = c.call(json!({"op":"chat_watch","project":p,"thread":id,"after":ack["seq"]}));
+        assert_eq!(first["body"]["text"], "uno", "{first}");
+        drop(c);
+        let mut reader = h.raw();
+        reader.call(json!({"op":"negotiate","requested":{"engine":["chat"]}}));
+        let tail =
+            reader.call(json!({"op":"chat_watch","project":p,"thread":id,"after":first["seq"]}));
+        assert_eq!(tail["body"]["text"], " dos");
+        assert_eq!(reader.read()["body"]["kind"], "completed");
+        assert_eq!(reader.read()["type"], "end");
+        if i == 2 {
+            assert_eq!(run(&h, &args, Some(&tickets[3]), true)["duplicate"], true);
+        }
+    }
+    let history = run(&h, &["resume", t], None, true);
+    assert_eq!(history["last_seq"], 12);
+    assert!(!history.to_string().contains("DO_NOT_PERSIST"));
+    let calls = fs::read_to_string(h.dir.path().join("calls"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0]["history"], json!([]));
+    assert_eq!(
+        calls[1]["history"],
+        json!([["user", "claude"], ["assistant", "uno dos"]])
+    );
+    assert_eq!(calls[2]["history"], json!([]));
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn errors_are_private_and_silent_workers_cancel() {
+    let (h, tickets) = fixture(2);
+    let id = run(&h, &["new", "test"], None, true);
+    let t = id.as_str().unwrap();
+    run(
+        &h,
+        &["send", t, "bad", "--provider", "codex", "--model", "test"],
+        Some(&tickets[0]),
+        true,
+    );
+    for _ in 0..100 {
+        if run(&h, &["resume", t], None, true)["last_seq"] == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let result = run(&h, &["resume", t], None, true);
+    assert_eq!(result["events"][1]["body"]["kind"], "failed");
+    assert!(!result.to_string().contains("DO_NOT_PERSIST"));
+    let ack = run(
+        &h,
+        &[
+            "send",
+            t,
+            "silent",
+            "--provider",
+            "claude",
+            "--model",
+            "sonnet",
+        ],
+        Some(&tickets[1]),
+        true,
+    );
+    for _ in 0..100 {
+        if fs::read_to_string(h.dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count()
+            == 2
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        fs::read_to_string(h.dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    run(
+        &h,
+        &["stop", t, "--key", ack["key"].as_str().unwrap()],
+        None,
+        true,
+    );
+    std::thread::sleep(Duration::from_millis(3200));
+    assert!(!h.dir.path().join("leaked").exists());
+    assert_eq!(
+        run(&h, &["resume", t], None, true)["events"][3]["body"]["kind"],
+        "cancelled"
+    );
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn external_capability_is_single_turn_and_separate_from_local_chat() {
+    let (h, tickets) = fixture(1);
+    let mut local = h.raw();
+    let hello =
+        json!({"op":"negotiate","requested":{"engine":["workspace","chat","external_chat"]}});
+    let accepted = local.call(hello.clone());
+    assert!(
+        !accepted["granted"]["engine"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("external_chat"))
+    );
+    let p = local.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t=local.call(json!({"op":"chat","project":p,"operation":{"action":"create","title":"A"}}))["thread"].clone();
+    let mut send = json!({"op":"chat","project":p,"operation":{"action":"send_provider","target":{"provider":"codex","model":"test"},"text":"hello","history":false,"key":Uuid::new_v4(),"thread":t}});
+    assert_eq!(local.call(send.clone())["code"], "permission_denied");
+    let mut client = h.raw();
+    let mut auth = hello;
+    auth["proof"] = json!(tickets[0]);
+    assert_eq!(client.call(auth)["type"], "ready");
+    send["operation"]["target"]["model"] = json!("--invalid");
+    assert_eq!(client.call(send.clone())["code"], "invalid_request");
+    send["operation"]["target"]["model"] = json!("test");
+    assert_eq!(client.call(send)["code"], "permission_denied");
+    assert!(!h.dir.path().join("calls").exists());
+    assert_eq!(
+        run(&h, &["resume", t.as_str().unwrap()], None, true)["last_seq"],
+        0
+    );
+}
