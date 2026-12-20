@@ -11,6 +11,11 @@ def emit(**event): print(json.dumps(event),flush=True)
 prompt=json.loads(sys.stdin.read().split('\n',1)[1])
 with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
 assert not (pathlib.Path.cwd()/'secret.md').exists()
+if prompt['message']=='crash':
+ emit(type='item.completed',item={'type':'agent_message','id':'partial','text':'conservado'})
+ time.sleep(2)
+ (exe.parent/'orphan').touch()
+ sys.exit(1)
 if prompt['message']=='silent':
  time.sleep(3)
  (exe.parent/'leaked').touch()
@@ -49,21 +54,7 @@ fn fixture(n: usize) -> (Host, Vec<String>) {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
     fs::write(dir.path().join("secret.md"), "private").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
-        .arg("--profile")
-        .arg(dir.path())
-        .args(std::iter::repeat_n("--issue-chat", n))
-        .env("PATH", dir.path())
-        .env("HOME", dir.path())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let tickets = BufReader::new(child.stdout.take().unwrap())
-        .lines()
-        .take(n)
-        .map(Result::unwrap)
-        .collect::<Vec<_>>();
-    assert_eq!(tickets.len(), n);
+    let (child, tickets) = launch_external(dir.path(), n);
     (
         Host {
             dir,
@@ -271,4 +262,97 @@ fn external_capability_is_single_turn_and_separate_from_local_chat() {
         run(&h, &["resume", t.as_str().unwrap()], None, true)["last_seq"],
         0
     );
+}
+
+fn launch_external(path: &Path, n: usize) -> (Child, Vec<String>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(path)
+        .args(std::iter::repeat_n("--issue-chat", n))
+        .env("PATH", path)
+        .env("HOME", path)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let tickets = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .take(n)
+        .map(Result::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(tickets.len(), n);
+    (child, tickets)
+}
+
+#[test]
+#[ignore = "Unix sockets and fake Codex CLI"]
+fn host_crash_preserves_external_delta_kills_worker_and_deduplicates() {
+    let (mut h, tickets) = fixture(1);
+    let id = run(&h, &["new", "interrumpido"], None, true);
+    let t = id.as_str().unwrap();
+    let key = Uuid::new_v4().to_string();
+    let args = [
+        "send",
+        t,
+        "crash",
+        "--provider",
+        "codex",
+        "--model",
+        "test",
+        "--key",
+        &key,
+    ];
+    let ack = run(&h, &args, Some(&tickets[0]), true);
+    let mut reader = h.raw();
+    reader.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+    let p = reader.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let delta = reader.call(json!({"op":"chat_watch","project":p,"thread":id,"after":ack["seq"]}));
+    assert_eq!(delta["body"]["text"], "conservado");
+    h.child.kill().unwrap();
+    h.child.wait().unwrap();
+    drop(reader);
+    let (child, new) = launch_external(h.dir.path(), 2);
+    h.child = child;
+    let tail = run(&h, &["watch", t, "--after", "2"], None, true);
+    assert_eq!(tail["seq"], 3);
+    assert_eq!(tail["body"]["kind"], "interrupted");
+    assert_eq!(run(&h, &args, Some(&new[0]), true)["duplicate"], true);
+    let next = run(
+        &h,
+        &[
+            "send",
+            t,
+            "again",
+            "--provider",
+            "codex",
+            "--model",
+            "test",
+            "--effort",
+            "low",
+            "--history",
+        ],
+        Some(&new[1]),
+        true,
+    );
+    assert_eq!(next["seq"], 4);
+    let out = cli::cli(&h)
+        .args(["thread", "watch", t, "--after", "3"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let events = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(events.last().unwrap()["body"]["kind"], "completed");
+    let calls = fs::read_to_string(h.dir.path().join("calls")).unwrap();
+    assert_eq!(calls.lines().count(), 2);
+    let prompt: Value = serde_json::from_str(calls.lines().last().unwrap()).unwrap();
+    assert_eq!(prompt["history"], json!([]));
+    std::thread::sleep(Duration::from_millis(2100));
+    assert!(!h.dir.path().join("orphan").exists());
+    h.restart();
+    let all = run(&h, &["resume", t], None, true);
+    assert_eq!(all["last_seq"], 7);
+    assert_eq!(all["events"][1]["body"]["text"], "conservado");
 }

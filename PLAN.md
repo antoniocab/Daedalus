@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 22 · D-018.4**\
+**Revisión 23 · D-018.5**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente local en desarrollo. Distribución final pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -499,7 +499,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** se abordarán D-017, D-018 y D-019 en ese orden. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+**Antes de la interfaz principal** queda D-019 tras la aceptación local de D-017 y D-018. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
@@ -518,7 +518,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 #### D-017.2 · Operaciones de proyecto en Legion Host
 
-**Estado en macOS.** A, B1–B5, C y D superan las pruebas locales. D-018 está en curso. La ventana AppKit continúa siendo un cliente de diagnóstico.
+**Estado en macOS.** A, B1–B5, C y D superan las pruebas locales. D-018 ha superado la aceptación local. La ventana AppKit continúa siendo un cliente de diagnóstico.
 
 | Bloque | Estado | Qué se comprueba |
 |---|---|---|
@@ -533,7 +533,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 118 pruebas, 26 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 122 pruebas, 30 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
@@ -541,7 +541,8 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 - **D-018.2** · Capacidad negociada `chat` y operaciones tipadas de [ChatOp](crates/legion-protocol/src/chat.rs). La CLI con host opera por IPC. Cabra responde localmente, con clave de petición, cancelación por turno e historial paginado. [Contratos de aceptación](tests/contracts/cli.rs).
 - **D-018.3** · [Streaming local](piloto/IPC.md#streaming-de-chat-local) con `thread watch ID --after SEQ`. Recuperación explícita desde la última secuencia procesada, cancelación independiente y notificación de espera sin avanzar el cursor. Los [contratos](tests/contracts/streaming.rs) prueban dos proyectos, dos lectores, desconexión y caída real del host con Cabra.
 - **D-018.4** · [Chat con proveedores](piloto/IPC.md#turnos-con-proveedores-externos) en Claude Code, OpenCode y Codex. Permiso de un turno, modelo y esfuerzo explícitos, historial opcional y acotado, cancelación del grupo de procesos, transmisión de eventos y recuperación en el mismo hilo. [Contratos con ejecutables simulados](tests/contracts/providers.rs). Falta validar con cuentas reales.
-- **Pendiente** · D-018.5, pruebas de aceptación completas. El cliente nativo sigue pendiente.
+- **D-018.5 · Aceptación local superada.** Los [contratos de aceptación](tests/contracts/acceptance.rs) recuperan dos proyectos desde un paquete cifrado D-015 tras retirar la instalación de origen. Verifican UUID, fuentes de una misma ruta con resultados distintos, archivo, borradores y continuación por cursor. Un hilo de 526 eventos se pagina con reinicio. El límite de 16 KiB de historial se aplica también en frío. La caída del host durante un turno externo simulado conserva el fragmento, detiene el proceso y evita repetir la petición.
+- **Alcance** · Chat persistente de la CLI en macOS. El cliente nativo, la interoperabilidad con cuentas reales y la validación en otros sistemas siguen pendientes.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

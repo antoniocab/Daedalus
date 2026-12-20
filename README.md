@@ -14,7 +14,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
-You can use Legion from the terminal today. The native interface, persistent chat, and wider agent handoffs are on the roadmap. The interactive mockup predates direct agent mode. [Roadmap (Spanish)](PLAN.md) · [Interactive mockup (Spanish)](Mapa.html)
+Legion supports persistent chat in the terminal. The native interface and wider agent handoffs are on the roadmap. The interactive mockup predates direct agent mode. [Roadmap (Spanish)](PLAN.md) · [Interactive mockup (Spanish)](Mapa.html)
 
 ### Clone and build
 
@@ -264,7 +264,7 @@ Ask why the clock format changed. In the planned experience, the graph connects 
 
 ## Project status
 
-The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace and persistent chat are planned.
+The Legion core and CLI work on Apple Silicon Macs. You can try approval-based cycles, Project Discovery, graph memory, and encrypted backups. Windows and Linux still need validation. The full native workspace is planned.
 
 ### Legion Host on macOS · D-017.2
 
@@ -281,7 +281,7 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-### Local conversations · D-018 in progress
+### Local conversations · D-018
 
 With a running host, use `legion --host-profile PATH thread new "Demo"`. Replace ID with the returned UUID without quotes. Keep the same profile and project for each command.
 
@@ -290,7 +290,7 @@ With a running host, use `legion --host-profile PATH thread new "Demo"`. Replace
 - `thread watch ID --after 0` follows the active turn and prints one JSON event per line. Reconnect with the last processed `seq` in place of 0. Closing the reader lets Cabra continue. The reader exits when caught up on an idle thread. [Disconnect walkthrough in Spanish](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Branch"` copies history. `thread archive ID` hides the thread, `thread list --archived` finds it and `thread archive ID --undo` restores it.
 
-Cabra remains the local default. Hosted Claude Code, OpenCode and Codex turns require a one-use ticket and may consume provider quota. Select a model and optionally an effort level. Only `--history` includes recent exchanges, which may come from another provider in the same thread. Hosted requests exclude files and graph memory. Use `thread` for Legion conversations and `chat` for the provider CLI. Tested with simulated CLIs. See [permissions and examples in Spanish](piloto/IPC.md#turnos-con-proveedores-externos).
+Cabra remains the local default. With or without a host, `--history` includes up to 16 KiB of recent context, keeping exchanges intact. The [acceptance tests](tests/contracts/acceptance.rs) restore conversations from an encrypted package and check project isolation. Hosted Claude Code, OpenCode and Codex turns require a one-use ticket and may consume provider quota. Select a model and optionally an effort level. Only `--history` includes recent exchanges, which may come from another provider in the same thread. Hosted requests exclude files and graph memory. Use `thread` for Legion conversations and `chat` for the provider CLI. Tested with simulated CLIs. See [permissions and examples in Spanish](piloto/IPC.md#turnos-con-proveedores-externos).
 
 **Agent cycles.** A running host requires a [one-use session ticket](piloto/IPC.md#ciclos-de-proyecto) to start or cancel work, approve a proposal, or apply a patch. An interrupted cycle is never relaunched automatically. If the files do not match the expected result, Legion blocks further patch applications in that project. Git commits and publishing remain disabled in the host. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 

@@ -14,7 +14,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
-Hoy puedes usar el motor desde la terminal. La interfaz nativa, el chat integrado y los relevos entre equipos completos están en el [plan](PLAN.md). La [maqueta](Mapa.html) muestra el diseño anterior al modo directo.
+El chat persistente de Legion ya funciona desde la terminal. La interfaz nativa y los relevos entre equipos completos están en el [plan](PLAN.md). La [maqueta](Mapa.html) muestra el diseño anterior al modo directo.
 
 ### Clonar y compilar
 
@@ -275,7 +275,7 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
 
 **Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si los archivos no coinciden con el resultado esperado, bloquea nuevas aplicaciones en ese proyecto. El host mantiene desactivados los commits y la publicación. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 
-### Conversaciones locales · D-018 en desarrollo
+### Conversaciones locales · D-018
 
 Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sustituye ID por el UUID devuelto, sin comillas, y conserva el mismo perfil y proyecto para cada comando.
 
@@ -284,7 +284,7 @@ Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sust
 - `thread watch ID --after 0` sigue el turno activo e imprime un evento JSON por línea. Para reconectar, sustituye 0 por el último `seq` procesado. Cerrar el lector deja que Cabra continúe. Al alcanzar el final de un hilo inactivo, el lector termina. [Ensayo de desconexión](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Rama"` copia el historial. `thread archive ID` oculta el hilo, `thread list --archived` lo encuentra y `thread archive ID --undo` lo reactiva.
 
-Cabra sigue siendo el valor local predeterminado. Para usar Claude Code, OpenCode o Codex en el host, consulta [permisos y ejemplos](piloto/IPC.md#turnos-con-proveedores-externos). Cada turno externo consume un permiso de un uso y puede gastar cuota. Elige el modelo y, si procede, el esfuerzo. Solo `--history` añade intercambios anteriores, incluso de otro proveedor del hilo. Los archivos y el grafo se quedan fuera del envío en vivo. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor. Los contratos se han probado con simuladores.
+Cabra sigue siendo el valor local predeterminado. Con o sin host, `--history` incluye hasta 16 KiB de contexto reciente y conserva los intercambios completos. Las [pruebas de aceptación](tests/contracts/acceptance.rs) recuperan los hilos desde una copia cifrada y comprueban el aislamiento entre proyectos. Para usar Claude Code, OpenCode o Codex en el host, consulta [permisos y ejemplos](piloto/IPC.md#turnos-con-proveedores-externos). Cada turno externo consume un permiso de un uso y puede gastar cuota. Elige el modelo y, si procede, el esfuerzo. Solo `--history` añade intercambios anteriores, incluso de otro proveedor del hilo. Los archivos y el grafo se quedan fuera del envío en vivo. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor. Los contratos se han probado con simuladores.
 
 ### Diagnóstico con AppKit
 

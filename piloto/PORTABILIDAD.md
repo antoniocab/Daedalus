@@ -18,11 +18,11 @@ CLAVE="$HOME/legion.daedalus-key"
 
 Genera la clave una sola vez. Conserva otra copia de la clave fuera del equipo, separada del paquete y del proyecto, en un almacén seguro. En Unix usa permisos 600. En Windows restringe el acceso mediante permisos de usuario. **Si pierdes la clave, perderás el acceso al paquete.** Una copia en el mismo disco no protege frente a un formateo. Legion confirma la escritura local, no la sincronización de un proveedor externo.
 
-El primer acceso a una base de los esquemas 1 a 6 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 7. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+El primer acceso a una base de los esquemas 1 a 7 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 8. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
 
 ## Elegir el contenido
 
-- Por defecto se incluyen el grafo activo, objetivos, eventos, evidencias, propuestas, modo de agentes, política de esfuerzo si existe y el fichero de Discovery si está presente. El historial puede conservar datos que ya no están en el grafo. Las conversaciones que solo guarda el proveedor quedan fuera.
+- Por defecto se incluyen el grafo activo, objetivos, eventos, evidencias, propuestas, modo de agentes, política de esfuerzo si existe y el fichero de Discovery si está presente. Se incluyen los hilos locales, también los archivados, los borradores, las referencias a adjuntos y las fuentes de los mensajes. Las referencias no incluyen por sí solas el contenido de los archivos. El historial puede conservar datos que ya no están en el grafo. Las conversaciones que solo guarda el proveedor quedan fuera.
 - Añade `--all` a preview o create para incluir todos los proyectos registrados. Consulta sus UUID con `backup list`. Si falta una carpeta, vuelve a conectarla o vincula su nueva ubicación con `"$LEGION" --project "$NUEVA_RUTA" backup move "$UUID"` cuando la anterior ya no exista.
 - Añade `--code` tanto a preview como a create para incluir HEAD, ramas locales, etiquetas, sus historiales y los cambios preparados y sin preparar. Para archivos nuevos usa `--extra ruta/relativa` una vez por archivo en copias individuales. Sin Git solo se incluyen los archivos indicados. Evita editar durante la copia.
 - Quedan fuera las sesiones de proveedores, los remotos configurados, los hooks locales, el stash y los archivos nuevos sin seleccionar. La versión inicial rechaza conflictos, submódulos y enlaces en el árbol respaldado. El límite es de 128 MiB de JSON, incluida la codificación base64. No se garantiza recuperar el contenido externo de Git LFS.
@@ -46,6 +46,25 @@ mkdir "$ENSAYO/proyecto"
 Para un lote añade `--id UUID` a restore por cada proyecto. Por defecto solo se importa memoria. Puedes recuperar el código por tu cuenta y apuntar a esa carpeta. Si HEAD difiere, se muestra un aviso. Para recuperar también los archivos desde un paquete con código, añade `--code` desde la primera restauración y comprueba `git status`, `git diff` y `git diff --cached`. Para extraer solo la configuración junto a la memoria usa `--config`. Ambas opciones requieren un directorio vacío. Revisa el código y la configuración antes de ejecutar cualquier tarea.
 
 Para la recuperación definitiva usa el proyecto real y omite `--db` si usas la base predeterminada. Se conserva el UUID. Para crear una copia independiente en la misma base añade `--fork`. Legion rechaza mezclar proyectos y reconoce una importación idéntica en la misma carpeta. Los identificadores numéricos de tareas pueden cambiar. Las tareas en cola quedan pausadas y las activas se registran como interrumpidas. Consulta `cycle show ID` para revisar de nuevo una propuesta pendiente. La aprobación anterior caduca y se valida la base antes de aplicar. Vuelve a autenticar los proveedores cuando sea necesario.
+
+## Comprobar el chat recuperado
+
+Con la base de ensayo restaurada, consulta los hilos y recupera una página del historial. Sustituye ID por el UUID del hilo.
+
+```sh
+"$LEGION" --db "$ENSAYO/prueba.sqlite3" --project "$ENSAYO/proyecto" thread list
+"$LEGION" --db "$ENSAYO/prueba.sqlite3" --project "$ENSAYO/proyecto" thread list --archived
+"$LEGION" --db "$ENSAYO/prueba.sqlite3" --project "$ENSAYO/proyecto" thread resume ID --after 0 --limit 100
+```
+
+Comprueba las fuentes, el borrador y la secuencia de cada evento. Para avanzar, pasa el último `seq` leído a `--after` hasta llegar a `last_seq`. Un turno que se restauró a mitad de respuesta queda interrumpido y conserva los fragmentos. Reanudar la lectura no vuelve a llamar al proveedor.
+
+La [prueba de aceptación D-018.5](../tests/contracts/acceptance.rs) crea una copia cifrada temporal de dos proyectos, retira la instalación de origen y restaura cada UUID dos veces en otra instalación para comprobar la idempotencia. Verifica los datos en ambos proyectos y continúa cada conversación con Cabra. Desde la raíz en macOS, con Git y Gitleaks en el PATH, ejecuta la batería local sin cuentas externas.
+
+```sh
+cargo build --workspace --locked
+cargo test --locked -p legion-host --test contracts -- --include-ignored --test-threads=1
+```
 
 ## Programar y verificar
 

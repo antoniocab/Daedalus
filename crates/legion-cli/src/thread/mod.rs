@@ -245,13 +245,13 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
     let target = job.target()?;
     let id = job.id;
     let _guard = store.writer(id)?.context("Ya hay una respuesta en curso")?;
-    let session = store.session(id)?;
+    let (_, draft, _, archived) = store
+        .thread_info(id)?
+        .context("Hilo ausente en este proyecto")?;
+    ensure!(!archived, "Reactiva el hilo antes de enviar");
     let request = job.key.unwrap_or_else(Uuid::new_v4);
-    if session
-        .events
-        .iter()
-        .any(|e| matches!(e.body,Body::User{request:k,..} if k==request))
-    {
+    ensure!(!request.is_nil(), "Clave de petición inválida");
+    if store.chat_request(id, request)?.is_some() {
         bail!("Petición ya registrada. Consulta thread resume {id}")
     }
     let message = if let Some(text) = job.text {
@@ -261,7 +261,7 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
         }
     } else {
         ensure!(job.attach.is_empty(), "El borrador ya incluye sus adjuntos");
-        session.draft.clone()
+        draft
     };
     ensure!(
         !message.text.trim().is_empty() && message.text.len() <= 8192,
@@ -269,7 +269,7 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
     );
     let files = attachments(root, &message.attachments, job.share_files)?;
     let history = if job.history {
-        session.context()
+        store.chat_history(id)?
     } else {
         vec![]
     };
