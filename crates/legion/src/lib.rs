@@ -8,6 +8,7 @@ pub mod effort;
 mod pair;
 pub mod patch;
 mod store;
+pub use store::chat;
 pub use store::{
     CycleError, Event, Fact, Goal, GoalError, MemoryInput, ProjectData, State, Store, Transition,
 };

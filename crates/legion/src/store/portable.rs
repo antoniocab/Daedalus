@@ -75,6 +75,8 @@ pub struct ProjectData {
     pub name: String,
     pub goals: Vec<Task>,
     pub facts: Vec<Relation>,
+    #[serde(default)]
+    pub sessions: Vec<super::chat::Session>,
     mode: Option<crate::Mode>,
     effort: Option<crate::effort::Policy>,
 }
@@ -218,6 +220,11 @@ impl Store {
                     .to_string(),
                 goals,
                 facts,
+                sessions: view
+                    .threads()?
+                    .into_iter()
+                    .map(|(id, _)| view.session(id))
+                    .collect::<Result<_>>()?,
                 mode: view.mode()?,
                 effort: if view
                     .db
@@ -265,6 +272,9 @@ impl Store {
             "UPDATE projects SET id=?,imported=?,approval_salt=? WHERE id=?",
             params![id, digest, Uuid::new_v4().to_string(), self.project],
         )?;
+        for session in &data.sessions {
+            super::chat::restore(&tx, &id, session)?;
+        }
         if let Some(mode) = &data.mode {
             mode.validate()?;
             tx.execute(
@@ -328,6 +338,6 @@ impl Store {
     }
 }
 fn vacant(db: &Connection, id: &str) -> Result<()> {
-    ensure!(!db.prepare("SELECT 1 FROM goals WHERE project=?1 UNION ALL SELECT 1 FROM facts WHERE project=?1 UNION ALL SELECT 1 FROM project_settings WHERE project=?1 UNION ALL SELECT 1 FROM effort_settings WHERE project=?1 UNION ALL SELECT 1 FROM projects WHERE id=?1 AND imported IS NOT NULL")?.exists([id])?,"El proyecto de destino ya contiene datos");
+    ensure!(!db.prepare("SELECT 1 FROM chat_sessions WHERE project=?1 UNION ALL SELECT 1 FROM goals WHERE project=?1 UNION ALL SELECT 1 FROM facts WHERE project=?1 UNION ALL SELECT 1 FROM project_settings WHERE project=?1 UNION ALL SELECT 1 FROM effort_settings WHERE project=?1 UNION ALL SELECT 1 FROM projects WHERE id=?1 AND imported IS NOT NULL")?.exists([id])?,"El proyecto de destino ya contiene datos");
     Ok(())
 }

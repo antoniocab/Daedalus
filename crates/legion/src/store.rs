@@ -1,3 +1,4 @@
+pub mod chat;
 mod cycles;
 mod graph;
 pub use cycles::CycleError;
@@ -124,10 +125,10 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=7).contains(&version),
+            (0..=8).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
-        if (1..7).contains(&version) && path != Path::new(":memory:") {
+        if (1..8).contains(&version) && path != Path::new(":memory:") {
             portable::safety_copy(path, version)?;
         }
         if version == 0 {
@@ -163,6 +164,9 @@ impl Store {
         }
         if version < 7 {
             portable::migrate(&tx)?;
+        }
+        if version < 8 {
+            tx.execute_batch(include_str!("../migrations/008.sql"))?;
         }
         // Local-only operation journal. Portable exports never include grants.
         tx.execute_batch(

@@ -1,5 +1,5 @@
 //! D-015. A .daedalus package contains authenticated versioned JSON, never executable SQL.
-mod repo;
+pub(crate) mod repo;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use chacha20poly1305::{
@@ -108,7 +108,7 @@ fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
     ensure!(bytes.len() <= max, "Fichero demasiado grande");
     Ok(bytes)
 }
-fn check_path(path: &str) -> Result<()> {
+pub(crate) fn check_path(path: &str) -> Result<()> {
     for part in path.split('/') {
         let s = part.to_lowercase();
         ensure!(
@@ -196,7 +196,7 @@ impl Package {
             .map(|e| {
                 serde_json::json!({
                     "uuid":e.project.id,"name":e.project.name,"git_head":e.revision,
-                    "goals":e.project.goals.len(),"facts":e.project.facts.len(),
+                    "threads":e.project.sessions.len(),"goals":e.project.goals.len(),"facts":e.project.facts.len(),
                     "discovery":e.config.is_some(),"code":e.code.as_ref().map(|c|c.inventory())
                 })
             })

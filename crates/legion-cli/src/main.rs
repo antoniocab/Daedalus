@@ -9,6 +9,7 @@ mod live;
 mod native;
 mod pilot;
 mod settings;
+mod thread;
 mod tools;
 
 use anyhow::{Result, ensure};
@@ -34,6 +35,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// Hilos persistentes de Legion con historial local
+    #[command(subcommand)]
+    Thread(thread::Cmd),
     #[cfg(unix)]
     #[command(hide = true)]
     CycleWorker,
@@ -258,6 +262,7 @@ fn main() -> Result<()> {
         Action::Backup(_) | Action::Doctor | Action::Discover(_) | Action::Verify(_) => {
             unreachable!()
         }
+        Action::Thread(cmd) => thread::run(&mut store, &cli.project.canonicalize()?, cmd),
         Action::Cycle(cmd) => cycle::run(&mut store, &cli.project.canonicalize()?, cmd),
         Action::ClaudeTest { key, overrides } => native::run(&mut store, &key, overrides.into()),
         Action::Delegate(job) => delegate::run(&mut store, job),

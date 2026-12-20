@@ -1,0 +1,139 @@
+//! Live clients only speak IPC. Never reopen the profile's SQLite database.
+use super::{Cmd, Provider, attachments};
+use crate::show;
+use anyhow::{Result, bail, ensure};
+use legion_host::unix::Live;
+use legion_protocol::{Command, Reply, chat::ChatOp as Op};
+use serde_json::json;
+use std::path::Path;
+use uuid::Uuid;
+
+pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
+    let project = client.project();
+    let mut call = |operation| client.call(Command::Chat { project, operation });
+    let op = match cmd {
+        Cmd::New { title } => Op::Create { title, from: None },
+        Cmd::Fork { id, title } => Op::Create {
+            title,
+            from: Some(id),
+        },
+        Cmd::List { archived } => {
+            let mut after = None;
+            let mut rows = vec![];
+            loop {
+                match call(Op::Next { after, archived })? {
+                    Reply::End => return show(&rows),
+                    Reply::Thread {
+                        project: p,
+                        thread,
+                        title,
+                    } if p == project && after.is_none_or(|a| thread > a) => {
+                        rows.push((thread, title));
+                        after = Some(thread);
+                    }
+                    _ => bail!("Página de hilos inválida"),
+                }
+            }
+        }
+        Cmd::Resume { id, after, limit } => {
+            let Reply::ThreadInfo {
+                project: p,
+                thread,
+                title,
+                text,
+                attachments,
+                last_seq,
+                archived,
+            } = call(Op::Info { thread: id })?
+            else {
+                bail!("Hilo ausente")
+            };
+            ensure!(
+                p == project && thread == id && (0..=last_seq).contains(&after),
+                "Hilo o cursor inválido"
+            );
+            let mut events = vec![];
+            for cursor in after..last_seq.min(after.saturating_add(limit)) {
+                match call(Op::Event {
+                    thread: id,
+                    after: cursor,
+                })? {
+                    Reply::ChatEvent {
+                        project: p,
+                        thread,
+                        seq,
+                        body,
+                        created,
+                    } if p == project && thread == id && seq == cursor as u64 + 1 => {
+                        events.push(json!({"seq":seq,"body":body,"created":created}));
+                    }
+                    _ => bail!("Secuencia de chat inválida"),
+                }
+            }
+            return show(
+                &json!({"id":id,"title":title,"draft":{"text":text,"attachments":attachments},"last_seq":last_seq,"archived":archived,"events":events}),
+            );
+        }
+        Cmd::Archive { id, undo } => Op::Archive {
+            thread: id,
+            archived: !undo,
+        },
+        Cmd::Compact { id, summary } => Op::Compact {
+            thread: id,
+            summary,
+        },
+        Cmd::Clear { id } => Op::Clear { thread: id },
+        Cmd::Draft { id, text, attach } => {
+            attachments(root, &attach, false)?;
+            Op::Draft {
+                thread: id,
+                text,
+                attachments: attach,
+            }
+        }
+        Cmd::Send(job) => {
+            ensure!(
+                matches!(job.provider, Provider::Cabra)
+                    && job.model.is_none()
+                    && !job.history
+                    && !job.preview
+                    && job.attach.is_empty()
+                    && !job.share_files
+                    && job.recall.is_none(),
+                "El host admite ensayos locales con Cabra sin contexto adicional"
+            );
+            let key = job.key.unwrap_or_else(Uuid::new_v4);
+            let id = job.id;
+            return match call(Op::SendLocal {
+                thread: id,
+                key,
+                text: job.text,
+            })? {
+                Reply::ChatAccepted {
+                    project: p,
+                    thread,
+                    key: k,
+                    seq,
+                    duplicate,
+                } if p == project && thread == id && key == k => {
+                    show(&json!({"thread":id,"key":key,"seq":seq,"duplicate":duplicate}))
+                }
+                _ => bail!("Acuse de chat inválido"),
+            };
+        }
+        Cmd::Stop { id, key } => Op::Cancel {
+            thread: id,
+            key: key.ok_or_else(|| anyhow::anyhow!("Indica --key con la petición activa"))?,
+        },
+        Cmd::Delete { .. } => bail!(
+            "El borrado definitivo requiere el perfil en frío. Usa thread archive para ocultar el hilo."
+        ),
+    };
+    match call(op)? {
+        Reply::Thread {
+            project: p, thread, ..
+        } if p == project => show(&thread),
+        Reply::Saved { project: p } if p == project => Ok(()),
+        _ => bail!("Respuesta de chat inválida"),
+    }
+}

@@ -39,6 +39,10 @@ error_codes! {
     ApprovalRequired => "approval_required",
     OperationUncertain => "operation_uncertain",
     InternalError => "internal_error",
+    // D-018 · únicamente para el chat local en desarrollo.
+    UnknownThread => "unknown_thread",
+    ChatUnavailable => "chat_unavailable",
+    ChatDenied => "chat_denied",
 }
 
 impl std::fmt::Display for ErrorCode {

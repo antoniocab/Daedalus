@@ -154,3 +154,64 @@ fn disconnect_before_hello_does_not_stop_host() {
         "permission_denied"
     );
 }
+
+#[test]
+#[ignore = "Requiere ambos binarios y sockets Unix. Solo Cabra local"]
+fn chat_cli_reconnects_paginates_and_deduplicates() {
+    let mut h = host();
+    let t = run(&h, &["thread", "new", "prueba"]);
+    let id = t.as_str().unwrap();
+    let key = Uuid::new_v4().to_string();
+    run(&h, &["thread", "draft", id, "hola"]);
+    let send = ["thread", "send", id, "--key", &key];
+    assert_eq!(run(&h, &send)["duplicate"], false);
+    assert_eq!(run(&h, &send)["duplicate"], true);
+    let mut page = run(&h, &["thread", "resume", id, "--limit", "1"]);
+    for _ in 0..20 {
+        if page["last_seq"] == 4 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        page = run(&h, &["thread", "resume", id, "--limit", "1"]);
+    }
+    assert_eq!(page["last_seq"], 4);
+    assert_eq!(page["events"].as_array().unwrap().len(), 1);
+    assert_eq!(page["draft"]["text"], "");
+    h.restart();
+    assert_eq!(run(&h, &send)["duplicate"], true);
+    let tail = run(&h, &["thread", "resume", id, "--after", "2"]);
+    assert_eq!(tail["events"][0]["body"]["text"], "hola");
+    assert_eq!(tail["events"][1]["body"]["kind"], "completed");
+    run(&h, &["thread", "archive", id]);
+    assert_eq!(run(&h, &["thread", "list"]), json!([]));
+    assert_eq!(run(&h, &["thread", "list", "--archived"])[0][0], id);
+    run(&h, &["thread", "archive", id, "--undo"]);
+    let fork = run(&h, &["thread", "fork", id, "rama"]);
+    assert_ne!(fork, t);
+    run(
+        &h,
+        &["thread", "compact", fork.as_str().unwrap(), "resumen"],
+    );
+    assert_eq!(run(&h, &["thread", "resume", id])["last_seq"], 6);
+}
+
+#[test]
+#[ignore = "Requiere sockets Unix"]
+fn chat_requires_grant_and_scopes_cursors_to_the_project() {
+    let h = host();
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+    let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let other = tempfile::tempdir().unwrap();
+    let q = c.call(json!({"op":"project_open","root":other.path()}))["project"].clone();
+    let create = json!({"op":"chat","project":p,"operation":{"action":"create","title":"A"}});
+    assert_eq!(
+        h.connect().call(create.clone())["code"],
+        "permission_denied"
+    );
+    let id = c.call(create)["thread"].clone();
+    assert!(id.is_string());
+    let event = |project: Value| json!({"op":"chat","project":project,"operation":{"action":"event","thread":id,"after":1}});
+    assert_eq!(c.call(event(q))["code"], "unknown_thread");
+    assert_eq!(c.call(event(p))["code"], "invalid_cursor");
+}

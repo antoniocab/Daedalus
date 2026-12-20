@@ -6,6 +6,7 @@ use std::io::{BufRead, Read, Write};
 use uuid::Uuid;
 
 pub mod capabilities;
+pub mod chat;
 pub mod cycle;
 mod error;
 pub mod project;
@@ -98,6 +99,15 @@ pub enum Command {
     Apply {
         project: Uuid,
         task: Uuid,
+    },
+    Chat {
+        project: Uuid,
+        operation: chat::ChatOp,
+    },
+    ChatWatch {
+        project: Uuid,
+        thread: Uuid,
+        after: u64,
     },
     Start {
         project: Uuid,
@@ -193,6 +203,34 @@ pub enum Reply {
         seq: u64,
         time_ms: u64,
         state: String,
+    },
+    Thread {
+        project: Uuid,
+        thread: Uuid,
+        title: String,
+    },
+    ThreadInfo {
+        project: Uuid,
+        thread: Uuid,
+        title: String,
+        text: String,
+        attachments: Vec<String>,
+        last_seq: i64,
+        archived: bool,
+    },
+    ChatAccepted {
+        project: Uuid,
+        thread: Uuid,
+        key: Uuid,
+        seq: i64,
+        duplicate: bool,
+    },
+    ChatEvent {
+        project: Uuid,
+        thread: Uuid,
+        seq: u64,
+        created: String,
+        body: serde_json::Value,
     },
     End,
     Error {

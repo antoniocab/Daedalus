@@ -1,3 +1,4 @@
+mod chat;
 mod cycles;
 mod project;
 mod worker;
@@ -31,6 +32,7 @@ impl Workspace {
         if guard.is_none() {
             let mut store = Store::open_catalog(&self.path)?;
             store.recover_host_cycles()?;
+            store.recover_chats()?;
             *guard = Some(store);
         }
         work(guard.as_mut().ok_or(ErrorCode::StorageError)?)

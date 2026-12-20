@@ -28,10 +28,74 @@ fn access<T>(state: &Shared, path: &Path, f: impl FnOnce(&Journal) -> Result<T>)
     f(guard.as_ref().unwrap())
 }
 
+type Scope = Option<(std::path::PathBuf, uuid::Uuid)>;
+
+// The socket never accepts a path, model selection or command to run.
+fn watch_chat(
+    db: &Path,
+    project: uuid::Uuid,
+    thread: uuid::Uuid,
+    mut after: u64,
+    reply: &mut impl FnMut(Reply) -> Result<()>,
+) -> Result<()> {
+    use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+    if after > i64::MAX as u64 {
+        return reply(Reply::error(ErrorCode::InvalidCursor));
+    }
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let args = params![project.to_string(), thread.to_string()];
+    if !conn
+        .prepare("SELECT 1 FROM chat_sessions WHERE project=? AND id=?")?
+        .exists(args)?
+    {
+        return reply(Reply::error(ErrorCode::UnknownThread));
+    }
+    let mut next=conn.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? AND seq>? ORDER BY seq LIMIT 1")?;
+    let mut last = conn.prepare(
+        "SELECT body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1",
+    )?;
+    let mut idle = Instant::now();
+    loop {
+        if let Some((seq, created, raw)) = next
+            .query_row(
+                params![project.to_string(), thread.to_string(), after],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)),
+            )
+            .optional()?
+        {
+            reply(Reply::ChatEvent {
+                project,
+                thread,
+                seq,
+                created,
+                body: serde_json::from_str(&raw)?,
+            })?;
+            after = seq;
+            idle = Instant::now();
+        } else {
+            let current = last.query_row(args, |r| r.get::<_, String>(0)).optional()?;
+            let active = current
+                .map(|raw| serde_json::from_str::<serde_json::Value>(&raw))
+                .transpose()?
+                .is_some_and(|b| {
+                    matches!(
+                        b["kind"].as_str(),
+                        Some("user" | "recall" | "delta" | "tool")
+                    )
+                });
+            if !active || idle.elapsed() > Duration::from_secs(5) {
+                return reply(Reply::End);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
 fn serve(
     stream: impl Channel,
     state: Shared,
     path: &Path,
+    scope: Scope,
     ticket: Ticket,
     workspace: Arc<Workspace>,
 ) -> Result<()> {
@@ -69,14 +133,20 @@ fn serve(
                 break;
             }
             let mut offered = Capabilities::diagnostic();
+            if scope.is_some() {
+                offered.engine.insert(EngineCapability::Memory);
+            }
             let granted = match req.command {
                 Command::Hello => offered,
                 Command::Negotiate { requested, proof } => {
-                    offered.engine.extend([
-                        EngineCapability::Workspace,
-                        EngineCapability::Memory,
-                        EngineCapability::Settings,
-                    ]);
+                    if scope.is_none() {
+                        offered.engine.extend([
+                            EngineCapability::Workspace,
+                            EngineCapability::Memory,
+                            EngineCapability::Settings,
+                            EngineCapability::Chat,
+                        ]);
+                    }
                     if let Some(key) = proof {
                         let grant = ticket.lock().unwrap().remove(&key);
                         let Some(grant) = grant else {
@@ -99,6 +169,9 @@ fn serve(
                     capabilities.push("diagnostic.approve".into());
                 }
             }
+            if scope.is_some() && granted.engine.contains(&EngineCapability::Memory) {
+                capabilities.push("chat.watch".into());
+            }
             if granted.engine.contains(&EngineCapability::Workspace) {
                 capabilities.extend(
                     [
@@ -113,13 +186,30 @@ fn serve(
                     .map(String::from),
                 );
             }
-            if granted.engine.contains(&EngineCapability::Memory) {
+            if scope.is_none() && granted.engine.contains(&EngineCapability::Memory) {
                 capabilities.extend(
                     [
                         "memory.remember",
                         "memory.recall",
                         "memory.forget",
                         "memory.evidence",
+                    ]
+                    .map(String::from),
+                );
+            }
+            if granted.engine.contains(&EngineCapability::Chat) {
+                capabilities.extend(
+                    [
+                        "chat.create",
+                        "chat.next",
+                        "chat.info",
+                        "chat.event",
+                        "chat.draft",
+                        "chat.send_local",
+                        "chat.cancel",
+                        "chat.archive",
+                        "chat.compact",
+                        "chat.clear",
                     ]
                     .map(String::from),
                 );
@@ -162,9 +252,15 @@ fn serve(
             reply(Reply::error(ErrorCode::HelloRequired))?;
             break;
         };
+        if scope.is_some() && matches!(req.command, Command::Memory { .. }) {
+            reply(Reply::error(ErrorCode::PermissionDenied))?;
+            continue;
+        }
         let required = match req.command {
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
+            Command::Chat { .. } => EngineCapability::Chat,
+            Command::ChatWatch { .. } => EngineCapability::Memory,
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::Cycle { .. }
             | Command::ProjectOpen { .. }
@@ -186,6 +282,7 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::Chat { project, operation } => reply(workspace.chat(project, operation))?,
             Command::Cycle { project, operation } => {
                 reply(workspace.cycle(project, operation, granted))?
             }
@@ -204,6 +301,18 @@ fn serve(
             Command::Approve { .. } | Command::Apply { .. } => {
                 reply(Reply::error(ErrorCode::PermissionDenied))?
             }
+            Command::ChatWatch {
+                project,
+                thread,
+                after,
+            } => match &scope {
+                Some((path, allowed)) if project == *allowed => {
+                    if watch_chat(path, project, thread, after, &mut reply).is_err() {
+                        reply(Reply::error(ErrorCode::ChatUnavailable))?;
+                    }
+                }
+                _ => reply(Reply::error(ErrorCode::ChatDenied))?,
+            },
             Command::Start {
                 project,
                 thread,
@@ -248,6 +357,7 @@ pub fn run(
     profile: &Path,
     database: std::path::PathBuf,
     proof: Grants,
+    scope: Scope,
 ) -> Result<()> {
     let workspace = Arc::new(Workspace::new(database));
     // Give the launching client time to review a proposal and redeem its tickets.
@@ -268,10 +378,11 @@ pub fn run(
                 if Arc::strong_count(&state) <= 32 {
                     let client = Arc::clone(&state);
                     let path = profile.join("diagnostics.sqlite3");
+                    let scope = scope.clone();
                     let ticket = Arc::clone(&ticket);
                     let workspace = Arc::clone(&workspace);
                     thread::spawn(move || {
-                        if let Err(e) = serve(stream, client, &path, ticket, workspace)
+                        if let Err(e) = serve(stream, client, &path, scope, ticket, workspace)
                             && !matches!(
                                 e.downcast_ref::<std::io::Error>().map(|err| err.kind()),
                                 Some(ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)

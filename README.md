@@ -184,13 +184,13 @@ Legion uses SQLite FTS5 to index relationships from runs and decisions you recor
 - `forget ID` removes the relationship from the graph and index. The original run history remains available through `memory RUN_ID`. To correct a decision, remove the old one and record the replacement.
 - Add `--recall "query"` to `cycle run` to share matching historical context with the agents in that cycle. Preview it first with `recall "query"`. Legion selects the context again when the cycle starts. The 2,048-byte limit applies to the memory block. Keep secrets out of the graph.
 
-The published CLI migrates the database to schema 7 and keeps a local pre-migration copy when upgrading from schemas 1 to 6. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
+This build migrates the database to schema 8 and keeps a local pre-migration copy when upgrading from schemas 1 to 7. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
 
 To test with synthetic data, build in release mode and run `python3 piloto/aceptacion_d016.py` from the repository root. It uses two temporary projects and measures seven queries per search term, including CLI startup.
 
 ### Portable memory and encrypted backups · D-015
 
-Run `./target/release/legion backup preview` to see what the backup includes. The default covers project memory and configuration. Add `--code` to include Git history and tracked changes. Git and Gitleaks must be on your PATH.
+Run `./target/release/legion backup preview` to see what the backup includes. The default covers project memory, configuration and local conversations, including drafts and archived threads. Add `--code` to include Git history and tracked changes. Git and Gitleaks must be on your PATH.
 
 The recovery guide covers key generation, encrypted packages, scheduled backups, and test restores into another folder. **Store the key separately. You need it to open the package.** The active database and its pre-migration copy remain readable on disk. [Recovery guide (Spanish)](piloto/PORTABILIDAD.md)
 
@@ -281,7 +281,17 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-**Agent cycles.** A running host requires a [one-use session ticket](piloto/IPC.md#ciclos-de-proyecto) to start or cancel work, approve a proposal, or apply a patch. An interrupted cycle is never relaunched automatically. If the files do not match the expected result, Legion blocks further patch applications in that project. Git commits and publishing remain disabled in the host. Persistent chat is still on hold. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+### Local conversations · D-018 in progress
+
+With a running host, use `legion --host-profile PATH thread new "Demo"`. Replace ID with the returned UUID without quotes. Keep the same profile and project for each command.
+
+- `thread draft ID "Hello"` saves a draft. `thread send ID` starts a local Cabra simulation and returns a request key. Use `thread stop ID --key UUID` to cancel that turn.
+- `thread resume ID --after 0 --limit 100` reads one page. Continue from the last sequence received until you reach `last_seq`. Hosted sends are asynchronous.
+- `thread fork ID "Branch"` copies history. `thread archive ID` hides the thread, `thread list --archived` finds it and `thread archive ID --undo` restores it.
+
+The host only runs Cabra locally without sharing files or calling external models. Offline administration retains experimental support for explicitly selected providers. Use `thread` for Legion conversations and `chat` for the provider's CLI.
+
+**Agent cycles.** A running host requires a [one-use session ticket](piloto/IPC.md#ciclos-de-proyecto) to start or cancel work, approve a proposal, or apply a patch. An interrupted cycle is never relaunched automatically. If the files do not match the expected result, Legion blocks further patch applications in that project. Git commits and publishing remain disabled in the host. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 
 ### AppKit diagnostics
 

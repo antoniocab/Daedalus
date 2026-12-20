@@ -26,17 +26,26 @@ fn run() -> anyhow::Result<()> {
         #[arg(long)]
         profile: std::path::PathBuf,
         /// Database reserved for the whole host lifetime.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "chat_db")]
         db: Option<std::path::PathBuf>,
         /// Emit a one-use capability for a diagnostic acknowledgement only.
         #[arg(long)]
         issue_approval: bool,
+        /// Allow read-only chat streaming for a single project in this database.
+        #[arg(long, requires = "chat_project")]
+        chat_db: Option<std::path::PathBuf>,
+        #[arg(long, requires = "chat_db")]
+        chat_project: Option<uuid::Uuid>,
         /// One ticket per flag. Each permits run, approve, apply or approve+apply.
-        #[arg(long,conflicts_with="issue_approval",value_parser=["run","approve","apply","approve+apply"])]
+        #[arg(long,conflicts_with_all=["issue_approval","chat_db"],value_parser=["run","approve","apply","approve+apply"])]
         issue_cycle: Vec<String>,
     }
     let args = Args::parse();
-    let Some(transport) = legion_host::unix::Local::bind(&args.profile, args.db.as_deref())? else {
+    let Some(transport) = legion_host::unix::Local::bind(
+        &args.profile,
+        args.db.as_deref().or(args.chat_db.as_deref()),
+    )?
+    else {
         return Ok(());
     };
     use legion_protocol::capabilities::{Capabilities, EngineCapability};
@@ -59,13 +68,16 @@ fn run() -> anyhow::Result<()> {
         tickets.insert(key, grant);
         println!("{key}");
     }
+    let scope = args
+        .chat_project
+        .map(|id| (transport.database_path().to_owned(), id));
     if args.issue_approval {
         for key in tickets.keys() {
             println!("{key}");
         }
     }
     let database = transport.database_path().to_owned();
-    server::run(transport, &args.profile, database, tickets)
+    server::run(transport, &args.profile, database, tickets, scope)
 }
 #[cfg(not(unix))]
 fn main() -> anyhow::Result<()> {

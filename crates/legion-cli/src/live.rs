@@ -303,7 +303,11 @@ pub(super) fn dispatch(
     if let Action::Cycle(cmd) = action {
         return crate::cycle::live(db, profile, root, cmd, requested);
     }
-    match &action {
+    match action {
+        Action::Thread(cmd) => {
+            requested.engine.insert(Cap::Chat);
+            return crate::thread::live::run(Live::open(db, profile, root, requested)?, root, cmd);
+        }
         Action::Goal(_) | Action::History { .. } => {}
         Action::Remember { .. }
         | Action::Recall { .. }

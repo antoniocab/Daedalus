@@ -1,0 +1,536 @@
+//! Project-local conversations. No executable instructions, tokens or provider sessions.
+use super::{Connection, Store, TransactionBehavior, params};
+use anyhow::{Context, Result, ensure};
+use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Draft {
+    pub text: String,
+    pub attachments: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub source: String,
+    pub relation: String,
+    pub target: String,
+    pub created: String,
+    pub state: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Body {
+    User {
+        request: Uuid,
+        provider: String,
+        message: Draft,
+        history: bool,
+        shared_files: bool,
+        revision: Option<String>,
+    },
+    Recall {
+        query: String,
+        sources: Vec<Source>,
+    },
+    Delta {
+        text: String,
+    },
+    Completed,
+    Interrupted,
+    Cancelled,
+    Failed,
+    Compact {
+        summary: String,
+    },
+    Clear,
+    Archive,
+    Unarchive,
+    Tool {
+        name: String,
+        output: String,
+    },
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Entry {
+    pub seq: i64,
+    pub created: String,
+    pub body: Body,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Session {
+    pub id: Uuid,
+    pub title: String,
+    pub draft: Draft,
+    pub events: Vec<Entry>,
+}
+fn active(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::User { .. } | Body::Recall { .. } | Body::Delta { .. } | Body::Tool { .. }
+    )
+}
+fn validate(prev: Option<&Body>, next: &Body) -> Result<()> {
+    let running = prev.is_some_and(active);
+    ensure!(
+        match next {
+            Body::Unarchive => matches!(prev, Some(Body::Archive)),
+            _ if matches!(prev, Some(Body::Archive)) => false,
+            Body::Archive => !running,
+            Body::Tool { name, .. } => running && !name.trim().is_empty(),
+            Body::User { message, .. } => !running && !message.text.trim().is_empty(),
+            Body::Clear | Body::Compact { .. } => !running,
+            Body::Recall { .. } => matches!(prev, Some(Body::User { .. })),
+            Body::Delta { text } => running && !text.is_empty(),
+            Body::Completed => matches!(prev, Some(Body::Delta { .. })),
+            _ => running,
+        },
+        "Transición de conversación inválida o turno detenido"
+    );
+    ensure!(
+        serde_json::to_vec(next)?.len() <= 12_288,
+        "Evento de chat demasiado grande"
+    );
+    Ok(())
+}
+impl Session {
+    pub fn running(&self) -> bool {
+        self.events.last().is_some_and(|e| active(&e.body))
+    }
+    /// Only completed exchanges since the last context boundary enter a new prompt.
+    pub fn context(&self) -> Vec<(String, String)> {
+        let mut history = Vec::new();
+        let mut user = String::new();
+        let mut answer = String::new();
+        for e in &self.events {
+            match &e.body {
+                Body::Compact { summary } => history = vec![("summary".into(), summary.clone())],
+                Body::Clear => history.clear(),
+                Body::User { message, .. } => {
+                    user = message.text.clone();
+                    answer.clear();
+                }
+                Body::Delta { text } => answer.push_str(text),
+                Body::Completed => {
+                    history.push(("user".into(), std::mem::take(&mut user)));
+                    history.push(("assistant".into(), std::mem::take(&mut answer)));
+                }
+                _ => {}
+            }
+        }
+        history
+    }
+}
+fn append(db: &Connection, project: &str, id: Uuid, body: &Body) -> Result<()> {
+    let key = params![project, id.to_string()];
+    let previous=db.query_row("SELECT seq,body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1",key,
+        |r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?;
+    let (seq, prev) = match previous {
+        Some((seq, raw)) => (seq, Some(serde_json::from_str(&raw)?)),
+        None => (0, None),
+    };
+    validate(prev.as_ref(), body)?;
+    db.execute(
+        "INSERT INTO chat_events(project,session,seq,body) VALUES(?,?,?,?)",
+        params![
+            project,
+            id.to_string(),
+            seq + 1,
+            serde_json::to_string(body)?
+        ],
+    )?;
+    Ok(())
+}
+
+pub(super) fn restore(db: &Connection, project: &str, s: &Session) -> Result<()> {
+    ensure!(
+        !s.title.trim().is_empty() && s.title.len() <= 256,
+        "Título inválido"
+    );
+    ensure!(
+        serde_json::to_vec(&s.draft)?.len() <= 10240,
+        "Borrador demasiado grande"
+    );
+    db.execute(
+        "INSERT INTO chat_sessions VALUES(?,?,?,?)",
+        params![
+            project,
+            s.id.to_string(),
+            s.title,
+            serde_json::to_string(&s.draft)?
+        ],
+    )?;
+    let mut previous = None;
+    let mut insert = db.prepare("INSERT INTO chat_events VALUES(?,?,?,?,?)")?;
+    for (i, e) in s.events.iter().enumerate() {
+        ensure!(e.seq == i as i64 + 1, "Secuencia de chat incorrecta");
+        ensure!(
+            serde_json::to_vec(&e.created)?.len() <= 128,
+            "Fecha inválida"
+        );
+        validate(previous, &e.body)?;
+        insert.execute(params![
+            project,
+            s.id.to_string(),
+            e.seq,
+            e.created,
+            serde_json::to_string(&e.body)?
+        ])?;
+        previous = Some(&e.body);
+    }
+    if s.running() {
+        append(db, project, s.id, &Body::Interrupted)?;
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn threads(&self) -> Result<Vec<(Uuid, String)>> {
+        let mut q = self
+            .db
+            .prepare("SELECT id,title FROM chat_sessions WHERE project=? ORDER BY title,id")?;
+        let rows = q.query_map([&self.project], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, title) = row?;
+            Ok((id.parse()?, title))
+        })
+        .collect()
+    }
+    /// One row per frame, even for long histories. Keep archived threads in exports.
+    pub fn thread_next(
+        &self,
+        after: Option<Uuid>,
+        archived: bool,
+    ) -> Result<Option<(Uuid, String)>> {
+        let row = self
+            .db
+            .query_row(
+                "SELECT id,title FROM chat_sessions s WHERE project=?1 AND id>?2
+             AND COALESCE((SELECT json_extract(body,'$.kind') FROM chat_events
+             WHERE project=s.project AND session=s.id ORDER BY seq DESC LIMIT 1),'')='archive' IS ?3
+             ORDER BY id LIMIT 1",
+                params![
+                    self.project,
+                    after.map(|k| k.to_string()).unwrap_or_default(),
+                    archived
+                ],
+                |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(id, title)| Ok((id.parse()?, title))).transpose()
+    }
+    pub fn thread_info(&self, id: Uuid) -> Result<Option<(String, Draft, i64, bool)>> {
+        let row = self.db.query_row(
+            "SELECT title,draft,COALESCE(e.seq,0),COALESCE(json_extract(e.body,'$.kind'),'')='archive'
+             FROM chat_sessions s LEFT JOIN chat_events e ON e.project=s.project AND e.session=s.id
+             AND e.seq=(SELECT max(seq) FROM chat_events WHERE project=s.project AND session=s.id)
+             WHERE s.project=? AND s.id=?",params![self.project,id.to_string()],
+            |r|Ok((r.get(0)?,r.get::<_,String>(1)?,r.get(2)?,r.get(3)?))).optional()?;
+        row.map(|(t, d, s, a)| Ok((t, serde_json::from_str(&d)?, s, a)))
+            .transpose()
+    }
+    pub fn chat_next(&self, id: Uuid, after: i64) -> Result<Option<Entry>> {
+        ensure!(after >= 0, "Cursor inválido");
+        let row=self.db.query_row("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? AND seq>? ORDER BY seq LIMIT 1",
+            params![self.project,id.to_string(),after],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,String>(2)?))).optional()?;
+        row.map(|(seq, created, raw)| {
+            Ok(Entry {
+                seq,
+                created,
+                body: serde_json::from_str(&raw)?,
+            })
+        })
+        .transpose()
+    }
+    pub fn chat_request(&self, id: Uuid, key: Uuid) -> Result<Option<Entry>> {
+        let seq=self.db.query_row("SELECT seq FROM chat_events WHERE project=? AND session=? AND json_extract(body,'$.kind')='user' AND json_extract(body,'$.request')=?",
+            params![self.project,id.to_string(),key.to_string()],|r|r.get::<_,i64>(0)).optional()?;
+        match seq {
+            Some(s) => self.chat_next(id, s - 1),
+            None => Ok(None),
+        }
+    }
+    /// Called once under the profile lease before accepting work from any project.
+    pub fn recover_chats(&mut self) -> Result<usize> {
+        let tx = self.db.transaction()?;
+        let rows = {
+            let mut q=tx.prepare("SELECT project,id FROM chat_sessions s WHERE
+             (SELECT json_extract(body,'$.kind') FROM chat_events WHERE project=s.project AND session=s.id
+             ORDER BY seq DESC LIMIT 1) IN ('user','recall','delta','tool')")?;
+            q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (project, id) in &rows {
+            append(&tx, project, id.parse()?, &Body::Interrupted)?;
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    }
+    pub fn active_request(&self, id: Uuid) -> Result<Option<Uuid>> {
+        if !self.responding(id)? {
+            return Ok(None);
+        }
+        let raw:String=self.db.query_row("SELECT json_extract(body,'$.request') FROM chat_events WHERE project=? AND session=? AND json_extract(body,'$.kind')='user' ORDER BY seq DESC LIMIT 1",params![self.project,id.to_string()],|r|r.get(0))?;
+        Ok(Some(raw.parse()?))
+    }
+    pub fn responding(&self, id: Uuid) -> Result<bool> {
+        let raw=self.db.query_row("SELECT body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1",params![self.project,id.to_string()],|r|r.get::<_,String>(0)).optional()?;
+        Ok(raw
+            .map(|s| serde_json::from_str::<Body>(&s))
+            .transpose()?
+            .as_ref()
+            .is_some_and(active))
+    }
+    pub fn session(&self, id: Uuid) -> Result<Session> {
+        let tx = self.db.unchecked_transaction()?;
+        let (title, draft): (String, String) = tx
+            .query_row(
+                "SELECT title,draft FROM chat_sessions WHERE project=? AND id=?",
+                params![self.project, id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .context("Hilo ausente en este proyecto")?;
+        let mut q = tx.prepare(
+            "SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq",
+        )?;
+        let rows = q.query_map(params![self.project, id.to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))
+        })?;
+        let mut events = vec![];
+        for row in rows {
+            let (seq, created, raw) = row?;
+            events.push(Entry {
+                seq,
+                created,
+                body: serde_json::from_str(&raw)?,
+            });
+        }
+        drop(q);
+        tx.commit()?;
+        Ok(Session {
+            id,
+            title,
+            draft: serde_json::from_str(&draft)?,
+            events,
+        })
+    }
+    pub fn new_thread(&mut self, title: String, from: Option<Uuid>) -> Result<Uuid> {
+        let id = Uuid::new_v4();
+        let events = if let Some(source) = from {
+            self.session(source)?.events
+        } else {
+            vec![]
+        };
+        let tx = self.db.transaction()?;
+        restore(
+            &tx,
+            &self.project,
+            &Session {
+                id,
+                title,
+                draft: Draft::default(),
+                events,
+            },
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+    pub fn draft(&self, id: Uuid, d: &Draft) -> Result<()> {
+        ensure!(
+            self.thread_info(id)?
+                .is_some_and(|(_, _, _, archived)| !archived),
+            "Hilo archivado o ausente"
+        );
+        let raw = serde_json::to_string(d)?;
+        ensure!(raw.len() <= 10240, "Borrador demasiado grande");
+        ensure!(
+            self.db.execute(
+                "UPDATE chat_sessions SET draft=? WHERE project=? AND id=?",
+                params![raw, self.project, id.to_string()]
+            )? == 1,
+            "Hilo ausente"
+        );
+        Ok(())
+    }
+    pub fn delete_thread(&self, id: Uuid) -> Result<()> {
+        ensure!(
+            self.db.execute(
+                "DELETE FROM chat_sessions WHERE project=? AND id=?",
+                params![self.project, id.to_string()]
+            )? == 1,
+            "Hilo ausente"
+        );
+        Ok(())
+    }
+    // A crashed CLI releases this advisory lock. Never replay an unfinished request.
+    pub fn writer(&mut self, id: Uuid) -> Result<Option<File>> {
+        let path = std::path::Path::new(self.db.path().context("Base sin ruta")?);
+        let folder = path
+            .parent()
+            .context("Sin directorio")?
+            .join(".legion/chat");
+        std::fs::create_dir_all(&folder)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(folder.join(format!("{}-{id}.lock", self.project)))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        }
+        if self.responding(id)? {
+            self.chat_append(id, &Body::Interrupted)?;
+        }
+        Ok(Some(file))
+    }
+    pub fn chat_append(&mut self, id: Uuid, body: &Body) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        append(&tx, &self.project, id, body)?;
+        if let Body::User { message, .. } = body {
+            tx.execute(
+                "UPDATE chat_sessions SET draft=? WHERE project=? AND id=? AND draft=?",
+                params![
+                    serde_json::to_string(&Draft::default())?,
+                    self.project,
+                    id.to_string(),
+                    serde_json::to_string(message)?
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn user(key: Uuid) -> Body {
+        Body::User {
+            request: key,
+            provider: "cabra".into(),
+            message: Draft {
+                text: "hola".into(),
+                attachments: vec![],
+            },
+            history: false,
+            shared_files: false,
+            revision: None,
+        }
+    }
+
+    #[test]
+    fn migrate_v7_preserves_existing_goals_and_creates_safety_copy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("old.db");
+        let mut store = Store::open(&path, dir.path())?;
+        store.add("anterior", None)?;
+        store.db.execute_batch(
+            "DROP TABLE chat_events; DROP TABLE chat_sessions; PRAGMA user_version=7;",
+        )?;
+        drop(store);
+        let mut store = Store::open(&path, dir.path())?;
+        assert_eq!(store.list()?[0].objective, "anterior");
+        store.new_thread("prueba".into(), None)?;
+        let backup = std::fs::read_dir(dir.path())?
+            .flatten()
+            .find(|f| f.file_name().to_string_lossy().contains("pre-v7"))
+            .unwrap();
+        assert_eq!(
+            Connection::open(backup.path())?
+                .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+            7
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn archive_survives_portable_restore_with_sources_and_draft() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut s = Store::open(&dir.path().join("a.db"), dir.path())?;
+        let id = s.new_thread("archivo".into(), None)?;
+        s.chat_append(id, &user(Uuid::new_v4()))?;
+        s.chat_append(
+            id,
+            &Body::Recall {
+                query: "q".into(),
+                sources: vec![Source {
+                    source: "a".into(),
+                    relation: "uses".into(),
+                    target: "b".into(),
+                    created: "t".into(),
+                    state: "ok".into(),
+                }],
+            },
+        )?;
+        s.chat_append(
+            id,
+            &Body::Tool {
+                name: "check".into(),
+                output: "ok".into(),
+            },
+        )?;
+        s.chat_append(
+            id,
+            &Body::Delta {
+                text: "listo".into(),
+            },
+        )?;
+        s.chat_append(id, &Body::Completed)?;
+        s.draft(
+            id,
+            &Draft {
+                text: "pendiente".into(),
+                attachments: vec!["doc.md".into()],
+            },
+        )?;
+        s.chat_append(id, &Body::Archive)?;
+        assert!(s.thread_next(None, false)?.is_none());
+        assert!(s.chat_append(id, &user(Uuid::new_v4())).is_err());
+        let data = s.export(false)?.remove(0).1;
+        let mut restored = Store::open(&dir.path().join("b.db"), dir.path())?;
+        restored.import(&data, "snapshot", false, || Ok(()))?;
+        assert!(restored.select_project(data.id)?);
+        assert_eq!(restored.thread_next(None, true)?.unwrap().0, id);
+        assert_eq!(
+            serde_json::to_value(restored.session(id)?)?,
+            serde_json::to_value(s.session(id)?)?
+        );
+        restored.chat_append(id, &Body::Unarchive)?;
+        assert_eq!(restored.session(id)?.context().len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_requests_are_not_replayed_or_included_in_context() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db");
+        let mut s = Store::open(&path, dir.path())?;
+        let id = s.new_thread("prueba".into(), None)?;
+        let key = Uuid::new_v4();
+        s.chat_append(id, &user(key))?;
+        s.chat_append(id, &Body::Delta { text: "a".into() })?;
+        drop(s);
+        let mut s = Store::open(&path, dir.path())?;
+        assert_eq!(s.recover_chats()?, 1);
+        assert_eq!(s.recover_chats()?, 0);
+        assert!(s.session(id)?.context().is_empty());
+        assert!(matches!(
+            s.chat_next(id, 2)?.unwrap().body,
+            Body::Interrupted
+        ));
+        assert!(s.chat_append(id, &user(key)).is_err());
+        assert_eq!(s.chat_request(id, key)?.unwrap().seq, 1);
+        assert!(s.chat_next(id, 3)?.is_none());
+        Ok(())
+    }
+}

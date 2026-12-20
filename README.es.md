@@ -178,11 +178,11 @@ Legion indexa relaciones de las ejecuciones y decisiones explícitas con SQLite 
 - `forget ID` retira la relación del grafo y del índice. El historial original sigue disponible con `memory ID_DE_EJECUCIÓN`. Para corregir una decisión retira la anterior y guarda la nueva.
 - Solo al añadir `--recall "consulta"` a `cycle run` se comparten estos antecedentes con los agentes del ciclo. Puedes previsualizarlos con `recall "consulta"` sin opciones. La selección se realiza de nuevo al iniciar el ciclo. Los recuerdos se tratan como datos históricos. No guardes secretos. El límite de 2048 bytes se aplica al bloque de memoria por envío, no al resto del encargo.
 
-El primer acceso con este binario migra la base al esquema 7 y guarda una copia local previa al actualizar desde los esquemas 1 a 6. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
+El primer acceso con este binario migra la base al esquema 8 y guarda una copia local previa al actualizar desde los esquemas 1 a 7. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
 
 ### Memoria portable y copias cifradas · D-015
 
-Usa `./target/release/legion backup preview` para revisar qué se incluirá. Por defecto se copia la memoria del proyecto y su configuración. Añade `--code` para incluir el historial de Git y los cambios rastreados. Necesitas Git y Gitleaks en el PATH.
+Usa `./target/release/legion backup preview` para revisar qué se incluirá. Por defecto se copia la memoria del proyecto, su configuración y las conversaciones locales, incluidos borradores e hilos archivados. Añade `--code` para incluir el historial de Git y los cambios rastreados. Necesitas Git y Gitleaks en el PATH.
 
 La [guía de recuperación](piloto/PORTABILIDAD.md) explica cómo generar la clave, guardar un paquete cifrado, programar copias y ensayar la restauración en otra carpeta. **Guarda la clave por separado. Sin ella no podrás abrir el paquete.** La base activa y su copia previa a la migración permanecen en texto legible.
 
@@ -273,7 +273,17 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-**Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si los archivos no coinciden con el resultado esperado, bloquea nuevas aplicaciones en ese proyecto. El host mantiene desactivados los commits y la publicación. El chat persistente sigue en pausa. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+**Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si los archivos no coinciden con el resultado esperado, bloquea nuevas aplicaciones en ese proyecto. El host mantiene desactivados los commits y la publicación. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+
+### Conversaciones locales · D-018 en desarrollo
+
+Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sustituye ID por el UUID devuelto, sin comillas, y conserva el mismo perfil y proyecto para cada comando.
+
+- `thread draft ID "Hola"` guarda un borrador. `thread send ID` inicia un ensayo local con Cabra y devuelve la clave de petición. Usa `thread stop ID --key UUID` para cancelar ese turno.
+- `thread resume ID --after 0 --limit 100` lee una página. Continúa desde la última secuencia recibida hasta alcanzar `last_seq`. El envío al host es asíncrono.
+- `thread fork ID "Rama"` copia el historial. `thread archive ID` oculta el hilo, `thread list --archived` lo encuentra y `thread archive ID --undo` lo reactiva.
+
+El host solo admite Cabra local sin compartir archivos ni invocar modelos externos. El modo en frío conserva el envío experimental a proveedores elegidos explícitamente. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor.
 
 ### Diagnóstico con AppKit
 
