@@ -6,48 +6,7 @@ use std::{
     process::Command,
 };
 
-fn executable(path: &Path) -> bool {
-    if !path.is_absolute() || !path.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
-pub(crate) fn locate(name: &str) -> Option<PathBuf> {
-    let file = format!("{name}{}", env::consts::EXE_SUFFIX);
-    let path = env::var_os("PATH").unwrap_or_default();
-    if let Some(p) = env::split_paths(&path)
-        .map(|p| p.join(&file))
-        .find(|p| executable(p))
-    {
-        return Some(p);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let p = PathBuf::from(match name {
-            "claude" => return claude_extension(),
-            "opencode" => "/Applications/OpenCode.app/Contents/Resources/opencode-cli",
-            "codex" => {
-                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-            }
-            _ => return None,
-        });
-        if executable(&p) {
-            return Some(p);
-        }
-    }
-    None
-}
-
+use legion_host::adapters::{executable, locate};
 pub fn doctor() {
     println!(
         "Legion {} · {} / {}",
@@ -120,37 +79,6 @@ pub fn launch(
         .with_context(|| format!("No se pudo abrir {}", path.display()))?;
     ensure!(status.success(), "{name} terminó con {status}");
     Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn claude_extension() -> Option<PathBuf> {
-    let dir = PathBuf::from(env::var_os("HOME")?).join(".vscode/extensions");
-    let arch = match env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x64",
-        _ => return None,
-    };
-    let suffix = format!("-darwin-{arch}");
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let version = name
-                .strip_prefix("anthropic.claude-code-")?
-                .strip_suffix(&suffix)?;
-            let version: [u32; 3] = version
-                .split('.')
-                .map(str::parse)
-                .collect::<Result<Vec<_>, _>>()
-                .ok()?
-                .try_into()
-                .ok()?;
-            let path = entry.path().join("resources/native-binary/claude");
-            executable(&path).then_some((version, path))
-        })
-        .max_by_key(|(v, _)| *v)
-        .map(|(_, path)| path)
 }
 
 pub fn configure_claude(command: &mut Command, roles: &legion::NativeRoles, test: bool) {

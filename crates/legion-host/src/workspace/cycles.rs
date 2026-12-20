@@ -86,11 +86,14 @@ impl Workspace {
             ErrorCode::InvalidRequest
         );
         let mode = store.mode()?.ok_or(ErrorCode::InvalidRequest)?;
-        legion_host::check_cycle_roles(
-            &mode,
-            job.coordinator_model.is_some(),
-            job.worker.as_deref(),
-        )?;
+        if !store.has_cycle_key(&job.key)? {
+            legion_host::adapters::cycle(
+                &mode,
+                job.coordinator_model.as_deref(),
+                job.worker.as_deref(),
+                job.worker_model.as_deref(),
+            )?;
+        }
         let policy = store.effort_policy()?;
         let label = serde_json::to_string(&(&job, &mode, &policy))?;
         let memories = match &job.recall {

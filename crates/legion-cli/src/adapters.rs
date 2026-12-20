@@ -1,6 +1,7 @@
-use crate::tools::locate;
 use anyhow::{Context, Result, bail, ensure};
 use legion::delegation::{Assignment, Coordinator, Worker};
+use legion_host::adapters::resolve;
+use legion_protocol::providers::Role;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -29,7 +30,7 @@ pub fn adapters(
         OpenCode::new(model, effort)?,
         Claude {
             effort: executor_effort,
-            path: locate("claude").context("No se encontró Claude Code")?,
+            path: resolve("claude", Role::Executor, None)?,
         },
     ))
 }
@@ -187,20 +188,8 @@ fn assignment(message: &str) -> Result<Assignment> {
 
 impl OpenCode {
     pub fn new(model: &str, effort: Option<legion::Effort>) -> Result<Self> {
-        let id = model
-            .strip_prefix("opencode/")
-            .or_else(|| model.strip_prefix("opencode-go/"))
-            .unwrap_or_default();
-        ensure!(
-            !id.is_empty()
-                && model.len() < 128
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c)),
-            "Selecciona opencode/<modelo> u opencode-go/<modelo>"
-        );
         Ok(Self {
-            path: locate("opencode").context("No se encontró OpenCode")?,
+            path: resolve("opencode", Role::CycleCoordinator, Some(model))?,
             model: effort.map_or_else(|| model.into(), |level| format!("{model}#{}", level.name())),
         })
     }

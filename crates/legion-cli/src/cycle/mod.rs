@@ -304,10 +304,11 @@ fn prepare<'a>(
     );
     mode.validate()?;
     let decision = effort::resolve(policy, Some(&mode), &job.task, Default::default())?;
-    legion_host::check_cycle_roles(
+    legion_host::adapters::cycle(
         &mode,
-        job.coordinator_model.is_some(),
+        job.coordinator_model.as_deref(),
         job.worker.as_deref(),
+        job.worker_model.as_deref(),
     )?;
     let executor = job.worker.as_deref().unwrap_or("claude");
     let (roles, brain) = match (mode, &job.coordinator_model, &job.worker_model) {

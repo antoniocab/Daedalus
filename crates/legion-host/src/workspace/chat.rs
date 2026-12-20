@@ -160,6 +160,7 @@ impl Workspace {
                 );
                 let answer = message.text.clone();
                 let input = if let Some(target) = external {
+                    legion_host::adapters::chat(&target)?;
                     let past = if history {
                         store.chat_history(thread)?
                     } else {

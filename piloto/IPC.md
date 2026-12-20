@@ -182,6 +182,10 @@ D-019.1 añade una consulta opcional al protocolo v1. El catálogo describe el s
 2. Envía `{"op":"providers"}` como comando de una petición v1. La respuesta `providers` contiene `catalog.schema` igual a `v1` y un mapa `catalog.profiles`. El cliente no puede enviar perfiles ni modificar el catálogo.
 3. En la terminal, usa `legion --host-profile RUTA providers` para consultar un host activo. Añade `--db ARCHIVO` si usa otra base. Sin perfil, `legion providers` consulta el catálogo del binario local. Ninguna de estas consultas necesita abrir SQLite, lanzar una CLI o leer credenciales.
 
+D-019.2 añade `providers.check` a la misma negociación. Si está disponible, envía `{"op":"provider_check","query":{"adapter":"opencode","role":"chat","model":"opencode-go/test","effort":"low"}}`. El host devuelve `availability.runtime` (`builtin`, `located` o `missing`) y `availability.model` (`not_requested` o `unverified`). La consulta usa el entorno del host y omite rutas y credenciales. Solo el chat acepta `effort`. La CLI usa `chat` si omites `--role`.
+
+El envío requiere su propia autorización. Si falta el ejecutable, Legion devuelve `provider_unavailable` antes de registrar un turno nuevo. En ciclos fijos comprueba ambos extremos antes de iniciar el trabajo. Una repetición con la misma clave conserva las reglas de idempotencia aunque desaparezca la CLI.
+
 | Filtro `--role` | Alcance del contrato actual |
 |---|---|
 | `direct` | Lanzar la CLI propia de Claude Code, Codex, OpenCode o Antigravity. |

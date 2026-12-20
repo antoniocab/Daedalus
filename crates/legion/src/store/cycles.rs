@@ -39,6 +39,15 @@ impl Store {
         Ok(root)
     }
 
+    /// Retries must reach the original claim even if a CLI has since disappeared.
+    pub fn has_cycle_key(&self, key: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM goals WHERE project=? AND kind='cycle' AND request_key=?)",
+            params![self.project, key.trim()],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn claim_host_cycle(&mut self, label: &str, key: &str) -> Result<(Goal, bool)> {
         self.create(
             &format!("host-v1:{label}"),

@@ -84,27 +84,12 @@ impl Target {
         BUILTIN
             .require(self.provider.adapter_id(), Role::Chat)?
             .check_chat(self.effort.as_deref())?;
-        let invalid = crate::ErrorCode::InvalidRequest;
-        let (prefix, id) = match self.provider {
-            Provider::Claude => ("claude/", self.model.as_str()),
-            Provider::Codex => ("codex/", self.model.as_str()),
-            Provider::Opencode => (
-                "",
-                self.model
-                    .strip_prefix("opencode/")
-                    .or_else(|| self.model.strip_prefix("opencode-go/"))
-                    .ok_or(invalid)?,
-            ),
+        crate::providers::validate_model(self.provider.adapter_id(), Role::Chat, &self.model)?;
+        let prefix = match self.provider {
+            Provider::Claude => "claude/",
+            Provider::Codex => "codex/",
+            Provider::Opencode => "",
         };
-        if self.model.len() > 127
-            || id.is_empty()
-            || !id.as_bytes()[0].is_ascii_alphanumeric()
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-        {
-            return Err(invalid);
-        }
         let suffix = self
             .effort
             .as_ref()

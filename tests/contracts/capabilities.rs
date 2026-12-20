@@ -143,7 +143,10 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
     );
     let mut c = h.raw();
     let ready=c.call(json!({"op":"negotiate","requested":{"engine":["providers","run_cycles","external_chat"],"permissions":{"approve":true,"apply":true}}}));
-    assert_eq!(ready["capabilities"], json!(["providers.list"]));
+    assert_eq!(
+        ready["capabilities"],
+        json!(["providers.list", "providers.check"])
+    );
     assert_eq!(ready["granted"]["engine"], json!(["providers"]));
     assert_eq!(ready["granted"]["permissions"]["approve"], false);
     assert_eq!(ready["granted"]["permissions"]["apply"], false);
@@ -151,6 +154,10 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
         c.call(json!({"op":"project_open","root":h.dir.path()}))["code"],
         "permission_denied"
     );
+    let probe =
+        json!({"op":"provider_check","query":{"adapter":"codex","role":"chat","model":"--flag"}});
+    assert_eq!(h.connect().call(probe.clone())["code"], "permission_denied");
+    assert_eq!(c.call(probe)["code"], "invalid_request");
     let catalog = c.call(request)["catalog"].clone();
     assert_eq!(catalog, serde_json::to_value(&*BUILTIN).unwrap());
     for remote in [false, true] {
@@ -163,6 +170,10 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
             assert!(out.status.success(), "{:?}", out.stderr);
             serde_json::from_slice::<Value>(&out.stdout).unwrap()
         };
+        assert_eq!(
+            run(&["cabra", "--check"]),
+            json!({"runtime":"builtin","model":"not_requested"})
+        );
         assert_eq!(run(&[]), catalog);
         assert_eq!(run(&["--role", "executor"]), json!(["claude", "codex"]));
         assert_eq!(run(&["--role", "tool_coordinator"]), json!([]));
@@ -170,4 +181,62 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
     }
     assert!(!h.dir.path().join("legion.sqlite3").exists());
     assert!(!h.dir.path().join("diagnostics.sqlite3").exists());
+}
+
+#[test]
+fn passive_checks_fail_closed_before_discovery() {
+    use legion_protocol::providers::Probe;
+    for (id, role, model, effort, expected) in [
+        ("ollama", Role::Chat, None, None, E::UnsupportedRole),
+        (
+            "claude",
+            Role::ToolCoordinator,
+            None,
+            None,
+            E::UnsupportedRole,
+        ),
+        (
+            "opencode",
+            Role::Chat,
+            Some("other/model"),
+            None,
+            E::InvalidRequest,
+        ),
+        (
+            "codex",
+            Role::Chat,
+            Some("ok"),
+            Some("max"),
+            E::InvalidRequest,
+        ),
+        (
+            "cabra",
+            Role::Chat,
+            Some("external"),
+            None,
+            E::InvalidRequest,
+        ),
+        (
+            "claude",
+            Role::Executor,
+            None,
+            Some("low"),
+            E::InvalidRequest,
+        ),
+        (
+            "antigravity",
+            Role::Direct,
+            Some("x"),
+            None,
+            E::InvalidRequest,
+        ),
+    ] {
+        let q = Probe {
+            adapter: id.into(),
+            role,
+            model: model.map(String::from),
+            effort: effort.map(String::from),
+        };
+        assert_eq!(legion_host::adapters::inspect(&q).unwrap_err(), expected);
+    }
 }

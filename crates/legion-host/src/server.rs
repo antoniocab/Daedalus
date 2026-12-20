@@ -164,6 +164,7 @@ fn serve(
             let mut capabilities = Vec::<String>::new();
             if granted.engine.contains(&EngineCapability::Providers) {
                 capabilities.push("providers.list".into());
+                capabilities.push("providers.check".into());
             }
             if granted.engine.contains(&EngineCapability::Tasks) {
                 capabilities.extend(
@@ -266,7 +267,7 @@ fn serve(
             continue;
         }
         let required = match req.command {
-            Command::Providers {} => EngineCapability::Providers,
+            Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
             Command::Chat { .. } => EngineCapability::Chat,
@@ -293,6 +294,12 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::ProviderCheck { query } => {
+                reply(match legion_host::adapters::inspect(&query) {
+                    Ok(availability) => Reply::ProviderCheck { availability },
+                    Err(e) => Reply::error(e),
+                })?
+            }
             Command::Providers {} => reply(Reply::Providers {
                 catalog: legion_protocol::providers::BUILTIN.clone(),
             })?,

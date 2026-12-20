@@ -54,7 +54,7 @@ On macOS, `legion cycle run` can coordinate Opus and Sonnet through Claude Code 
 
 Replace `3` with the ID printed by your own cycle. The `pilot`, `claude-test`, and `delegate` commands each have their own workflow.
 
-### Adapter capabilities · D-019.1
+### Adapter capabilities · D-019.2
 
 `providers` reads the [Legion adapter contract](crates/legion-protocol/src/providers.rs) without opening projects, starting agents or querying accounts. Use `doctor` to locate installed executables.
 
@@ -63,7 +63,10 @@ Replace `3` with the ID printed by your own cycle. The `pilot`, `claude-test`, a
 ./target/release/legion providers codex
 ./target/release/legion providers --role executor
 ./target/release/legion providers --role tool_coordinator
+./target/release/legion providers opencode --check --role chat --model opencode-go/deepseek-v4.1-flash-fast
 ```
+
+Use `--check` to validate the role, model ID and optional chat effort, then look for the CLI without running it. Add `--host-profile PATH` before `providers` to check the running host’s environment. A result of `located` with `unverified` means Legion found the executable. Account access, model availability and remaining quota are still unknown.
 
 `executor` lists Claude Code and Codex. Both can propose edits for Legion to verify. Fixed cycles support OpenCode with either executor and Claude Code in native mode. `tool_coordinator` returns an empty list until an adapter passes validation for general coordination through Legion tools. Declared capabilities grant no permissions and do not establish model availability. [IPC and role definitions in Spanish](piloto/IPC.md#capacidades-de-los-adaptadores).
 

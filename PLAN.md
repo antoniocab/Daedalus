@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 24 · D-019.1**\
+**Revisión 25 · D-019.2**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -533,7 +533,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 127 pruebas, 35 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 130 pruebas, 38 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
@@ -548,7 +548,8 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 - **D-019.1 · Contrato v1 en local.** El [catálogo tipado](crates/legion-protocol/src/providers.rs) declara por adaptador la entrega de texto, niveles de esfuerzo del chat, reanudación desde el registro, cancelación, herramientas, delegación, propuesta de ediciones, revisión y datos de consumo. El [cliente y el host](piloto/IPC.md#capacidades-de-los-adaptadores) consultan el mismo esquema. Las comprobaciones de roles se aplican al lanzamiento directo, al chat y al ciclo antes de registrar trabajo incompatible.
 - **Prueba de la cabra sin red.** Los [contratos](tests/contracts/capabilities.rs) comparan un perfil de texto y otro local con herramientas bajo un nombre nuevo. Se valida la selección por capacidades sin añadir excepciones por marca. El relevo integral de D-005 y las combinaciones de D-006 siguen pendientes.
-- **D-019.2 en adelante.** Conectar los adaptadores concretos, comprobar disponibilidad por perfil y modelo, habilitar solo las rutas verificadas y probar relevos autorizados. Antigravity sigue limitado al lanzador directo. La API genérica y Ollama están pendientes. La función de coordinación general con herramientas no se anuncia en ningún adaptador de serie.
+- **D-019.2 · Adaptadores conectados en local.** El chat y los ciclos fijos validan los roles y modelos de Claude Code, OpenCode y Codex. `providers ID --check` localiza la CLI en el entorno seleccionado sin consumir cuota. El identificador se valida por formato. El acceso al modelo queda sin verificar en la consulta pasiva.
+- **D-019.3 y D-019.4 pendientes.** Configurar los modos y probar relevos autorizados entre proveedores. Antigravity sigue limitado al lanzador directo. La API genérica y Ollama están pendientes. La función de coordinación general con herramientas no se anuncia en ningún adaptador de serie.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

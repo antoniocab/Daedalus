@@ -329,6 +329,22 @@ pub fn diagnose(profile: &Path, db: Option<&Path>, check_stream: bool) -> Result
 
 /// Read-only discovery. Do not start a helper, open a project or request a ticket.
 pub fn providers(profile: &Path, db: Option<&Path>) -> Result<legion_protocol::providers::Catalog> {
+    match query_providers(profile, db, Command::Providers {})? {
+        Reply::Providers { catalog } => Ok(catalog),
+        _ => Err(legion_protocol::ErrorCode::InvalidRequest.into()),
+    }
+}
+pub fn check_provider(
+    profile: &Path,
+    db: Option<&Path>,
+    query: legion_protocol::providers::Probe,
+) -> Result<legion_protocol::providers::Availability> {
+    match query_providers(profile, db, Command::ProviderCheck { query })? {
+        Reply::ProviderCheck { availability } => Ok(availability),
+        _ => Err(legion_protocol::ErrorCode::InvalidRequest.into()),
+    }
+}
+fn query_providers(profile: &Path, db: Option<&Path>, command: Command) -> Result<Reply> {
     use legion_protocol::{ErrorCode, capabilities::EngineCapability};
     ensure!(profile.is_dir(), ErrorCode::ProfileBusy);
     private_dir(profile)?;
@@ -345,14 +361,23 @@ pub fn providers(profile: &Path, db: Option<&Path>) -> Result<legion_protocol::p
     )?
     .result
     {
-        Reply::Ready { granted, .. } if granted == requested => {}
+        Reply::Ready {
+            granted,
+            capabilities,
+            ..
+        } if granted == requested => {
+            if matches!(command, Command::ProviderCheck { .. })
+                && !capabilities.iter().any(|c| c == "providers.check")
+            {
+                return Err(ErrorCode::IncompatibleVersion.into());
+            }
+        }
         Reply::Error { code } => return Err(code.into()),
         _ => return Err(ErrorCode::PermissionDenied.into()),
     }
-    match call(&mut stream, Command::Providers {})?.result {
-        Reply::Providers { catalog } => Ok(catalog),
+    match call(&mut stream, command)?.result {
         Reply::Error { code } => Err(code.into()),
-        _ => Err(ErrorCode::InvalidRequest.into()),
+        other => Ok(other),
     }
 }
 

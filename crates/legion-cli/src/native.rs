@@ -204,7 +204,11 @@ pub fn run(store: &mut Store, key: &str, overrides: legion::effort::Levels) -> R
 }
 
 pub(crate) fn restricted(roles: &NativeRoles) -> Result<Command> {
-    let mut command = Command::new(tools::locate("claude").context("No se encontró Claude Code")?);
+    let mut command = Command::new(legion_host::adapters::resolve(
+        "claude",
+        legion_protocol::providers::Role::Executor,
+        Some(&roles.model),
+    )?);
     tools::configure_claude(&mut command, roles, true);
     command.args([
         "-p",

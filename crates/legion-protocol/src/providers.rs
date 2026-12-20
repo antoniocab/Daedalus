@@ -233,3 +233,57 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
         profiles,
     }
 });
+
+/// Passive inspection in the process that would launch the adapter.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Probe {
+    pub adapter: String,
+    pub role: Role,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Runtime {
+    Builtin,
+    Located,
+    Missing,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelStatus {
+    NotRequested,
+    Unverified,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Availability {
+    pub runtime: Runtime,
+    pub model: ModelStatus,
+}
+
+pub fn validate_model(adapter: &str, role: Role, model: &str) -> Result<(), ErrorCode> {
+    let id = match adapter {
+        "opencode" => model
+            .strip_prefix("opencode/")
+            .or_else(|| model.strip_prefix("opencode-go/"))
+            .ok_or(ErrorCode::InvalidRequest)?,
+        "codex" | "claude" => model,
+        _ => return Err(ErrorCode::InvalidRequest),
+    };
+    let max = if role == Role::Chat || adapter == "opencode" {
+        127
+    } else {
+        128
+    };
+    if model.len() > max
+        || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return Err(ErrorCode::InvalidRequest);
+    }
+    Ok(())
+}

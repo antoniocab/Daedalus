@@ -356,3 +356,55 @@ fn host_crash_preserves_external_delta_kills_worker_and_deduplicates() {
     assert_eq!(all["last_seq"], 7);
     assert_eq!(all["events"][1]["body"]["text"], "conservado");
 }
+
+#[test]
+#[ignore = "Unix sockets and both debug binaries"]
+fn discovery_uses_host_path_without_starting_an_adapter() {
+    let (h, _) = fixture(1);
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","requested":{"engine":["providers"],"permissions":{}}}));
+    for (id, model) in [
+        ("claude", "sonnet"),
+        ("codex", "test"),
+        ("opencode", "opencode-go/test"),
+    ] {
+        let path = h.dir.path().join(id);
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+echo called > "${0%/*}/calls"
+exit 1
+"#,
+        )
+        .unwrap();
+        let reply=c.call(json!({"op":"provider_check","query":{"adapter":id,"role":"chat","model":model,"effort":"low"}}));
+        assert_eq!(
+            reply["availability"],
+            json!({"runtime":"located","model":"unverified"}),
+            "{reply}"
+        );
+    }
+    let missing =
+        c.call(json!({"op":"provider_check","query":{"adapter":"antigravity","role":"direct"}}));
+    assert_eq!(missing["availability"]["runtime"], "missing");
+    assert!(!h.dir.path().join("calls").exists());
+    assert!(!h.dir.path().join("legion.sqlite3").exists());
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn missing_cli_rejects_before_recording_a_turn() {
+    let (h, tickets) = fixture(1);
+    fs::rename(h.dir.path().join("claude"), h.dir.path().join("disabled")).unwrap();
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat","external_chat"]},"proof":tickets[0]}));
+    let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t=c.call(json!({"op":"chat","project":p,"operation":{"action":"create","title":"A"}}))["thread"].clone();
+    let reply=c.call(json!({"op":"chat","project":p,"operation":{"action":"send_provider","target":{"provider":"claude","model":"sonnet"},"text":"hello","history":false,"key":Uuid::new_v4(),"thread":t}}));
+    assert_eq!(reply["code"], "provider_unavailable", "{reply}");
+    assert_eq!(
+        run(&h, &["resume", t.as_str().unwrap()], None, true)["last_seq"],
+        0
+    );
+    assert!(!h.dir.path().join("calls").exists());
+}

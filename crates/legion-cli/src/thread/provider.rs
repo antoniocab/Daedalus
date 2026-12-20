@@ -9,12 +9,6 @@ use std::{
 use super::claude::Claude;
 use legion_protocol::chat::{Provider, Target};
 
-fn executable(name: &str) -> Result<Command> {
-    Ok(Command::new(
-        crate::tools::locate(name).context("CLI no disponible")?,
-    ))
-}
-
 #[derive(Default)]
 struct Events {
     claude: Claude,
@@ -94,9 +88,10 @@ pub fn stream(
     // The host can terminate this entire process group. Unlink the spool before launch.
     #[cfg(unix)]
     std::fs::remove_file(out.path())?;
+    let path = legion_host::adapters::chat(target)?;
     let mut command = match target.provider {
         Provider::Claude => {
-            let mut cmd = executable("claude")?;
+            let mut cmd = Command::new(&path);
             cmd.args([
                 "-p",
                 "--safe-mode",
@@ -124,7 +119,7 @@ pub fn stream(
                 dir.path().join("opencode.jsonc"),
                 crate::adapters::DENY_TOOLS,
             )?;
-            let mut cmd = executable("opencode")?;
+            let mut cmd = Command::new(&path);
             cmd.args([
                 "run",
                 "--standalone",
@@ -137,7 +132,7 @@ pub fn stream(
             cmd
         }
         Provider::Codex => {
-            let mut cmd = executable("codex")?;
+            let mut cmd = Command::new(&path);
             cmd.args([
                 "exec",
                 "--ephemeral",

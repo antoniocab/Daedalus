@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod adapters;
 pub mod profile;
 pub mod transport;
 #[cfg(unix)]

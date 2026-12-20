@@ -49,7 +49,7 @@ En macOS, `legion cycle run` puede coordinar a Opus y Sonnet en Claude Code para
 
 El segundo ejemplo consulta el registro de la prueba de este Mac. En otro equipo usa el ID que imprima tu ciclo. Los comandos `pilot`, `claude-test` y `delegate` mantienen sus propios recorridos.
 
-### Capacidades de los adaptadores · D-019.1
+### Capacidades de los adaptadores · D-019.2
 
 `providers` consulta el [contrato de Legion](crates/legion-protocol/src/providers.rs) sin abrir proyectos, iniciar agentes ni consultar cuentas. Usa `doctor` para localizar ejecutables instalados.
 
@@ -58,7 +58,10 @@ El segundo ejemplo consulta el registro de la prueba de este Mac. En otro equipo
 ./target/release/legion providers codex
 ./target/release/legion providers --role executor
 ./target/release/legion providers --role tool_coordinator
+./target/release/legion providers opencode --check --role chat --model opencode-go/deepseek-v4.1-flash-fast
 ```
+
+Usa `--check` para validar el rol, el identificador de modelo y el esfuerzo opcional del chat y localizar la CLI sin ejecutarla. Añade `--host-profile RUTA` antes de `providers` para consultar el entorno del host activo. Si recibes `located` y `unverified`, Legion encontró el ejecutable. El acceso a la cuenta, la disponibilidad del modelo y la cuota restante siguen sin comprobarse.
 
 `executor` devuelve Claude Code y Codex. Pueden proponer ediciones que Legion verificará. El ciclo fijo admite OpenCode con esos ejecutores y Claude Code en modo nativo. `tool_coordinator` devuelve una lista vacía hasta validar la coordinación general mediante herramientas de Legion. Las capacidades declaradas no otorgan permisos ni garantizan que un modelo concreto esté disponible. [Consulta por IPC y significado de los roles](piloto/IPC.md#capacidades-de-los-adaptadores).
 

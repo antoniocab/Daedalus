@@ -302,7 +302,10 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
         return Ok(());
     }
     let provider = match &target {
-        Some(t) => t.label()?,
+        Some(t) => {
+            legion_host::adapters::chat(t)?;
+            t.label()?
+        }
         None => "cabra".into(),
     };
     let revision = crate::backup::repo::head(root)?;

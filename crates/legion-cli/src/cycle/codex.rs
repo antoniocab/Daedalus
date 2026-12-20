@@ -1,4 +1,4 @@
-use crate::{adapters::invoke, tools::locate};
+use crate::adapters::invoke;
 use anyhow::{Context, Result, ensure};
 use legion::NativeRoles;
 use std::process::Command;
@@ -8,7 +8,11 @@ pub(super) fn execute(roles: &NativeRoles, prompt: &str) -> Result<String> {
     roles.validate_models()?;
     let output = tempfile::tempdir()?;
     let answer = output.path().join("answer.json");
-    let mut cmd = Command::new(locate("codex").context("No se encontró Codex CLI")?);
+    let mut cmd = Command::new(legion_host::adapters::resolve(
+        "codex",
+        legion_protocol::providers::Role::Executor,
+        Some(&roles.model),
+    )?);
     cmd.args([
         "exec",
         "--ephemeral",

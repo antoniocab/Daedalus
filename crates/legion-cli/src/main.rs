@@ -64,6 +64,13 @@ enum Action {
         /// direct, chat, cycle_coordinator, executor, reviewer o tool_coordinator
         #[arg(long)]
         role: Option<String>,
+        /// Busca la CLI sin ejecutarla. Rol predeterminado chat.
+        #[arg(long, requires = "adapter")]
+        check: bool,
+        #[arg(long, requires = "check")]
+        model: Option<String>,
+        #[arg(long, requires = "check")]
+        effort: Option<String>,
     },
     /// Inspecciona los componentes y los comandos sin ejecutarlos
     Discover(cycle::discovery::Request),
@@ -223,7 +230,36 @@ fn main() -> Result<()> {
             check_stream,
         )?);
     }
-    if let Action::Providers { adapter, role } = cli.command {
+    if let Action::Providers {
+        adapter,
+        role,
+        check,
+        model,
+        effort,
+    } = cli.command
+    {
+        use legion_protocol::providers::{Probe, Role};
+        let role: Option<Role> = role
+            .map(|r| serde_json::from_value(serde_json::Value::String(r)))
+            .transpose()
+            .map_err(|_| legion_protocol::ErrorCode::InvalidRequest)?;
+        if check {
+            let query = Probe {
+                adapter: adapter.ok_or(legion_protocol::ErrorCode::InvalidRequest)?,
+                role: role.unwrap_or(Role::Chat),
+                model,
+                effort,
+            };
+            #[cfg(unix)]
+            if let Some(p) = cli.host_profile.as_deref() {
+                return show(&legion_host::unix::check_provider(
+                    p,
+                    cli.db.as_deref(),
+                    query,
+                )?);
+            }
+            return show(&legion_host::adapters::inspect(&query)?);
+        }
         use legion_protocol::providers::BUILTIN;
         #[cfg(unix)]
         let remote = cli
@@ -235,8 +271,6 @@ fn main() -> Result<()> {
         let remote: Option<legion_protocol::providers::Catalog> = None;
         let catalog = remote.as_ref().unwrap_or(&BUILTIN);
         if let Some(role) = role {
-            let role = serde_json::from_value(serde_json::Value::String(role))
-                .map_err(|_| legion_protocol::ErrorCode::InvalidRequest)?;
             if let Some(id) = adapter {
                 return show(catalog.require(&id, role)?);
             }
