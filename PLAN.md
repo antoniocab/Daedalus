@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 20 · D-018.1 y D-018.2**\
+**Revisión 21 · D-018.3**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente local en desarrollo. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -513,13 +513,14 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 110 pruebas, 20 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 114 pruebas, 23 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
 - **D-018.1** · SQLite v8 con copia previa, historial por proyecto e hilo, borradores, referencias a adjuntos, fuentes, eventos de herramientas, bifurcación, compactación, archivo reversible y restauración en D-015. Un turno interrumpido queda registrado sin relanzarse.
 - **D-018.2** · Capacidad negociada `chat` y operaciones tipadas de [ChatOp](crates/legion-protocol/src/chat.rs). La CLI con host opera por IPC. Cabra responde localmente, con clave de petición, cancelación por turno e historial paginado. [Contratos de aceptación](tests/contracts/cli.rs).
-- **Pendiente** · D-018.3, entrega progresiva en la conexión normal y reconexión a mitad de respuesta. D-018.4, proveedores y contexto autorizado desde el host. D-018.5, pruebas de aceptación completas. El cliente nativo sigue pendiente.
+- **D-018.3** · [Streaming local](piloto/IPC.md#streaming-de-chat-local) con `thread watch ID --after SEQ`. Recuperación explícita desde la última secuencia procesada, cancelación independiente y notificación de espera sin avanzar el cursor. Los [contratos](tests/contracts/streaming.rs) prueban dos proyectos, dos lectores, desconexión y caída real del host con Cabra.
+- **Pendiente** · D-018.4, proveedores y contexto autorizado desde el host. D-018.5, pruebas de aceptación completas. El cliente nativo sigue pendiente.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

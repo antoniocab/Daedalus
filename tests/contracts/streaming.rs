@@ -1,0 +1,155 @@
+//! D-018.3: real Unix sockets, local Cabra only. Every host owns a temporary database.
+use super::cli::cli;
+use super::*;
+
+fn client(h: &Host) -> Client {
+    let mut c = h.raw();
+    let hello = c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+    assert!(
+        hello["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("chat.watch"))
+    );
+    c
+}
+fn chat(p: &Value, op: Value) -> Value {
+    json!({"op":"chat","project":p,"operation":op})
+}
+fn watch(p: &Value, t: &Value, after: u64) -> Value {
+    json!({"op":"chat_watch","project":p,"thread":t,"after":after})
+}
+fn start(h: &Host, text: &str) -> (Client, Value, Value, Value) {
+    let mut c = client(h);
+    let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t = c.call(chat(&p, json!({"action":"create","title":"Cabra"})))["thread"].clone();
+    let send = chat(
+        &p,
+        json!({"action":"send_local","thread":t,"key":Uuid::new_v4(),"text":text}),
+    );
+    assert_eq!(c.call(send.clone())["duplicate"], false);
+    (c, p, t, send)
+}
+fn follow(h: &Host, t: &Value, after: u64) -> Child {
+    cli(h)
+        .args([
+            "thread",
+            "watch",
+            t.as_str().unwrap(),
+            "--after",
+            &after.to_string(),
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "Sockets Unix, ambos binarios y Cabra local"]
+fn cli_disconnect_mid_delta_then_reconnect_while_second_project_runs() {
+    let h = paced_host(150);
+    let text = "🐐á中!".repeat(384);
+    let (mut control, p, t, send) = start(&h, &text);
+    let mut first = follow(&h, &t, 0);
+    let mut lines = BufReader::new(first.stdout.take().unwrap()).lines();
+    let mut events = vec![];
+    for _ in 0..3 {
+        events.push(serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap());
+    }
+    assert_eq!(events[2]["body"]["text"], "🐐á中!".repeat(32));
+    first.kill().unwrap();
+    first.wait().unwrap();
+    drop(lines);
+    let mut second = follow(&h, &t, 3);
+    let mut tail = BufReader::new(second.stdout.take().unwrap()).lines();
+    let next: Value = serde_json::from_str(&tail.next().unwrap().unwrap()).unwrap();
+    assert_eq!(next["seq"], 4);
+    events.push(next);
+    let other = tempfile::tempdir().unwrap();
+    let q = control.call(json!({"op":"project_open","root":other.path()}))["project"].clone();
+    assert_ne!(p, q);
+    assert_eq!(control.call(watch(&q, &t, 0))["code"], "unknown_thread");
+    assert_eq!(
+        control.call(chat(&q, json!({"action":"create","title":"B"})))["project"],
+        q
+    );
+    assert!(
+        control.call(chat(&p, json!({"action":"info","thread":t})))["last_seq"]
+            .as_u64()
+            .unwrap()
+            < 15
+    );
+    assert_eq!(control.call(send)["duplicate"], true);
+    for line in tail {
+        events.push(serde_json::from_str(&line.unwrap()).unwrap());
+    }
+    assert!(second.wait().unwrap().success());
+    assert_eq!(events.len(), 15);
+    for (i, e) in events.iter().enumerate() {
+        assert_eq!(e["project"], p);
+        assert_eq!(e["thread"], t);
+        assert_eq!(e["seq"], i + 1);
+    }
+    assert_eq!(events[14]["body"]["kind"], "completed");
+    assert_eq!(
+        events[2..14]
+            .iter()
+            .map(|e| e["body"]["text"].as_str().unwrap())
+            .collect::<String>(),
+        text
+    );
+    assert_eq!(control.call(watch(&p, &t, 15))["type"], "end");
+}
+
+#[test]
+#[ignore = "Sockets Unix y Cabra local"]
+fn cancelling_wakes_readers_and_rejects_bad_cursors() {
+    let h = paced_host(250);
+    let (mut c, p, t, send) = start(&h, &"hola".repeat(300));
+    let mut a = client(&h);
+    let mut b = client(&h);
+    for reader in [&mut a, &mut b] {
+        assert_eq!(reader.call(watch(&p, &t, 1))["seq"], 2);
+    }
+    let cancel = chat(
+        &p,
+        json!({"action":"cancel","thread":t,"key":send["operation"]["key"]}),
+    );
+    assert_eq!(c.call(cancel)["type"], "saved");
+    for reader in [&mut a, &mut b] {
+        let mut frame = reader.read();
+        while frame["body"]["kind"] == "delta" {
+            frame = reader.read();
+        }
+        assert_eq!(frame["body"]["kind"], "cancelled");
+        assert_eq!(reader.read()["type"], "end");
+    }
+    for n in [500, u64::MAX] {
+        assert_eq!(c.call(watch(&p, &t, n))["code"], "invalid_cursor");
+    }
+    let mut denied = h.raw();
+    denied.call(json!({"op":"negotiate","requested":{"engine":["workspace","memory"]}}));
+    assert_eq!(denied.call(watch(&p, &t, 0))["code"], "permission_denied");
+}
+
+#[test]
+#[ignore = "Sockets Unix y Cabra local"]
+fn kill_host_mid_stream_recovers_once_without_resending() {
+    let mut h = paced_host(250);
+    let (mut c, p, t, send) = start(&h, &"x".repeat(2048));
+    assert_eq!(c.call(watch(&p, &t, 2))["seq"], 3);
+    h.restart();
+    let mut reader = client(&h);
+    let mut frame = reader.call(watch(&p, &t, 3));
+    let mut cursor = 3;
+    while frame["body"]["kind"] == "delta" {
+        cursor += 1;
+        frame = reader.read();
+    }
+    assert_eq!(frame["seq"], cursor + 1);
+    assert_eq!(frame["body"]["kind"], "interrupted");
+    assert_eq!(reader.read()["type"], "end");
+    assert_eq!(reader.call(send)["duplicate"], true);
+    h.restart();
+    assert_eq!(client(&h).call(watch(&p, &t, cursor + 1))["type"], "end");
+}

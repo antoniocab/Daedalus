@@ -241,6 +241,11 @@ fn main() -> Result<()> {
     if let Some(profile) = cli.host_profile.as_deref() {
         return live::dispatch(&path, Some(profile), &cli.project, cli.command);
     }
+    #[cfg(unix)]
+    if matches!(cli.command, Action::Thread(thread::Cmd::Watch { .. })) {
+        // A subscriber has no reason to create a database or run migrations.
+        return live::dispatch(&path, None, &cli.project, cli.command);
+    }
     let lease = match DatabaseLease::cold(&path) {
         Ok(lease) => lease,
         #[cfg(unix)]

@@ -1,7 +1,7 @@
 use super::*;
 use std::process::Command;
 
-fn cli(h: &Host) -> Command {
+pub(super) fn cli(h: &Host) -> Command {
     let mut c = Command::new(Path::new(env!("CARGO_BIN_EXE_legion-host")).with_file_name("legion"));
     c.arg("--db")
         .arg(h.dir.path().join("legion.sqlite3"))

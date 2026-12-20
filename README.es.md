@@ -281,6 +281,7 @@ Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sust
 
 - `thread draft ID "Hola"` guarda un borrador. `thread send ID` inicia un ensayo local con Cabra y devuelve la clave de petición. Usa `thread stop ID --key UUID` para cancelar ese turno.
 - `thread resume ID --after 0 --limit 100` lee una página. Continúa desde la última secuencia recibida hasta alcanzar `last_seq`. El envío al host es asíncrono.
+- `thread watch ID --after 0` sigue el turno activo e imprime un evento JSON por línea. Para reconectar, sustituye 0 por el último `seq` procesado. Cerrar el lector deja que Cabra continúe. Al alcanzar el final de un hilo inactivo, el lector termina. [Ensayo de desconexión](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Rama"` copia el historial. `thread archive ID` oculta el hilo, `thread list --archived` lo encuentra y `thread archive ID --undo` lo reactiva.
 
 El host solo admite Cabra local sin compartir archivos ni invocar modelos externos. El modo en frío conserva el envío experimental a proveedores elegidos explícitamente. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor.

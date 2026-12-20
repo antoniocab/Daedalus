@@ -173,6 +173,7 @@ impl Workspace {
             Cancel { key, .. } => {
                 ensure!(store.active_request(thread)? == Some(key), E::NotActive);
                 store.chat_append(thread, &Body::Cancelled)?;
+                self.chat_changed.notify_all();
             }
             Compact { summary, .. } => {
                 ensure!(
@@ -193,12 +194,76 @@ impl Workspace {
         Ok(Reply::Saved { project })
     }
 
+    /// A disconnected reader owns no work. The event log is the only replay buffer.
+    pub fn follow_chat(
+        &self,
+        project: Uuid,
+        thread: Uuid,
+        mut after: u64,
+        reply: &mut impl FnMut(Reply) -> Result<()>,
+    ) -> Result<()> {
+        loop {
+            let frame = self
+                .next_frame(project, thread, after)
+                .unwrap_or_else(failure);
+            match &frame {
+                Reply::ChatEvent { seq, .. } => after = *seq,
+                Reply::ChatPending { .. } => {}
+                _ => return reply(frame),
+            }
+            // next_frame dropped the catalog guard before any potentially blocking I/O.
+            reply(frame)?;
+        }
+    }
+
+    fn next_frame(&self, project: Uuid, thread: Uuid, after: u64) -> Result<Reply> {
+        use std::time::{Duration, Instant};
+        let cursor = i64::try_from(after).map_err(|_| E::InvalidCursor)?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut guard = self.catalog()?;
+        loop {
+            let store = guard.as_mut().ok_or(E::StorageError)?;
+            // Another client can select a different project while we wait.
+            select(store, project)?;
+            if let Some(entry) = store.chat_next(thread, cursor)? {
+                return Ok(Reply::ChatEvent {
+                    project,
+                    thread,
+                    seq: entry.seq as u64,
+                    created: entry.created,
+                    body: serde_json::to_value(entry.body)?,
+                });
+            }
+            let (_, _, last, _) = store.thread_info(thread)?.ok_or(E::UnknownThread)?;
+            ensure!(last == cursor, E::InvalidCursor);
+            if !store.responding(thread)? {
+                return Ok(Reply::End);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(Reply::ChatPending {
+                    project,
+                    thread,
+                    after,
+                });
+            }
+            // Wait atomically with the same mutex used for appends. Re-check on every wake.
+            guard = self
+                .chat_changed
+                .wait_timeout(guard, remaining)
+                .map_err(|_| E::StorageError)?
+                .0;
+        }
+    }
+
     // Every chunk checks ownership again. A late worker cannot append to the next turn.
     fn emit(&self, project: Uuid, thread: Uuid, key: Uuid, body: Body) -> Result<()> {
         self.with_store(|store| {
             select(store, project)?;
             ensure!(store.active_request(thread)? == Some(key), E::NotActive);
-            store.chat_append(thread, &body)
+            store.chat_append(thread, &body)?;
+            self.chat_changed.notify_all();
+            Ok(())
         })
     }
 
@@ -211,7 +276,15 @@ impl Workspace {
                 text: "🐐 Cabra · Ensayo local\n".into(),
             },
         )?;
-        for chunk in text.chars().collect::<Vec<_>>().chunks(1024) {
+        let size = if self.cabra_delay.is_zero() {
+            1024
+        } else {
+            128
+        };
+        for chunk in text.chars().collect::<Vec<_>>().chunks(size) {
+            if !self.cabra_delay.is_zero() {
+                std::thread::sleep(self.cabra_delay);
+            }
             self.emit(
                 project,
                 thread,
@@ -228,33 +301,72 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn stale_cancel_and_late_deltas_cannot_touch_a_new_turn() -> Result<()> {
+    fn setup() -> Result<(tempfile::TempDir, Arc<Workspace>, Uuid, Uuid)> {
         let dir = tempfile::tempdir()?;
-        let host = Arc::new(Workspace::new(dir.path().join("db")));
+        let host = Arc::new(Workspace::new(
+            dir.path().join("db"),
+            std::time::Duration::ZERO,
+        ));
         let (p, t) = host.with_store(|s| {
             let p = s.register_project(dir.path())?;
             select(s, p)?;
             Ok((p, s.new_thread("test".into(), None)?))
         })?;
-        let begin = |request| {
-            host.with_store(|s| {
-                s.chat_append(
-                    t,
-                    &Body::User {
-                        request,
-                        provider: "cabra".into(),
-                        message: legion::chat::Draft {
-                            text: "a".into(),
-                            attachments: vec![],
-                        },
-                        history: false,
-                        shared_files: false,
-                        revision: None,
+        Ok((dir, host, p, t))
+    }
+    fn begin(host: &Workspace, t: Uuid, request: Uuid) -> Result<()> {
+        host.with_store(|s| {
+            s.chat_append(
+                t,
+                &Body::User {
+                    request,
+                    provider: "cabra".into(),
+                    message: legion::chat::Draft {
+                        text: "a".into(),
+                        attachments: vec![],
                     },
-                )
-            })
-        };
+                    history: false,
+                    shared_files: false,
+                    revision: None,
+                },
+            )
+        })
+    }
+
+    #[test]
+    fn heartbeat_preserves_cursor_and_does_not_hold_the_store_during_delivery() -> Result<()> {
+        let (_dir, host, p, t) = setup()?;
+        let begin = |key| begin(&host, t, key);
+        let key = Uuid::new_v4();
+        begin(key)?;
+        let mut frames = vec![];
+        host.follow_chat(p, t, 1, &mut |frame| {
+            // A sink must be able to access the store even when the network is stalled.
+            assert!(host.store.try_lock().is_ok());
+            if matches!(frame, Reply::ChatPending { after: 1, .. }) {
+                assert!(matches!(
+                    host.chat(p, ChatOp::Cancel { thread: t, key }),
+                    Reply::Saved { .. }
+                ));
+            }
+            frames.push(frame);
+            Ok(())
+        })?;
+        assert!(matches!(
+            frames.as_slice(),
+            [
+                Reply::ChatPending { after: 1, .. },
+                Reply::ChatEvent { seq: 2, .. },
+                Reply::End
+            ]
+        ));
+        assert_eq!(host.with_store(|s| s.session(t))?.events.len(), 2);
+        Ok(())
+    }
+    #[test]
+    fn stale_cancel_and_late_deltas_cannot_touch_a_new_turn() -> Result<()> {
+        let (_dir, host, p, t) = setup()?;
+        let begin = |key| begin(&host, t, key);
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
         begin(a)?;

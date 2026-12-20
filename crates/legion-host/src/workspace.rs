@@ -16,18 +16,22 @@ pub struct Workspace {
     path: PathBuf,
     store: Mutex<Option<Store>>,
     active: Mutex<Active>,
+    chat_changed: std::sync::Condvar,
+    cabra_delay: std::time::Duration,
 }
 
 impl Workspace {
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, cabra_delay: std::time::Duration) -> Self {
         Self {
             path,
             store: Mutex::new(None),
             active: Mutex::default(),
+            chat_changed: std::sync::Condvar::new(),
+            cabra_delay,
         }
     }
 
-    fn with_store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    fn catalog(&self) -> Result<std::sync::MutexGuard<'_, Option<Store>>> {
         let mut guard = self.store.lock().map_err(|_| ErrorCode::StorageError)?;
         if guard.is_none() {
             let mut store = Store::open_catalog(&self.path)?;
@@ -35,7 +39,10 @@ impl Workspace {
             store.recover_chats()?;
             *guard = Some(store);
         }
-        work(guard.as_mut().ok_or(ErrorCode::StorageError)?)
+        Ok(guard)
+    }
+    fn with_store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+        work(self.catalog()?.as_mut().ok_or(ErrorCode::StorageError)?)
     }
     pub fn handle(&self, command: Command) -> Reply {
         self.with_store(|store| dispatch(store, command))

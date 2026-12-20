@@ -25,6 +25,9 @@ fn run() -> anyhow::Result<()> {
     struct Args {
         #[arg(long)]
         profile: std::path::PathBuf,
+        /// Pace local Cabra chunks for streaming and reconnection exercises.
+        #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u64).range(0..=500))]
+        cabra_delay_ms: u64,
         /// Database reserved for the whole host lifetime.
         #[arg(long, conflicts_with = "chat_db")]
         db: Option<std::path::PathBuf>,
@@ -77,7 +80,14 @@ fn run() -> anyhow::Result<()> {
         }
     }
     let database = transport.database_path().to_owned();
-    server::run(transport, &args.profile, database, tickets, scope)
+    server::run(
+        transport,
+        &args.profile,
+        database,
+        tickets,
+        scope,
+        std::time::Duration::from_millis(args.cabra_delay_ms),
+    )
 }
 #[cfg(not(unix))]
 fn main() -> anyhow::Result<()> {

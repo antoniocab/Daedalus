@@ -15,6 +15,7 @@ mod handshake;
 mod permissions;
 mod project;
 mod recovery;
+mod streaming;
 mod workspace;
 
 struct Host {
@@ -28,9 +29,14 @@ struct Client {
 }
 
 fn launch(path: &Path) -> (Child, Uuid) {
+    launch_paced(path, 0)
+}
+fn launch_paced(path: &Path, ms: u64) -> (Child, Uuid) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
         .arg("--profile")
         .arg(path)
+        .arg("--cabra-delay-ms")
+        .arg(ms.to_string())
         .arg("--issue-approval")
         .stdout(Stdio::piped())
         .spawn()
@@ -42,10 +48,13 @@ fn launch(path: &Path) -> (Child, Uuid) {
     (child, buf.trim().parse().unwrap())
 }
 fn host() -> Host {
+    paced_host(0)
+}
+fn paced_host(ms: u64) -> Host {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    let (child, ticket) = launch(dir.path());
+    let (child, ticket) = launch_paced(dir.path(), ms);
     Host { dir, child, ticket }
 }
 impl Host {

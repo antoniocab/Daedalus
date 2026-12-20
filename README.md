@@ -287,6 +287,7 @@ With a running host, use `legion --host-profile PATH thread new "Demo"`. Replace
 
 - `thread draft ID "Hello"` saves a draft. `thread send ID` starts a local Cabra simulation and returns a request key. Use `thread stop ID --key UUID` to cancel that turn.
 - `thread resume ID --after 0 --limit 100` reads one page. Continue from the last sequence received until you reach `last_seq`. Hosted sends are asynchronous.
+- `thread watch ID --after 0` follows the active turn and prints one JSON event per line. Reconnect with the last processed `seq` in place of 0. Closing the reader lets Cabra continue. The reader exits when caught up on an idle thread. [Disconnect walkthrough in Spanish](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Branch"` copies history. `thread archive ID` hides the thread, `thread list --archived` finds it and `thread archive ID --undo` restores it.
 
 The host only runs Cabra locally without sharing files or calling external models. Offline administration retains experimental support for explicitly selected providers. Use `thread` for Legion conversations and `chat` for the provider's CLI.

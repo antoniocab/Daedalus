@@ -410,6 +410,49 @@ impl Live {
     pub fn project(&self) -> Uuid {
         self.project
     }
+    /// Consume this connection so unread frames cannot leak into a later call.
+    /// The caller checkpoints each sequence only after its sink accepts the event.
+    pub fn watch_chat(
+        mut self,
+        thread: Uuid,
+        mut after: u64,
+        mut sink: impl FnMut(&Reply) -> Result<()>,
+    ) -> Result<u64> {
+        use legion_protocol::ErrorCode;
+        ensure!(i64::try_from(after).is_ok(), ErrorCode::InvalidCursor);
+        let req = Request::new(Command::ChatWatch {
+            project: self.project,
+            thread,
+            after,
+        });
+        send(self.stream.get_mut(), &req)?;
+        loop {
+            let frame = receive(&mut self.stream, req.request)?.result;
+            match &frame {
+                Reply::ChatEvent {
+                    project,
+                    thread: id,
+                    seq,
+                    ..
+                } if *project == self.project
+                    && *id == thread
+                    && after.checked_add(1) == Some(*seq) =>
+                {
+                    sink(&frame)?;
+                    after = *seq;
+                }
+                Reply::ChatPending {
+                    project,
+                    thread: id,
+                    after: cursor,
+                } if *project == self.project && *id == thread && *cursor == after => {}
+                Reply::End => return Ok(after),
+                Reply::Error { code } => return Err((*code).into()),
+                _ => anyhow::bail!("Secuencia o identidad de chat incompatible"),
+            }
+        }
+    }
+
     pub fn call(&mut self, command: Command) -> Result<Reply> {
         match call(&mut self.stream, command)?.result {
             Reply::Error { code } => Err(code.into()),

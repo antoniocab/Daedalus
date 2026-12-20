@@ -113,3 +113,27 @@ cargo test --locked -p legion-cli --test cycle hosted -- --ignored --test-thread
 cargo test --locked -p legion --lib store::cycles
 cargo test --locked -p legion-host --test contracts -- --include-ignored
 ```
+
+## Streaming de chat local
+
+D-018.3 reutiliza `ChatWatch` en la conexión normal. Negocia `workspace` y `chat`, comprueba que el host anuncia `chat.watch` y abre el proyecto. El perfil de diagnóstico de lectura de un solo proyecto conserva sus restricciones.
+
+1. Envía `chat_watch` con `project`, `thread` y `after`. Usa 0 al empezar o la última secuencia que hayas procesado en ese hilo. El cursor pertenece al par proyecto e hilo.
+2. Las respuestas conservan el identificador de petición. Cada `chat_event` entrega el siguiente evento confirmado en SQLite. Valida el proyecto, el hilo y la secuencia antes de guardar el cursor. Un cursor futuro devuelve `invalid_cursor`.
+3. Mientras el turno siga activo, el host espera sin retener el bloqueo de SQLite. Tras dos segundos sin cambios, `chat_pending` mantiene la conexión. Ese mensaje no avanza el cursor. `end` indica que el lector alcanzó el final y el hilo está inactivo.
+4. Si el lector se desconecta, vuelve a negociar y ejecuta `chat_watch` desde el último evento procesado. Evita repetir `send`. Cancelar requiere `thread stop ID --key UUID` en otra conexión. Si cae el host, el siguiente arranque registra una sola interrupción al abrir el catálogo y conserva los fragmentos.
+
+### Ensayo con Cabra
+
+Compila con `cargo build --workspace --locked`. Para observar los fragmentos, inicia el host en un perfil temporal con `--cabra-delay-ms 250`. El valor normal es 0. La simulación admite de 0 a 500 ms y solo afecta a Cabra.
+
+```sh
+profile=$(mktemp -d /tmp/legion-stream.XXXXXXXX)
+./target/debug/legion-host --profile "$profile" --cabra-delay-ms 250 &
+```
+
+El host termina al cabo de unos segundos sin clientes. Para reproducir la desconexión, la reconexión y la caída sin depender del tiempo que tardes en escribir comandos, ejecuta la prueba autónoma desde la raíz. Crea sus propios perfiles temporales.
+
+```sh
+cargo test --locked -p legion-host --test contracts streaming -- --ignored --test-threads=1
+```

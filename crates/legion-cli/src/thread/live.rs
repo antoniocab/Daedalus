@@ -9,9 +9,15 @@ use std::path::Path;
 use uuid::Uuid;
 
 pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
+    if let Cmd::Watch { id, after } = cmd {
+        let mut out = std::io::stdout().lock();
+        client.watch_chat(id, after, |frame| legion_protocol::send(&mut out, frame))?;
+        return Ok(());
+    }
     let project = client.project();
     let mut call = |operation| client.call(Command::Chat { project, operation });
     let op = match cmd {
+        Cmd::Watch { .. } => unreachable!(),
         Cmd::New { title } => Op::Create { title, from: None },
         Cmd::Fork { id, title } => Op::Create {
             title,

@@ -169,7 +169,9 @@ fn serve(
                     capabilities.push("diagnostic.approve".into());
                 }
             }
-            if scope.is_some() && granted.engine.contains(&EngineCapability::Memory) {
+            if granted.engine.contains(&EngineCapability::Chat)
+                || (scope.is_some() && granted.engine.contains(&EngineCapability::Memory))
+            {
                 capabilities.push("chat.watch".into());
             }
             if granted.engine.contains(&EngineCapability::Workspace) {
@@ -260,6 +262,7 @@ fn serve(
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
             Command::Chat { .. } => EngineCapability::Chat,
+            Command::ChatWatch { .. } if scope.is_none() => EngineCapability::Chat,
             Command::ChatWatch { .. } => EngineCapability::Memory,
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::Cycle { .. }
@@ -306,6 +309,7 @@ fn serve(
                 thread,
                 after,
             } => match &scope {
+                None => workspace.follow_chat(project, thread, after, &mut reply)?,
                 Some((path, allowed)) if project == *allowed => {
                     if watch_chat(path, project, thread, after, &mut reply).is_err() {
                         reply(Reply::error(ErrorCode::ChatUnavailable))?;
@@ -358,8 +362,9 @@ pub fn run(
     database: std::path::PathBuf,
     proof: Grants,
     scope: Scope,
+    cabra_delay: Duration,
 ) -> Result<()> {
-    let workspace = Arc::new(Workspace::new(database));
+    let workspace = Arc::new(Workspace::new(database, cabra_delay));
     // Give the launching client time to review a proposal and redeem its tickets.
     let idle = if proof.values().any(|grant| !grant.engine.is_empty()) {
         Duration::from_secs(120)

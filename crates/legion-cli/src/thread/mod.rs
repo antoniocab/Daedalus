@@ -35,6 +35,13 @@ pub enum Cmd {
         #[arg(long)]
         attach: Vec<String>,
     },
+    /// Follow the running host, one JSON event per line. Resume after the last saved seq.
+    #[cfg(unix)]
+    Watch {
+        id: Uuid,
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+    },
     /// Show durable entries after a thread-local sequence number.
     Resume {
         id: Uuid,
@@ -122,6 +129,10 @@ fn attachments(root: &Path, files: &[String], share: bool) -> Result<Vec<serde_j
 }
 pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     match cmd {
+        #[cfg(unix)]
+        Cmd::Watch { .. } => {
+            bail!("thread watch requiere un host activo. Para el historial local usa thread resume")
+        }
         Cmd::New { title } => super::show(&store.new_thread(title, None)?),
         Cmd::List { archived } => {
             let mut rows = vec![];

@@ -104,6 +104,7 @@ pub enum Command {
         project: Uuid,
         operation: chat::ChatOp,
     },
+    /// Replay seq > after, then follow the active turn until caught up and idle.
     ChatWatch {
         project: Uuid,
         thread: Uuid,
@@ -224,6 +225,12 @@ pub enum Reply {
         key: Uuid,
         seq: i64,
         duplicate: bool,
+    },
+    /// Transport heartbeat only. Never persist or advance the durable cursor.
+    ChatPending {
+        project: Uuid,
+        thread: Uuid,
+        after: u64,
     },
     ChatEvent {
         project: Uuid,
