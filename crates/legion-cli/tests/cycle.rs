@@ -544,4 +544,132 @@ time.sleep(60)
     fn crash_stops_worker_and_does_not_repeat() {
         interrupted(true)
     }
+    #[test]
+    #[ignore = "Host, sockets y sandbox macOS. Tres CLI simuladas"]
+    fn production_relay_limits_review_and_deduplicates() {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            include_str!("../../../piloto/ciclo/Cargo.toml"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("Cargo.lock"),
+            include_str!("../../../piloto/ciclo/Cargo.lock"),
+        )
+        .unwrap();
+        let original =
+            "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 2); }\n";
+        fs::write(root.join("src/lib.rs"), original).unwrap();
+        fs::write(root.join("src/private.rs"), "// HIDDEN_CONTEXT").unwrap();
+        for name in ["opencode", "codex", "claude"] {
+            let path = root.join(name);
+            fs::write(&path,r###"#!/usr/bin/python3
+import sys,json,pathlib
+exe=pathlib.Path(__file__)
+if sys.argv[1:]==["--version"]:
+ print("v1.2.3")
+ sys.exit(0)
+msg=sys.stdin.read()
+with (exe.parent/'calls').open('a') as log:print(exe.name,file=log)
+if exe.name=='opencode':
+ assert 'HIDDEN_CONTEXT' in msg
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps(dict(worker='codex',task='PRIVATE_PLAN'))))))
+elif exe.name=='codex':
+ assert 'PRIVATE_PLAN' in msg
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
+else:
+ assert '--tools' in sys.argv and sys.argv[sys.argv.index('--tools')+1]==''
+ assert 'HIDDEN_CONTEXT' not in msg and 'PRIVATE_PLAN' not in msg
+ data=json.loads(msg.split('\n',1)[1])
+ assert set(data)=={'objetivo','pruebas','diff'} and 'prueba superada' in data['pruebas'] and 'diff --git' in data['diff']
+ verdict=json.dumps(dict(approved=True,review='OK'))
+ print(json.dumps(dict(type='assistant',message=dict(model='claude-sonnet-5-5',content=[dict(type='text',text=verdict)]))))
+ print(json.dumps(dict(type='result',is_error=False,subtype='success',result=verdict)))
+"###).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let args = [
+            "run",
+            "Corrige el valor",
+            "--file",
+            "src/lib.rs",
+            "--context",
+            "src/private.rs",
+            "--key",
+            "relay",
+            "--coordinator-model",
+            "opencode-go/test",
+            "--worker",
+            "codex",
+            "--worker-model",
+            "test",
+            "--reviewer",
+            "claude/sonnet",
+            "--share-diff",
+            "--record-versions",
+        ];
+        cli(
+            root,
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "codex",
+            ],
+            true,
+        );
+        let h = host(root, &["run", "run", "run", "run"]);
+        call(root, &h.1[0], &args, false);
+        assert!(!root.join("calls").exists());
+        cli(
+            root,
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "codex",
+                "--worker",
+                "claude",
+            ],
+            true,
+        );
+        call(root, &h.1[1], &args, true);
+        wait(|| {
+            let events = history(root);
+            let last = events.as_array().unwrap().last().unwrap();
+            assert_ne!(last["state"], "failed", "{events}");
+            last["state"] == "review"
+        });
+        assert!(call(root, &h.1[2], &args, true).contains("true"));
+        let events = history(root);
+        assert_eq!(
+            events
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["detail"].as_str().unwrap().starts_with("CLI · ")
+                    && e["detail"].as_str().unwrap().ends_with("1.2.3"))
+                .count(),
+            3
+        );
+        let mut changed = args;
+        changed[15] = "claude/opus";
+        call(root, &h.1[3], &changed, false);
+        assert!(call(root, "", &["show", "1"], true).contains("claude-sonnet-5-5"));
+        assert_eq!(
+            fs::read_to_string(root.join("calls")).unwrap(),
+            "opencode\ncodex\nclaude\n"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+            original
+        );
+    }
 }

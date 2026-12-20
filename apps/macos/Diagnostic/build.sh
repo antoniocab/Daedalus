@@ -4,8 +4,8 @@ cd "$(dirname "$0")/../../.."
 cargo build --workspace --locked --release
 contents=target/DaedalusDiagnostic.app/Contents
 mkdir -p "$contents/MacOS" "$contents/Helpers"
-cp target/release/legion-host "$contents/Helpers/"
-swiftc apps/macos/Diagnostic/main.swift -o "$contents/MacOS/DaedalusDiagnostic"
+cp target/release/legion target/release/legion-host "$contents/Helpers/"
+swiftc apps/macos/Diagnostic/main.swift apps/macos/Diagnostic/Providers.swift -o "$contents/MacOS/DaedalusDiagnostic"
 cat > "$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -17,5 +17,6 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$contents/Helpers/legion-host"
+codesign --force --sign - "$contents/Helpers/legion"
 codesign --force --sign - "$contents/.."
 codesign --verify --deep --strict "$contents/.."

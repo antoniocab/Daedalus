@@ -16,6 +16,17 @@ El primer ensayo comprueba la aplicación incluida en modo consola, sin buscar h
 
 Para probarlo a mano, abre `target/DaedalusDiagnostic.app` y ejecuta `./target/release/legion ipc` en la terminal. El PID debe coincidir. Al cerrar la última conexión, el auxiliar termina cuando acaba el trabajo y transcurren dos segundos de inactividad. La ventana intenta una reconexión si se pierde el proceso. No hay un servicio instalado.
 
+## Panel Proveedores
+
+La ventana incorpora el ejecutable `legion` junto a `legion-host`. El inventario es local al entorno de la app. Un host iniciado desde otra terminal puede tener un PATH distinto. El sondeo de arranque solo localiza archivos. La lectura explícita de versiones ejecuta binarios de confianza en carpetas temporales con un límite de cinco segundos por herramienta. El botón de novedades requiere confirmación, consulta npm por nombre de paquete y no envía rutas ni código. No comprueba actualizaciones de la aplicación contenedora. Antigravity queda sin comparación remota.
+
+```sh
+target/DaedalusDiagnostic.app/Contents/MacOS/DaedalusDiagnostic --probe-providers
+target/DaedalusDiagnostic.app/Contents/MacOS/DaedalusDiagnostic --probe-providers --versions
+```
+
+En `cycle.run` los campos opcionales `reviewer`, `share_diff` y `record_versions` conservan la serialización anterior cuando se omiten. El relevo a `claude/sonnet` exige autorización explícita, equipo compatible y un intento. Consulta [el procedimiento](CICLO.md).
+
 ## Perfil y transporte
 
 - `legion-host` se incluye en `Contents/Helpers/`. La CLI busca el auxiliar junto a su binario. Compila el workspace completo para disponer de ambos.

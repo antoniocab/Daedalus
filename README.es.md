@@ -98,7 +98,13 @@ La CLI usa su propia autenticación, permisos, configuración, historial y cuota
 
 Ejecuta `./target/debug/legion relay-demo` tras compilar en modo de desarrollo con Git y Node disponibles. La demo corrige una sola vez el ejemplo del reloj en una carpeta temporal, vuelve a abrir SQLite y pasa resúmenes seleccionados entre adaptadores simulados. Comprueba que la propuesta original y sus evidencias se mantienen intactas y pendientes de revisión humana. El informe JSON muestra los relevos y la huella de la revisión. No requiere cuentas ni modelos.
 
-La delegación real entre proveedores todavía requiere validación con dos conexiones autorizadas. [Criterios de aceptación](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Criterios de aceptación](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+
+### Revisión delegada y versiones de proveedores
+
+Un ciclo mixto puede pasar el cambio verificado a Claude Code para revisión. Configura OpenCode como coordinador y autoriza a Codex y Claude en el equipo. Selecciona `--worker codex` y añade `--reviewer claude/sonnet --share-diff --attempts 1` al [comando de ciclo](piloto/CICLO.md). Consume cuota. Claude recibe el objetivo, el diff con líneas de contexto y el resumen de verificación. Solo el usuario puede autorizar la aplicación. Esta ruta tiene un intento y nunca cambia de revisor automáticamente.
+
+Abre **Proveedores** en la app de diagnóstico de macOS o usa `legion providers --installed` para consultar rutas locales y roles. **Leer versiones** o `legion providers --versions` ejecuta cada CLI detectada con `--version`. Añade `--record-versions` a un ciclo para registrar las versiones de los participantes sin rutas. **Buscar novedades** solicita confirmación antes de consultar el registro público de npm. Compara versiones estables, separa las preliminares y nunca instala actualizaciones. Las aplicaciones y extensiones pueden distribuir otras versiones.
 
 ### Esfuerzo por proyecto
 

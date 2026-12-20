@@ -87,7 +87,7 @@ Repetir con dos conexiones reales autorizadas antes de declarar interoperabilida
 | Ciclo o alias | Rechazar un segundo lanzamiento con la misma clave, un relevo sin avance o un intento de usar un alias del coordinador excluido. |
 | Cambio de coordinador | Conservar tareas y memoria, volver a resolver los participantes autorizados y no heredar una sesión de Computer Use. |
 
-Estos son criterios de aceptación para el motor. La maqueta permite explorar el reparto con datos simulados. Las integraciones reales quedan pendientes.
+Estos son criterios de aceptación para el motor. La maqueta permite explorar el reparto con datos simulados. El [ciclo real de revisión](CICLO.md) se validó para OpenCode → Codex → Claude Code. La sustitución de un coordinador en una tarea ya iniciada sigue en simulación.
 
 ## D-007 · Edición solo al abrir un archivo
 

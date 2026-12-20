@@ -13,6 +13,12 @@ pub struct Job {
     pub coordinator_model: Option<String>,
     pub worker: Option<String>,
     pub worker_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_diff: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_versions: bool,
     #[serde(default)]
     pub options: Options,
 }

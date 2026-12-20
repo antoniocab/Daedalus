@@ -12,6 +12,7 @@ mod relay_demo;
 mod settings;
 mod thread;
 mod tools;
+mod versions;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -61,9 +62,15 @@ enum Action {
     Doctor,
     /// D-005 y D-006 en una base temporal, sin cuentas ni modelos externos
     RelayDemo,
-    /// Capacidades declaradas de los adaptadores, sin iniciar agentes ni consultar cuentas
+    /// Capacidades e inventario local. Solo --versions ejecuta las CLI
     Providers {
         adapter: Option<String>,
+        /// Inventario de rutas locales sin ejecutar proveedores
+        #[arg(long,conflicts_with_all=["adapter","role","check","versions"])]
+        installed: bool,
+        /// Ejecuta --version de las CLI locales detectadas sin abrir un proyecto
+        #[arg(long,conflicts_with_all=["adapter","role","check"])]
+        versions: bool,
         /// direct, chat, cycle_coordinator, executor, reviewer o tool_coordinator
         #[arg(long)]
         role: Option<String>,
@@ -243,12 +250,22 @@ fn main() -> Result<()> {
     }
     if let Action::Providers {
         adapter,
+        installed,
+        versions,
         role,
         check,
         model,
         effort,
     } = cli.command
     {
+        if installed || versions {
+            #[cfg(unix)]
+            ensure!(
+                cli.host_profile.is_none(),
+                "El inventario es local. Omite --host-profile"
+            );
+            return show(&versions::inventory(versions));
+        }
         use legion_protocol::providers::{Probe, Role};
         let role: Option<Role> = role
             .map(|r| serde_json::from_value(serde_json::Value::String(r)))

@@ -2,6 +2,23 @@
 
 Legion recibe el objetivo y el alcance, obtiene la propuesta de Claude Code, la prueba en una copia y pide una revisión con el diff verificado. Solo el usuario puede aplicar o rechazar la propuesta final. La prueba D-011 utiliza el [reloj de Rust](ciclo) y es independiente del piloto D-001 de Node.
 
+## Relevo de revisión en un ciclo mixto
+
+Ejemplo para un proyecto Rust con una función de reloj en `src/lib.rs`. El primer comando sustituye el equipo de ese proyecto. El segundo consume cuota en tres servicios. Revisa antes el alcance de los datos.
+
+```sh
+legion mode team --coordinator opencode --worker codex --worker claude
+legion cycle run 'Formatea minutos y segundos con dos dígitos' \
+  --file src/lib.rs --key reloj-relevo-1 --attempts 1 \
+  --coordinator-model opencode-go/deepseek-v4.1-flash-fast \
+  --worker codex --worker-model gpt-6-luna \
+  --reviewer claude/sonnet --share-diff --record-versions
+```
+
+Con un host activo, usa `--host-profile RUTA` y el permiso `run` de un uso por stdin para el ciclo. Consulta [IPC](IPC.md). El modelo de OpenCode planifica, Codex propone ediciones y Legion verifica en una copia. Claude recibe solo el objetivo, el resumen de pruebas y el diff con contexto (JSON limitado a 64 KiB). El revisor no recibe por separado los originales, el plan, los adjuntos de contexto, el grafo ni las sesiones anteriores. El diff puede contener información privada. No habilites `--share-diff` si no quieres enviarlo.
+
+El host y el proceso de trabajo validan el equipo, el modelo y el permiso de envío. El historial incluye la huella SHA-256 del diff y el modelo observado cuando responde. `--record-versions` añade una consulta local opcional por CLI antes de planificar. Si falla la revisión o pide cambios, el ciclo se detiene sin aplicar ni repetir. Una nueva clave puede consumir cuota de nuevo. La revisión favorable deja la propuesta pendiente de aprobación humana. Sin `--reviewer` se conserva el flujo anterior.
+
 ## Preparación
 
 Esta versión funciona en macOS con Cargo, rustfmt, Clippy, Git, Claude Code y las utilidades de aislamiento y tiempo límite del sistema. El piloto Rust necesita Cargo.toml y Cargo.lock. Para proyectos mixtos consulta [Project Discovery](DISCOVERY.md). Las dependencias deben estar disponibles localmente para Cargo. Si el entorno no admite el aislamiento, el ciclo se detiene. Claude Code requiere una sesión válida. Cada intento puede gastar cuota de coordinación, implementación y revisión.

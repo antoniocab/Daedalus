@@ -87,11 +87,18 @@ impl Workspace {
         );
         let mode = store.mode()?.ok_or(ErrorCode::InvalidRequest)?;
         if !store.has_cycle_key(&job.key)? {
-            legion_host::adapters::cycle(
+            let worker = legion_host::adapters::cycle(
                 &mode,
                 job.coordinator_model.as_deref(),
                 job.worker.as_deref(),
                 job.worker_model.as_deref(),
+            )?;
+            legion_host::relay::review_route(
+                &mode,
+                &worker,
+                job.reviewer.as_deref(),
+                job.share_diff,
+                job.attempts,
             )?;
         }
         let policy = store.effort_policy()?;

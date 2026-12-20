@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import Darwin
 import Foundation
@@ -113,19 +114,23 @@ let profile = CommandLine.arguments.dropFirst().firstIndex(of: "--profile").flat
 }.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Application Support/Daedalus/ipc")
 let session = Session()
-if CommandLine.arguments.contains("--probe") {
+if CommandLine.arguments.contains("--probe-providers") {
+    let rows = try Installation.scan(versions:CommandLine.arguments.contains("--versions"))
+    guard rows.count==5,Installation.status(installed:"2.9.9",latest:"2.10.0")=="Estable más reciente",
+        Installation.status(installed:"0.1.0-alpha",latest:"0.2.0")=="Canal distinto" else {exit(1)}
+    for row in rows {print(row.name,row.origin,row.version ?? "—")}
+} else if CommandLine.arguments.contains("--probe") {
     do { print(try session.open(profile: profile)) }
     catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
 } else {
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 210),
-                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 930, height: 690),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     window.title = "Daedalus · Diagnóstico local"
-    let label = NSTextField(wrappingLabelWithString: "Conectando con Legion…")
-    label.frame = NSRect(x: 28, y: 25, width: 384, height: 155)
-    label.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
-    window.contentView?.addSubview(label)
+    let monitor = Monitor()
+    window.contentView = NSHostingView(rootView: Diagnostics(monitor:monitor))
+    window.setContentSize(NSSize(width:930,height:690))
     window.center()
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
@@ -135,12 +140,12 @@ if CommandLine.arguments.contains("--probe") {
         for attempt in 0...1 {
             do {
                 let message = try session.open(profile: profile)
-                DispatchQueue.main.async { label.stringValue = message }
+                DispatchQueue.main.async { monitor.diagnostic = message }
                 session.waitForClose()
                 let status = attempt == 0 ? "Reconectando con Legion…" : "Legion se ha desconectado. Vuelve a abrir la ventana."
-                DispatchQueue.main.async { label.stringValue = status }
+                DispatchQueue.main.async { monitor.diagnostic = status }
             } catch {
-                DispatchQueue.main.async { label.stringValue = error.localizedDescription }
+                DispatchQueue.main.async { monitor.diagnostic = error.localizedDescription }
                 break
             }
         }

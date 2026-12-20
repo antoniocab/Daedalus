@@ -103,7 +103,13 @@ The agent CLI manages its own authentication, permissions, configuration, histor
 
 Run `./target/debug/legion relay-demo` after a debug build with Git and Node available. The demo fixes the clock fixture once in a temporary directory, reopens SQLite and passes selected summaries between simulated adapters. It checks that the original proposal and evidence remain unchanged and pending human review. The JSON report lists the handoffs and a digest of the review. No account or model is required.
 
-The demo exercises local handoff rules. Live cross-provider delegation still needs validation with two authorized connections. [Acceptance criteria](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+The demo exercises local handoff rules. A separate live cycle verified the OpenCode → Codex → Claude Code route. [Acceptance criteria](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+
+### Live review and provider versions
+
+A mixed cycle can hand a verified change to Claude Code for review. Configure OpenCode as coordinator and allow both Codex and Claude as workers. Choose Codex with `--worker codex` and add `--reviewer claude/sonnet --share-diff --attempts 1` to the [cycle command](piloto/CICLO.md). This spends provider quota. Claude receives the objective, the diff including nearby lines, and the verification summary. Only a human can authorize applying the proposal. This route runs once and never switches reviewers automatically.
+
+Open **Proveedores** in the macOS diagnostic app or run `legion providers --installed` for local paths and supported roles. **Leer versiones** or `legion providers --versions` invokes each detected CLI with `--version`. Add `--record-versions` to a cycle to log participant versions without paths. **Buscar novedades** asks before querying the public npm registry. It compares stable CLI releases, skips prerelease comparisons and never installs updates. Bundled tools can follow different release schedules.
 
 ### Effort per project
 

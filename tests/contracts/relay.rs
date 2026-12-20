@@ -271,3 +271,46 @@ fn partial_team_participation_requires_both_permission_and_verified_capability()
     assert!(!BUILTIN.profiles["opencode"].propose_edits);
     Ok(())
 }
+
+#[test]
+fn production_review_requires_consent_membership_and_single_attempt() {
+    use legion_host::relay::review_route;
+    use legion_protocol::ErrorCode as E;
+    let team = mode("opencode", &["codex", "claude"], Role::CoordinateOnly);
+    let target = Some("claude/sonnet");
+    for (worker, destination, share, attempts, error) in [
+        ("codex", target, false, 1, E::PermissionDenied),
+        ("codex", None, true, 1, E::InvalidRequest),
+        ("codex", target, true, 2, E::InvalidRequest),
+        ("claude", target, true, 1, E::UnsupportedRole),
+        ("codex", Some("deepseek/foo"), true, 1, E::UnsupportedRole),
+        (
+            "codex",
+            Some("claude/--invalid"),
+            true,
+            1,
+            E::InvalidRequest,
+        ),
+    ] {
+        assert_eq!(
+            review_route(&team, worker, destination, share, attempts).err(),
+            Some(error)
+        );
+    }
+    assert_eq!(
+        review_route(
+            &mode("opencode", &["codex"], Role::Participate),
+            "codex",
+            target,
+            true,
+            1
+        )
+        .err(),
+        Some(E::PermissionDenied)
+    );
+    assert!(
+        review_route(&team, "codex", None, false, 3)
+            .unwrap()
+            .is_none()
+    );
+}

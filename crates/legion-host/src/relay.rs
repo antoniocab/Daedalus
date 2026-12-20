@@ -244,3 +244,67 @@ pub struct Outcome {
     pub self_review: bool,
     pub answer: String,
 }
+
+/// A single, preauthorized review of a verified production diff. Separate from
+/// the simulation catalog. No relay retries or feedback to a different account.
+pub struct ReviewRoute(String);
+impl ReviewRoute {
+    pub fn model(&self) -> &str {
+        &self.0
+    }
+
+    pub fn packet(&self, task: &str, checked: &legion::cycle::Checked) -> Result<String> {
+        ensure!(
+            !checked.diff.is_empty() && !checked.evidence.is_empty(),
+            "Faltan pruebas o cambios"
+        );
+        let body = serde_json::to_string(
+            &serde_json::json!({"objetivo":task,"diff":checked.diff,"pruebas":checked.evidence}),
+        )?;
+        ensure!(body.len() <= 65536, "Relevo superior a 64 KiB");
+        Ok(body)
+    }
+}
+
+/// Check the route before claiming a job and again in the subprocess.
+pub fn review_route(
+    mode: &Mode,
+    worker: &str,
+    reviewer: Option<&str>,
+    share_diff: bool,
+    attempts: u8,
+) -> Result<Option<ReviewRoute>, legion_protocol::ErrorCode> {
+    use legion_protocol::ErrorCode as E;
+    let Some(target) = reviewer else {
+        return if share_diff {
+            Err(E::InvalidRequest)
+        } else {
+            Ok(None)
+        };
+    };
+    if !share_diff {
+        return Err(E::PermissionDenied);
+    }
+    if attempts != 1 {
+        return Err(E::InvalidRequest);
+    }
+    let (id, model) = target.split_once('/').ok_or(E::InvalidRequest)?;
+    let Mode::Team { team } = mode else {
+        return Err(E::UnsupportedRole);
+    };
+    if !team.coordinator.trim().eq_ignore_ascii_case("opencode")
+        || worker != "codex"
+        || id != "claude"
+    {
+        return Err(E::UnsupportedRole);
+    }
+    let members = team.eligible().map_err(|_| E::InvalidRequest)?;
+    if ![worker, id]
+        .iter()
+        .all(|who| members.iter().any(|m| m == who))
+    {
+        return Err(E::PermissionDenied);
+    }
+    crate::adapters::resolve(id, Capability::Reviewer, Some(model))?;
+    Ok(Some(ReviewRoute(model.into())))
+}

@@ -702,3 +702,51 @@ fn relay_demo_is_disposable_and_preserves_a_single_pending_patch() {
     );
     assert_eq!(root.path().read_dir().unwrap().count(), 0);
 }
+
+#[test]
+#[cfg(unix)]
+fn version_inventory_is_local_explicit_and_never_opens_project() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    for id in ["codex", "opencode", "claude", "dsh", "agy"] {
+        let path = dir.join(id);
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = "--version" ] || exit 3
+echo called >> "${0%/*}/calls"
+echo "v1.2.3 (local)"
+echo "private"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    for probe in [false, true] {
+        let out = cli(dir)
+            .env("PATH", dir)
+            .args([
+                "providers",
+                if probe { "--versions" } else { "--installed" },
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(rows.len(), 5);
+        for row in rows {
+            assert_eq!(row["version"].as_str(), probe.then_some("1.2.3"));
+            assert!(!row.to_string().contains("private\n"));
+        }
+        assert_eq!(dir.join("calls").exists(), probe);
+        assert!(!dir.join("db.sqlite3").exists());
+    }
+    assert_eq!(
+        fs::read_to_string(dir.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        5
+    );
+}
