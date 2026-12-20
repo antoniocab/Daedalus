@@ -74,7 +74,15 @@ pub fn launch(
     selected: Option<legion::effort::Levels>,
 ) -> Result<()> {
     mode.validate()?;
-    let name = mode.direct_agent()?.executable();
+    let agent = mode.direct_agent()?;
+    let name = agent.executable();
+    let adapter = if agent == legion::Agent::Antigravity {
+        "antigravity"
+    } else {
+        name
+    };
+    legion_protocol::providers::BUILTIN
+        .require(adapter, legion_protocol::providers::Role::Direct)?;
     let path = explicit.or_else(|| locate(name)).with_context(|| {
         format!("No se encontró {name}. Instala la CLI o indica chat --bin /ruta/absoluta")
     })?;

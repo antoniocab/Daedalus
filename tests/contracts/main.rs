@@ -11,6 +11,7 @@ use std::{
 };
 use uuid::Uuid;
 mod acceptance;
+mod capabilities;
 mod cli;
 mod handshake;
 mod permissions;

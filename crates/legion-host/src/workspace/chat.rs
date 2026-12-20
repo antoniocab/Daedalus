@@ -128,7 +128,11 @@ impl Workspace {
                 ensure!(!key.is_nil(), E::InvalidRequest);
                 let label = match &external {
                     Some(t) => t.label()?,
-                    None => "cabra".into(),
+                    None => {
+                        use legion_protocol::providers::{BUILTIN, Role};
+                        BUILTIN.require("cabra", Role::Chat)?;
+                        "cabra".into()
+                    }
                 };
                 if let Some(e) = store.chat_request(thread, key)? {
                     ensure!(

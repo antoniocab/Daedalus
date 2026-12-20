@@ -54,6 +54,19 @@ On macOS, `legion cycle run` can coordinate Opus and Sonnet through Claude Code 
 
 Replace `3` with the ID printed by your own cycle. The `pilot`, `claude-test`, and `delegate` commands each have their own workflow.
 
+### Adapter capabilities · D-019.1
+
+`providers` reads the [Legion adapter contract](crates/legion-protocol/src/providers.rs) without opening projects, starting agents or querying accounts. Use `doctor` to locate installed executables.
+
+```sh
+./target/release/legion providers
+./target/release/legion providers codex
+./target/release/legion providers --role executor
+./target/release/legion providers --role tool_coordinator
+```
+
+`executor` lists Claude Code and Codex. Both can propose edits for Legion to verify. Fixed cycles support OpenCode with either executor and Claude Code in native mode. `tool_coordinator` returns an empty list until an adapter passes validation for general coordination through Legion tools. Declared capabilities grant no permissions and do not establish model availability. [IPC and role definitions in Spanish](piloto/IPC.md#capacidades-de-los-adaptadores).
+
 ### One agent per project
 
 ```sh

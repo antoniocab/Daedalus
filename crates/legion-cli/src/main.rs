@@ -58,6 +58,13 @@ enum Action {
     Backup(backup::Cmd),
     /// Detecta ejecutables sin iniciar agentes
     Doctor,
+    /// Capacidades declaradas de los adaptadores, sin iniciar agentes ni consultar cuentas
+    Providers {
+        adapter: Option<String>,
+        /// direct, chat, cycle_coordinator, executor, reviewer o tool_coordinator
+        #[arg(long)]
+        role: Option<String>,
+    },
     /// Inspecciona los componentes y los comandos sin ejecutarlos
     Discover(cycle::discovery::Request),
     /// Ejecuta la verificación en una copia aislada
@@ -216,6 +223,41 @@ fn main() -> Result<()> {
             check_stream,
         )?);
     }
+    if let Action::Providers { adapter, role } = cli.command {
+        use legion_protocol::providers::BUILTIN;
+        #[cfg(unix)]
+        let remote = cli
+            .host_profile
+            .as_deref()
+            .map(|p| legion_host::unix::providers(p, cli.db.as_deref()))
+            .transpose()?;
+        #[cfg(not(unix))]
+        let remote: Option<legion_protocol::providers::Catalog> = None;
+        let catalog = remote.as_ref().unwrap_or(&BUILTIN);
+        if let Some(role) = role {
+            let role = serde_json::from_value(serde_json::Value::String(role))
+                .map_err(|_| legion_protocol::ErrorCode::InvalidRequest)?;
+            if let Some(id) = adapter {
+                return show(catalog.require(&id, role)?);
+            }
+            let ids: Vec<_> = catalog
+                .profiles
+                .iter()
+                .filter(|(_, p)| p.supports(role))
+                .map(|(id, _)| id)
+                .collect();
+            return show(&ids);
+        }
+        return match adapter {
+            Some(id) => show(
+                catalog
+                    .profiles
+                    .get(&id)
+                    .ok_or(legion_protocol::ErrorCode::UnknownProvider)?,
+            ),
+            None => show(catalog),
+        };
+    }
     if matches!(cli.command, Action::Doctor) {
         tools::doctor();
         return Ok(());
@@ -271,7 +313,11 @@ fn main() -> Result<()> {
     match cli.command {
         #[cfg(unix)]
         Action::Ipc { .. } | Action::CycleWorker | Action::ChatWorker => unreachable!(),
-        Action::Backup(_) | Action::Doctor | Action::Discover(_) | Action::Verify(_) => {
+        Action::Backup(_)
+        | Action::Providers { .. }
+        | Action::Doctor
+        | Action::Discover(_)
+        | Action::Verify(_) => {
             unreachable!()
         }
         Action::Thread(cmd) => thread::run(&mut store, &cli.project.canonicalize()?, cmd),

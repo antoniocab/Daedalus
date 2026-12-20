@@ -10,6 +10,7 @@ pub mod chat;
 pub mod cycle;
 mod error;
 pub mod project;
+pub mod providers;
 use capabilities::Capabilities;
 pub use error::ErrorCode;
 pub const VERSION: u16 = 1;
@@ -44,6 +45,7 @@ pub enum GoalAction {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Hello,
+    Providers {},
     Negotiate {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,6 +136,9 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    Providers {
+        catalog: providers::Catalog,
+    },
     Ready {
         pid: u32,
         capabilities: Vec<String>,

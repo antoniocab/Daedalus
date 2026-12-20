@@ -69,8 +69,21 @@ pub struct Target {
     pub model: String,
     pub effort: Option<String>,
 }
+impl Provider {
+    pub fn adapter_id(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Opencode => "opencode",
+        }
+    }
+}
 impl Target {
     pub fn label(&self) -> Result<String, crate::ErrorCode> {
+        use crate::providers::{BUILTIN, Role};
+        BUILTIN
+            .require(self.provider.adapter_id(), Role::Chat)?
+            .check_chat(self.effort.as_deref())?;
         let invalid = crate::ErrorCode::InvalidRequest;
         let (prefix, id) = match self.provider {
             Provider::Claude => ("claude/", self.model.as_str()),
@@ -89,10 +102,6 @@ impl Target {
             || !id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-            || !matches!(
-                self.effort.as_deref(),
-                None | Some("low" | "medium" | "high")
-            )
         {
             return Err(invalid);
         }

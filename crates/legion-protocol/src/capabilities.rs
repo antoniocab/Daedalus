@@ -15,6 +15,7 @@ pub enum EngineCapability {
     ExternalChat,
     Tasks,
     Workspace,
+    Providers,
     RunCycles,
     Decisions,
     Terminal,

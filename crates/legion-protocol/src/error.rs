@@ -32,6 +32,8 @@ error_codes! {
     NotActive => "not_active",
     NotCompleted => "not_completed",
     ProfileBusy => "profile_busy",
+    UnknownProvider => "unknown_provider",
+    UnsupportedRole => "unsupported_role",
     UnknownProject => "unknown_project",
     InvalidTransition => "invalid_transition",
     StorageError => "storage_error",

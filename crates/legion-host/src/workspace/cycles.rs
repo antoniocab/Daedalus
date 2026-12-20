@@ -77,7 +77,6 @@ impl Workspace {
                 && job.task.len() <= 8000
                 && !job.files.is_empty()
                 && (1..=4).contains(&job.attempts)
-                && matches!(job.worker.as_deref(), None | Some("codex" | "claude"))
                 && job.coordinator_model.is_some() == job.worker_model.is_some()
                 && (job.worker.is_none() || job.worker_model.is_some())
                 && matches!(
@@ -87,6 +86,11 @@ impl Workspace {
             ErrorCode::InvalidRequest
         );
         let mode = store.mode()?.ok_or(ErrorCode::InvalidRequest)?;
+        legion_host::check_cycle_roles(
+            &mode,
+            job.coordinator_model.is_some(),
+            job.worker.as_deref(),
+        )?;
         let policy = store.effort_policy()?;
         let label = serde_json::to_string(&(&job, &mode, &policy))?;
         let memories = match &job.recall {

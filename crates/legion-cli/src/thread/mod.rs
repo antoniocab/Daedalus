@@ -115,6 +115,10 @@ impl Send {
         use legion_protocol::chat::{Provider as External, Target};
         let provider = match self.provider {
             Provider::Cabra => {
+                use legion_protocol::providers::{BUILTIN, Role};
+                BUILTIN
+                    .require("cabra", Role::Chat)?
+                    .check_chat(self.effort.as_deref())?;
                 ensure!(
                     self.model.is_none() && self.effort.is_none(),
                     "Cabra no usa modelo ni esfuerzo"

@@ -141,6 +141,7 @@ fn serve(
                 Command::Negotiate { requested, proof } => {
                     if scope.is_none() {
                         offered.engine.extend([
+                            EngineCapability::Providers,
                             EngineCapability::Workspace,
                             EngineCapability::Memory,
                             EngineCapability::Settings,
@@ -161,6 +162,9 @@ fn serve(
                 _ => unreachable!(),
             };
             let mut capabilities = Vec::<String>::new();
+            if granted.engine.contains(&EngineCapability::Providers) {
+                capabilities.push("providers.list".into());
+            }
             if granted.engine.contains(&EngineCapability::Tasks) {
                 capabilities.extend(
                     ["diagnostic.start", "diagnostic.watch", "diagnostic.cancel"].map(String::from),
@@ -262,6 +266,7 @@ fn serve(
             continue;
         }
         let required = match req.command {
+            Command::Providers {} => EngineCapability::Providers,
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
             Command::Chat { .. } => EngineCapability::Chat,
@@ -288,6 +293,9 @@ fn serve(
         }
         match req.command {
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
+            Command::Providers {} => reply(Reply::Providers {
+                catalog: legion_protocol::providers::BUILTIN.clone(),
+            })?,
             Command::Chat { project, operation } => {
                 if matches!(
                     operation,

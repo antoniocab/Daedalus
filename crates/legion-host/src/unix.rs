@@ -327,6 +327,35 @@ pub fn diagnose(profile: &Path, db: Option<&Path>, check_stream: bool) -> Result
     Ok(ready)
 }
 
+/// Read-only discovery. Do not start a helper, open a project or request a ticket.
+pub fn providers(profile: &Path, db: Option<&Path>) -> Result<legion_protocol::providers::Catalog> {
+    use legion_protocol::{ErrorCode, capabilities::EngineCapability};
+    ensure!(profile.is_dir(), ErrorCode::ProfileBusy);
+    private_dir(profile)?;
+    let socket = existing(profile, &selected_db(profile, db)?)?.ok_or(ErrorCode::ProfileBusy)?;
+    let mut stream = BufReader::new(socket);
+    let mut requested = Capabilities::default();
+    requested.engine.insert(EngineCapability::Providers);
+    match call(
+        &mut stream,
+        Command::Negotiate {
+            requested: requested.clone(),
+            proof: None,
+        },
+    )?
+    .result
+    {
+        Reply::Ready { granted, .. } if granted == requested => {}
+        Reply::Error { code } => return Err(code.into()),
+        _ => return Err(ErrorCode::PermissionDenied.into()),
+    }
+    match call(&mut stream, Command::Providers {})?.result {
+        Reply::Providers { catalog } => Ok(catalog),
+        Reply::Error { code } => Err(code.into()),
+        _ => Err(ErrorCode::InvalidRequest.into()),
+    }
+}
+
 /// Client of an already running host. Never spawn a process or retry a command.
 pub struct Live {
     stream: BufReader<UnixStream>,

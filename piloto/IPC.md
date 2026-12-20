@@ -173,3 +173,31 @@ Para otro proveedor cambia el par proveedor y modelo y utiliza un permiso nuevo.
 **Contexto.** El modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. Omite las herramientas, turnos incompletos, archivos y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
 
 **Validación sin cuota.** Tras `cargo build --workspace --locked`, ejecuta `cargo test --locked -p legion-host --test contracts providers:: -- --ignored`. Los ejecutables de prueba se crean en un directorio temporal.
+
+## Capacidades de los adaptadores
+
+D-019.1 añade una consulta opcional al protocolo v1. El catálogo describe el soporte implementado en Legion. La instalación local, la autenticación, las capacidades reales del modelo, la cuota disponible y los permisos de la sesión se comprueban por separado.
+
+1. Negocia la capacidad de motor `providers` en el host normal. Comprueba que `providers.list` aparece en la respuesta. Esta consulta no requiere permiso de ejecución ni de aprobación.
+2. Envía `{"op":"providers"}` como comando de una petición v1. La respuesta `providers` contiene `catalog.schema` igual a `v1` y un mapa `catalog.profiles`. El cliente no puede enviar perfiles ni modificar el catálogo.
+3. En la terminal, usa `legion --host-profile RUTA providers` para consultar un host activo. Añade `--db ARCHIVO` si usa otra base. Sin perfil, `legion providers` consulta el catálogo del binario local. Ninguna de estas consultas necesita abrir SQLite, lanzar una CLI o leer credenciales.
+
+| Filtro `--role` | Alcance del contrato actual |
+|---|---|
+| `direct` | Lanzar la CLI propia de Claude Code, Codex, OpenCode o Antigravity. |
+| `chat` | Chat persistente, lectura desde el registro y cancelación del turno en Legion. Cabra emite bloques, Claude fragmentos, OpenCode bloques y Codex mensajes completos. |
+| `cycle_coordinator` | Asignación y revisión de ciclos fijos. Claude Code usa su flujo nativo. OpenCode coordina los equipos mixtos compatibles. |
+| `executor` | Claude Code y Codex proponen ediciones. No se concede permiso de escritura. |
+| `reviewer` | Revisión de resultados en los ciclos ya implementados con Claude Code y OpenCode. |
+| `tool_coordinator` | Requiere asignación y herramientas de Legion en un perfil local o verificado. Ningún adaptador de serie satisface hoy ese contrato. |
+
+`legion providers codex --role executor` devuelve el perfil si admite el rol. Una clave inexistente produce `unknown_provider`, un perfil incompatible produce `unsupported_role` y una opción inválida produce `invalid_request`. Un rol individual no garantiza que cualquier par de adaptadores pueda formar equipo. La selección final también comprueba la ruta implementada y los ejecutores permitidos por el proyecto.
+
+`evidence` distingue perfiles pendientes, lanzadores, ejecución local, ensayos de CLI simulados y perfiles verificados. `chat_efforts` describe las opciones del chat, no las del ciclo. `resume_from_log` recupera eventos de Legion y no implica reanudar una sesión privada del proveedor. `usage: unknown` indica ausencia de datos de consumo. Cabra figura como `not_metered`. El catálogo no contiene tokens ni saldos.
+
+Prueba sin cuentas ni red después de compilar el workspace.
+
+```sh
+cargo build --workspace --locked
+cargo test --locked -p legion-host --test contracts capabilities:: -- --include-ignored
+```
