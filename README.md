@@ -99,6 +99,12 @@ The agent CLI manages its own authentication, permissions, configuration, histor
 
 **DeepSeek Harness** is a direct launcher only. With [dsh](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md) configured, select `mode direct deepseek` and use `chat --task "…"`. This runs one headless task in the project using the profile’s permissions and quota. The launcher refuses approval prompts but tools already allowed by the profile may run and modify files. Tested with a simulated CLI.
 
+### Offline handoff demo · D-019.4
+
+Run `./target/debug/legion relay-demo` after a debug build with Git and Node available. The demo fixes the clock fixture once in a temporary directory, reopens SQLite and passes selected summaries between simulated adapters. It checks that the original proposal and evidence remain unchanged and pending human review. The JSON report lists the handoffs and a digest of the review. No account or model is required.
+
+The demo exercises local handoff rules. Live cross-provider delegation still needs validation with two authorized connections. [Acceptance criteria](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+
 ### Effort per project
 
 Choose **manual** or **automatic** effort. Legion starts in manual mode and uses the profile's levels. Switching modes preserves both sets of settings. Automatic mode initially uses `low,medium,high` for both roles. You can set each scale independently.

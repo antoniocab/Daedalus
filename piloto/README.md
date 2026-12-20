@@ -58,6 +58,19 @@ El caso D-001 solo requiere pruebas por comandos. [D-002 y D-003](../COMPUTER_US
 
 ## D-005 · La prueba de la cabra 🐐
 
+**Prueba reproducible D-019.4** · Desde la raíz, con Node y Git instalados, ejecuta los siguientes comandos.
+
+```sh
+cargo build --workspace --locked
+./target/debug/legion relay-demo
+cargo test --locked -p legion-host --test contracts relay::
+cargo test --locked -p legion-host --test contracts project_relay -- --ignored
+```
+
+La demo usa datos sintéticos, una base temporal y seis entregas. Solo autoriza el resumen preparado para cada paso y, en la coordinación, una evidencia concreta. El informe debe terminar en `review` con `replayed: false`. La huella corresponde al informe original con su diff. El registro conserva origen, destino, paso, clave, política y autorrevisión. Una entrega sin confirmación bloquea las siguientes. El piloto limita cada paso a una vez por propuesta.
+
+Los contratos prueban la pérdida de respuesta, la competencia entre vistas previas y el cambio de equipo. Una prueba independiente cambia de OpenCode a Claude y Codex por el socket del host usando tres ejecutables simulados. La demo no habilita herramientas para Cabra en el catálogo normal ni transfiere permisos de escritorio.
+
 Con el parche de D-001 pendiente de revisión, desconectar al proveedor inicial y cargar un adaptador de prueba sin red. El perfil Cabra de solo texto puede explicar el problema. El perfil Cabra con herramientas puede coordinar y consultar evidencias. No recibe sesiones privadas, credenciales ni permisos antiguos. Debe haber un solo parche y el mismo número de ejecuciones de D-001 tras el relevo.
 
 Repetir con dos conexiones reales autorizadas antes de declarar interoperabilidad. Si la ejecución anterior quedó en estado incierto, el resultado correcto es la pausa para reconciliar el estado.

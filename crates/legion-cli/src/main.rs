@@ -8,6 +8,7 @@ mod effort;
 mod live;
 mod native;
 mod pilot;
+mod relay_demo;
 mod settings;
 mod thread;
 mod tools;
@@ -58,6 +59,8 @@ enum Action {
     Backup(backup::Cmd),
     /// Detecta ejecutables sin iniciar agentes
     Doctor,
+    /// D-005 y D-006 en una base temporal, sin cuentas ni modelos externos
+    RelayDemo,
     /// Capacidades declaradas de los adaptadores, sin iniciar agentes ni consultar cuentas
     Providers {
         adapter: Option<String>,
@@ -211,6 +214,9 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Action::RelayDemo) {
+        return relay_demo::run();
+    }
     #[cfg(unix)]
     if matches!(cli.command, Action::ChatWorker) {
         return thread::provider::worker();
@@ -354,6 +360,7 @@ fn main() -> Result<()> {
         Action::Ipc { .. } | Action::CycleWorker | Action::ChatWorker => unreachable!(),
         Action::Backup(_)
         | Action::Providers { .. }
+        | Action::RelayDemo
         | Action::Doctor
         | Action::Discover(_)
         | Action::Verify(_) => {
@@ -410,7 +417,9 @@ fn main() -> Result<()> {
                     "recuperado sin repetir"
                 }
             );
-            if let Some(event) = store.history(goal.id)?.last() {
+            if goal.state == State::Review {
+                println!("{}", store.pilot_review(goal.id)?);
+            } else if let Some(event) = store.history(goal.id)?.last() {
                 println!("{}", event.detail);
             }
             ensure!(

@@ -469,3 +469,89 @@ fn project_turn_requires_explicit_opt_in_and_takes_the_saved_model() {
         1
     );
 }
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn project_relay_shares_only_the_selected_turn_context() {
+    let (h, tickets) = fixture(4);
+    let id = run(&h, &["new", "relay"], None, true);
+    let thread = id.as_str().unwrap();
+    let command = || {
+        let mut c = cli::cli(&h);
+        c.arg("--host-profile").arg(h.dir.path());
+        c
+    };
+    let key = Uuid::new_v4().to_string();
+    for (i, (agent, model, summary)) in [
+        ("opencode", "opencode-go/test", "initial private message"),
+        ("claude", "sonnet", "approved summary only"),
+        ("codex", "test", "review the result"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mode = if i == 0 {
+            vec![
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "claude",
+            ]
+        } else {
+            vec!["mode", "direct", agent]
+        };
+        assert!(command().args(mode).output().unwrap().status.success());
+        let next = Uuid::new_v4().to_string();
+        let mut args = vec![
+            "send",
+            thread,
+            summary,
+            "--provider",
+            "project",
+            "--model",
+            model,
+            "--effort",
+            "low",
+            "--key",
+            &key,
+        ];
+        if i == 1 {
+            // Same thread and key cannot be relaunched against a new target.
+            run(&h, &args, Some(&tickets[3]), false);
+        }
+        if i > 0 {
+            args.pop();
+            args.push(&next);
+        }
+        let ack = run(&h, &args, Some(&tickets[i]), true);
+        assert_eq!(ack["duplicate"], false);
+        let after = ack["seq"].to_string();
+        let output = command()
+            .args(["thread", "watch", thread, "--after", &after])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("completed"));
+    }
+    let calls = fs::read_to_string(h.dir.path().join("calls"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[1]["message"], "approved summary only");
+    for call in &calls[1..] {
+        assert_eq!(call["history"], json!([]));
+        assert!(!call.to_string().contains("initial private message"));
+    }
+    let saved = run(&h, &["resume", thread], None, true);
+    assert_eq!(saved["last_seq"], 12);
+    assert_eq!(
+        saved["events"][0]["body"]["provider"],
+        "opencode-go/test#low"
+    );
+    assert_eq!(saved["events"][4]["body"]["provider"], "claude/sonnet#low");
+    assert_eq!(saved["events"][8]["body"]["provider"], "codex/test#low");
+}

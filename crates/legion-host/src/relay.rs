@@ -1,0 +1,246 @@
+//! Offline acceptance engine. Only the owner supplies the catalog, identities and
+//! approved summary. Adapters get no store, host ticket, tools or inherited session.
+use anyhow::{Context, Result, ensure};
+use legion::{Mode, Role, Store};
+use legion_protocol::providers::{Catalog, Role as Capability};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Explain,
+    Coordinate,
+    Test,
+    Implement,
+    Verify,
+    Review,
+}
+
+impl Step {
+    fn capability(self) -> Capability {
+        match self {
+            Self::Explain => Capability::Chat,
+            Self::Coordinate => Capability::ToolCoordinator,
+            Self::Review => Capability::Reviewer,
+            Self::Test | Self::Implement | Self::Verify => Capability::Executor,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Packet {
+    pub step: Step,
+    pub summary: String,
+    pub evidence: Option<String>,
+    pub previous: Option<Step>,
+}
+
+pub trait Adapter {
+    fn id(&self) -> &str;
+    fn receive(&self, packet: &Packet) -> Result<String>;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Entry {
+    key: Uuid,
+    from: String,
+    to: String,
+    step: Step,
+    participation: Role,
+    self_review: bool,
+    done: bool,
+}
+impl Entry {
+    fn encode(&self) -> Result<String> {
+        Ok(format!("relay-v1 {}", serde_json::to_string(self)?))
+    }
+}
+
+pub struct Request<'a> {
+    pub key: Uuid,
+    pub destination: &'a str,
+    pub step: Step,
+    pub summary: &'a str,
+    /// Explicit exception for this assignment only.
+    pub participation: Option<Role>,
+    /// A single selected evidence edge, never the entire graph.
+    pub evidence: Option<&'a legion::Edge>,
+}
+
+pub struct Registry<'a> {
+    pub catalog: &'a Catalog,
+    /// Map aliases directly to their canonical connection, never to other aliases.
+    pub aliases: BTreeMap<String, String>,
+}
+
+impl Registry<'_> {
+    fn canonical(&self, id: &str) -> Result<String> {
+        let id = id.trim().to_ascii_lowercase();
+        let id = self.aliases.get(&id).cloned().unwrap_or(id);
+        ensure!(
+            !self.aliases.contains_key(&id) && !id.is_empty() && id.len() <= 128,
+            "Alias inválido"
+        );
+        Ok(id)
+    }
+
+    pub fn preview<'a>(
+        &self,
+        store: &'a mut Store,
+        goal: i64,
+        request: Request<'_>,
+    ) -> Result<Preview<'a>> {
+        ensure!(
+            !request.key.is_nil()
+                && !request.summary.trim().is_empty()
+                && request.summary.len() <= 2048,
+            "Resumen o clave inválidos"
+        );
+        store
+            .pilot_review(goal)
+            .context("Pausa para reconciliar el estado del piloto")?;
+        let mode = store.mode()?.context("Configura el equipo")?;
+        let Mode::Team { team } = &mode else {
+            anyhow::bail!("El modo directo no admite relevos")
+        };
+        let leader = self.canonical(&team.coordinator)?;
+        let to = self.canonical(request.destination)?;
+        let role = request.participation.unwrap_or(team.role);
+        let step = request.step;
+        if to == leader {
+            ensure!(
+                matches!(step, Step::Coordinate | Step::Explain | Step::Review)
+                    || role == Role::Participate,
+                "El coordinador está excluido"
+            );
+        } else {
+            ensure!(
+                step != Step::Coordinate
+                    && team
+                        .workers
+                        .iter()
+                        .any(|id| self.canonical(id).is_ok_and(|w| w == to)),
+                "Destino fuera del equipo"
+            );
+        }
+        self.catalog.require(&to, step.capability())?;
+        let evidence = if let Some(edge) = request.evidence {
+            self.catalog.require(&to, Capability::ToolCoordinator)?;
+            ensure!(
+                edge.relation == "verificado_por"
+                    && edge.target.len() <= 256
+                    && store
+                        .bounded_memory(goal, &edge.source, 1)?
+                        .0
+                        .contains(edge),
+                "Evidencia no disponible"
+            );
+            Some(edge.target.clone())
+        } else {
+            None
+        };
+        let history = store.history(goal)?;
+        let after = history.last().context("Sin historial")?.seq;
+        let mut last: Option<Entry> = None;
+        let origin = store.pilot_origin(goal)?;
+        let mut author = self.canonical(&origin)?;
+        for event in history.iter().filter(|e| e.detail.starts_with("relay-v1 ")) {
+            let e: Entry = serde_json::from_str(&event.detail[9..])?;
+            ensure!(e.key != request.key, "Clave ya utilizada");
+            ensure!(e.step != step, "Sin avance en esta propuesta");
+            if e.done && e.step == Step::Implement {
+                author = e.to.clone();
+            }
+            last = Some(e);
+        }
+        ensure!(
+            last.as_ref().is_none_or(|e| e.done),
+            "Operación incierta, reconciliar antes de continuar"
+        );
+        let previous = last.as_ref().map(|e| e.step);
+        let from = match last {
+            Some(e) => e.to,
+            None => origin,
+        };
+        let self_review = step == Step::Review && author == to;
+        let entry = Entry {
+            key: request.key,
+            from,
+            to,
+            step,
+            participation: role,
+            self_review,
+            done: false,
+        };
+        let packet = Packet {
+            step,
+            summary: request.summary.into(),
+            evidence,
+            previous,
+        };
+        Ok(Preview {
+            store,
+            goal,
+            after,
+            entry,
+            packet,
+            mode,
+        })
+    }
+}
+
+/// Dropping a preview cancels it. Only explicit approval consumes the cursor.
+pub struct Preview<'a> {
+    store: &'a mut Store,
+    goal: i64,
+    after: i64,
+    entry: Entry,
+    packet: Packet,
+    mode: Mode,
+}
+impl Preview<'_> {
+    pub fn packet(&self) -> &Packet {
+        &self.packet
+    }
+    pub fn destination(&self) -> &str {
+        &self.entry.to
+    }
+    pub fn approve(mut self, adapter: &dyn Adapter) -> Result<Outcome> {
+        ensure!(
+            adapter.id() == self.entry.to && self.store.mode()?.as_ref() == Some(&self.mode),
+            "El destino o el equipo ha cambiado"
+        );
+        let seq = self.store.record_pilot_relay(
+            self.goal,
+            self.after,
+            &self.mode,
+            &self.entry.encode()?,
+        )?;
+        let answer = adapter.receive(&self.packet)?;
+        ensure!(
+            !answer.trim().is_empty() && answer.len() <= 4096,
+            "Respuesta inválida"
+        );
+        self.entry.done = true;
+        self.store
+            .record_pilot_relay(self.goal, seq, &self.mode, &self.entry.encode()?)?;
+        Ok(Outcome {
+            from: self.entry.from,
+            to: self.entry.to,
+            step: self.entry.step,
+            self_review: self.entry.self_review,
+            answer,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Outcome {
+    pub from: String,
+    pub to: String,
+    pub step: Step,
+    pub self_review: bool,
+    pub answer: String,
+}

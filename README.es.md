@@ -94,6 +94,12 @@ La CLI usa su propia autenticación, permisos, configuración, historial y cuota
 
 **DeepSeek Harness** solo admite lanzamiento directo. Con [dsh](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md) configurado, elige `mode direct deepseek` y usa `chat --task "…"`. Ejecuta una tarea sin interfaz en la carpeta del proyecto con los permisos y la cuota del perfil. Las solicitudes de aprobación se rechazan, pero las herramientas ya autorizadas pueden modificar archivos. Probado con CLI simulada.
 
+### Prueba local de relevos · D-019.4
+
+Ejecuta `./target/debug/legion relay-demo` tras compilar en modo de desarrollo con Git y Node disponibles. La demo corrige una sola vez el ejemplo del reloj en una carpeta temporal, vuelve a abrir SQLite y pasa resúmenes seleccionados entre adaptadores simulados. Comprueba que la propuesta original y sus evidencias se mantienen intactas y pendientes de revisión humana. El informe JSON muestra los relevos y la huella de la revisión. No requiere cuentas ni modelos.
+
+La delegación real entre proveedores todavía requiere validación con dos conexiones autorizadas. [Criterios de aceptación](piloto/README.md#d-005--la-prueba-de-la-cabra-).
+
 ### Esfuerzo por proyecto
 
 Elige entre **manual** y **automático**. El modo inicial es manual y respeta los niveles del perfil. Legion conserva ambos ajustes al cambiar de modo. La escala automática inicial es `low,medium,high` para los dos roles. Puedes ajustar cada escala por separado.

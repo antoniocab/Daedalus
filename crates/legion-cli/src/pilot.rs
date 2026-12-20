@@ -6,7 +6,7 @@ pub const OBJECTIVE: &str = "D-001 · Mostrar 01:05 para 65 segundos sin romper 
 const SOURCE: &str = include_str!("../../../piloto/src/duracion.mjs");
 const TESTS: &str = include_str!("../../../piloto/test/duracion.test.mjs");
 
-struct Cabra;
+pub(super) struct Cabra;
 impl TextWorker for Cabra {
     fn id(&self) -> &str {
         "cabra"

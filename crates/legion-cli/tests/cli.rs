@@ -678,3 +678,27 @@ echo "$@"
     );
     assert_eq!(fs::read_to_string(dir.join("calls")).unwrap(), "call\n");
 }
+
+#[test]
+#[ignore = "Local Node and Git for D-001, simulated adapters only"]
+fn relay_demo_is_disposable_and_preserves_a_single_pending_patch() {
+    let root = tempfile::tempdir().unwrap();
+    let out = cli(root.path()).arg("relay-demo").output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["state"], "review");
+    assert_eq!(report["replayed"], false);
+    assert_eq!(report["handoffs"].as_array().unwrap().len(), 6);
+    assert_eq!(report["handoffs"][0]["from"], "initial");
+    assert!(
+        report["handoffs"][1]["answer"]
+            .as_str()
+            .unwrap()
+            .contains("2/2")
+    );
+    assert_eq!(root.path().read_dir().unwrap().count(), 0);
+}

@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 26 · D-019.3**\
+**Revisión 27 · D-019.4**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -499,7 +499,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** queda D-019 tras la aceptación local de D-017 y D-018. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+**Antes de la interfaz principal** queda validar la interoperabilidad real de D-019 tras los ensayos locales de D-017 a D-019. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
@@ -533,7 +533,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 134 pruebas, 41 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 142 pruebas, 48 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
@@ -550,7 +550,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 - **Prueba de la cabra sin red.** Los [contratos](tests/contracts/capabilities.rs) comparan un perfil de texto y otro local con herramientas bajo un nombre nuevo. Se valida la selección por capacidades sin añadir excepciones por marca. El relevo integral de D-005 y las combinaciones de D-006 siguen pendientes.
 - **D-019.2 · Adaptadores conectados en local.** El chat y los ciclos fijos validan los roles y modelos de Claude Code, OpenCode y Codex. `providers ID --check` localiza la CLI en el entorno seleccionado sin consumir cuota. El identificador se valida por formato. El acceso al modelo queda sin verificar en la consulta pasiva.
 - **D-019.3 · Modos locales por proyecto.** `mode plan` muestra el reparto efectivo para los ciclos compatibles. Se conserva el agente directo, el perfil nativo de Claude o un equipo parcial con ejecutor preferido. El chat persistente permite elegir explícitamente el perfil del proyecto. La participación requiere capacidad de ejecución. DeepSeek Harness se detecta como `dsh` y admite lanzamiento directo de una tarea con perfil headless, probado con simulador.
-- **D-019.4 pendiente.** Probar relevos autorizados entre proveedores con D-005 y D-006. Después, validar permisos y eventos de DeepSeek Harness antes de habilitar chat persistente o delegación. Antigravity sigue limitado al lanzador directo. La API genérica y Ollama están pendientes. La función de coordinación general con herramientas no se anuncia en ningún adaptador de serie.
+- **D-019.4 · Validación local con simuladores.** `legion relay-demo` conserva la propuesta y las evidencias del reloj tras reabrir SQLite. Los [contratos de relevo](tests/contracts/relay.rs) cubren participación, alias, claves, vistas previas y pausas por pérdida de respuesta. El chat por IPC se probó con tres CLI simuladas. El relevo de propuestas se limita al piloto. Quedan la aceptación con dos conexiones reales autorizadas y la integración del relevo en ciclos de producción. Validar permisos y eventos de DeepSeek Harness antes de habilitar chat persistente o delegación. Antigravity sigue limitado al lanzador directo. La API genérica y Ollama están pendientes. La función de coordinación general con herramientas no se anuncia en ningún adaptador de serie.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

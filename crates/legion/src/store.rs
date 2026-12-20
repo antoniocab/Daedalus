@@ -3,6 +3,7 @@ mod cycles;
 mod graph;
 pub use cycles::CycleError;
 mod portable;
+mod relay;
 mod transitions;
 mod workspace;
 use crate::Edge;
