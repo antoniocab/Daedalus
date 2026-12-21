@@ -269,7 +269,7 @@ fn saved_team_survives_restart_and_stays_with_its_project() {
     let saved = run(&h, &["mode", "plan"]);
     assert_eq!(saved["selected"], "codex");
     assert_eq!(saved["participation"], "participate");
-    assert_eq!(saved["executors"], json!(["claude", "codex"]));
+    assert_eq!(saved["executors"], json!(["claude", "codex", "opencode"]));
     assert_eq!(
         other(&h, &["mode", "plan"])["participation"],
         "coordinate_only"

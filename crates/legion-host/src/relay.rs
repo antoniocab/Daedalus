@@ -247,10 +247,16 @@ pub struct Outcome {
 
 /// A single, preauthorized review of a verified production diff. Separate from
 /// the simulation catalog. No relay retries or feedback to a different account.
-pub struct ReviewRoute(String);
+pub struct ReviewRoute {
+    adapter: String,
+    model: String,
+}
 impl ReviewRoute {
+    pub fn adapter(&self) -> &str {
+        &self.adapter
+    }
     pub fn model(&self) -> &str {
-        &self.0
+        &self.model
     }
 
     pub fn packet(&self, task: &str, checked: &legion::cycle::Checked) -> Result<String> {
@@ -292,19 +298,24 @@ pub fn review_route(
     let Mode::Team { team } = mode else {
         return Err(E::UnsupportedRole);
     };
-    if !team.coordinator.trim().eq_ignore_ascii_case("opencode")
-        || worker != "codex"
-        || id != "claude"
-    {
+    crate::check_cycle_roles(mode, true, Some(worker))?;
+    let coordinator = team.coordinator.trim().to_ascii_lowercase();
+    // Returning to the coordinator is the default review, never a new grant.
+    if id == coordinator || id == worker {
         return Err(E::UnsupportedRole);
     }
-    let members = team.eligible().map_err(|_| E::InvalidRequest)?;
-    if ![worker, id]
+    legion_protocol::providers::BUILTIN.require(id, Capability::Reviewer)?;
+    if !team
+        .eligible()
+        .map_err(|_| E::InvalidRequest)?
         .iter()
-        .all(|who| members.iter().any(|m| m == who))
+        .any(|m| m == id)
     {
         return Err(E::PermissionDenied);
     }
-    crate::adapters::resolve(id, Capability::Reviewer, Some(model))?;
-    Ok(Some(ReviewRoute(model.into())))
+    crate::adapters::check(id, Capability::Reviewer, model)?;
+    Ok(Some(ReviewRoute {
+        adapter: id.into(),
+        model: model.into(),
+    }))
 }

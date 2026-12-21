@@ -68,7 +68,7 @@ Replace `3` with the ID printed by your own cycle. The `pilot`, `claude-test`, a
 
 Use `--check` to validate the role, model ID and optional chat effort, then look for the CLI without running it. Add `--host-profile PATH` before `providers` to check the running host’s environment. A result of `located` with `unverified` means Legion found the executable. Account access, model availability and remaining quota are still unknown.
 
-`executor` lists Claude Code and Codex. Both can propose edits for Legion to verify. Fixed cycles support OpenCode with either executor and Claude Code in native mode. `tool_coordinator` returns an empty list until an adapter passes validation for general coordination through Legion tools. Declared capabilities grant no permissions and do not establish model availability. [IPC and role definitions in Spanish](piloto/IPC.md#capacidades-de-los-adaptadores).
+Fixed cycles support `api`, `claude`, `codex` and `opencode` for coordination, execution and review. Native Claude mode remains available. `tool_coordinator` returns an empty list until an adapter passes validation for general coordination through Legion tools. Declared capabilities grant no permissions and do not establish model availability. [IPC and role definitions in Spanish](piloto/IPC.md#capacidades-de-los-adaptadores).
 
 ### One agent per project
 
@@ -93,7 +93,7 @@ The agent CLI manages its own authentication, permissions, configuration, histor
 ./target/release/legion providers deepseek --role direct --check
 ```
 
-`mode plan` previews the saved roles without running any agent. For mixed cycles, a task’s `--worker` overrides the project preference within the allowed team. Without a preference, Legion selects the sole compatible executor or stops for a choice. A missing executable never triggers a provider switch. `--participate` allows the coordinator to execute only when the adapter supports that role. OpenCode currently coordinates and reviews fixed cycles.
+`mode plan` previews the saved roles without running any agent. For mixed cycles, a task’s `--worker` overrides the project preference within the allowed team. Without a preference, Legion selects the sole compatible executor or stops for a choice. A missing executable never triggers a provider switch. `--participate` allows the coordinator to execute only when the adapter supports that role. Use `cycle run --participate --worker ID` to let the coordinator execute just that task without changing the saved policy.
 
 `thread send ID "Hello" --provider project` opts into an external turn using the direct agent or team coordinator. Supply `--model` unless a Claude model is saved. Host sessions still require a one-use chat grant. Omitting `--provider` keeps the turn local.
 
@@ -107,7 +107,9 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 ### Live review and provider versions
 
-A mixed cycle can hand a verified change to Claude Code for review. Configure OpenCode as coordinator and allow both Codex and Claude as workers. Choose Codex with `--worker codex` and add `--reviewer claude/sonnet --share-diff --attempts 1` to the [cycle command](piloto/CICLO.md). This spends provider quota. Claude receives the objective, the diff including nearby lines, and the verification summary. Only a human can authorize applying the proposal. This route runs once and never switches reviewers automatically.
+**D-019.5 · Capability-based handoffs.** The coordinator reviews by default. When it also executes, Legion marks the result as self-review. To request a third team adapter, use `--reviewer adapter/model --share-diff --attempts 1`. For example, with `api` coordinating and both `opencode` and `codex` authorized, select `--worker opencode --reviewer codex/gpt-6-luna --share-diff`. Choose a model available to your account. For OpenCode keep the provider prefix, for example `opencode/opencode-go/deepseek-v4.1-flash-fast`.
+
+The external reviewer receives the objective, the diff with context and the verification summary. The cycle makes a single attempt without automatic provider substitution. Calls may consume quota. Only the user can approve applying the patch. [Full example in Spanish](piloto/CICLO.md#d-0195).
 
 Open **Proveedores** in the macOS diagnostic app or run `legion providers --installed` for local paths and supported roles. **Leer versiones** or `legion providers --versions` invokes each detected CLI with `--version`. Add `--record-versions` to a cycle to log participant versions without paths. **Buscar novedades** asks before querying the public npm registry. It compares stable CLI releases, skips prerelease comparisons and never installs updates. Bundled tools can follow different release schedules.
 

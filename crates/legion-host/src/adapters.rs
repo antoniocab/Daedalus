@@ -54,7 +54,7 @@ pub fn inspect(q: &Probe) -> Result<Availability, E> {
 pub fn resolve(id: &str, role: Role, model: Option<&str>) -> Result<PathBuf, E> {
     binding(id, role, model, None)?.ok_or(E::ProviderUnavailable)
 }
-fn check(id: &str, role: Role, model: &str) -> Result<(), E> {
+pub(crate) fn check(id: &str, role: Role, model: &str) -> Result<(), E> {
     if id == "api" {
         binding(id, role, Some(model), None)?;
         if !crate::api::configured() {

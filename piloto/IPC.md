@@ -203,9 +203,9 @@ D-019.3 añade `team.default_worker` opcional en `settings` y el agente directo 
 |---|---|
 | `direct` | Lanzar la CLI propia de Claude Code, Codex, OpenCode, Antigravity o DeepSeek Harness. |
 | `chat` | Chat persistente, lectura desde el registro y cancelación del turno en Legion. Cabra emite bloques, Claude fragmentos, OpenCode bloques y Codex mensajes completos. |
-| `cycle_coordinator` | Asignación y revisión de ciclos fijos. Claude Code usa su flujo nativo. OpenCode coordina los equipos mixtos compatibles. |
-| `executor` | Claude Code y Codex proponen ediciones. No se concede permiso de escritura. |
-| `reviewer` | Revisión de resultados en los ciclos ya implementados con Claude Code y OpenCode. |
+| `cycle_coordinator` | Planificación y revisión en equipos mediante api, claude, codex u opencode. Se conserva Claude nativo. |
+| `executor` | Los cuatro adaptadores de ciclo pueden proponer ediciones sin permiso de escritura. El campo opcional participate solo permite seleccionar al propio coordinador como worker para ese encargo. |
+| `reviewer` | Por defecto revisa el coordinador. Un tercer miembro requiere reviewer en formato adaptador/modelo, share_diff y attempts igual a 1. |
 | `tool_coordinator` | Requiere asignación y herramientas de Legion en un perfil local o verificado. Ningún adaptador de serie satisface hoy ese contrato. |
 
 `legion providers codex --role executor` devuelve el perfil si admite el rol. Una clave inexistente produce `unknown_provider`, un perfil incompatible produce `unsupported_role` y una opción inválida produce `invalid_request`. Un rol individual no garantiza que cualquier par de adaptadores pueda formar equipo. La selección final también comprueba la ruta implementada y los ejecutores permitidos por el proyecto.

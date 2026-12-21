@@ -205,6 +205,7 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
         (
             "opencode".into(),
             Profile {
+                propose_edits: true,
                 assign: true,
                 review: true,
                 ..cli.clone()
@@ -213,6 +214,8 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
         (
             "codex".into(),
             Profile {
+                assign: true,
+                review: true,
                 delivery: Delivery::Message,
                 propose_edits: true,
                 ..cli

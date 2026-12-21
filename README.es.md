@@ -63,7 +63,7 @@ El segundo ejemplo consulta el registro de la prueba de este Mac. En otro equipo
 
 Usa `--check` para validar el rol, el identificador de modelo y el esfuerzo opcional del chat y localizar la CLI sin ejecutarla. Añade `--host-profile RUTA` antes de `providers` para consultar el entorno del host activo. Si recibes `located` y `unverified`, Legion encontró el ejecutable. El acceso a la cuenta, la disponibilidad del modelo y la cuota restante siguen sin comprobarse.
 
-`executor` devuelve Claude Code y Codex. Pueden proponer ediciones que Legion verificará. El ciclo fijo admite OpenCode con esos ejecutores y Claude Code en modo nativo. `tool_coordinator` devuelve una lista vacía hasta validar la coordinación general mediante herramientas de Legion. Las capacidades declaradas no otorgan permisos ni garantizan que un modelo concreto esté disponible. [Consulta por IPC y significado de los roles](piloto/IPC.md#capacidades-de-los-adaptadores).
+Los ciclos fijos permiten coordinar, ejecutar y revisar con `api`, `claude`, `codex` y `opencode`. Se mantiene el modo nativo de Claude. `tool_coordinator` devuelve una lista vacía hasta validar la coordinación general mediante herramientas de Legion. Las capacidades declaradas no otorgan permisos ni garantizan que un modelo concreto esté disponible. [Consulta por IPC y significado de los roles](piloto/IPC.md#capacidades-de-los-adaptadores).
 
 ### Un único agente por proyecto
 
@@ -88,7 +88,7 @@ La CLI usa su propia autenticación, permisos, configuración, historial y cuota
 ./target/release/legion providers deepseek --role direct --check
 ```
 
-`mode plan` muestra los roles guardados sin iniciar agentes. En ciclos mixtos, `--worker` en la tarea tiene prioridad sobre la preferencia del proyecto dentro del equipo autorizado. Sin preferencia, Legion selecciona al único ejecutor compatible o se detiene si falta elegir. La ausencia de una CLI nunca provoca un cambio de proveedor. `--participate` permite ejecutar al coordinador si el adaptador admite ese rol. OpenCode actualmente coordina y revisa ciclos fijos.
+`mode plan` muestra los roles guardados sin iniciar agentes. En ciclos mixtos, `--worker` en la tarea tiene prioridad sobre la preferencia del proyecto dentro del equipo autorizado. Sin preferencia, Legion selecciona al único ejecutor compatible o se detiene si falta elegir. La ausencia de una CLI nunca provoca un cambio de proveedor. `--participate` permite ejecutar al coordinador si el adaptador admite ese rol. Con `cycle run --participate --worker ID` puedes autorizar al coordinador para ejecutar solo esa tarea sin cambiar la política guardada.
 
 `thread send ID "Hola" --provider project` envía un turno externo al agente directo o al coordinador del equipo. Indica `--model` salvo que hayas guardado un modelo de Claude. El host sigue exigiendo un permiso de chat de un solo uso. Si omites `--provider`, el turno sigue siendo local.
 
@@ -102,7 +102,9 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 ### Revisión delegada y versiones de proveedores
 
-Un ciclo mixto puede pasar el cambio verificado a Claude Code para revisión. Configura OpenCode como coordinador y autoriza a Codex y Claude en el equipo. Selecciona `--worker codex` y añade `--reviewer claude/sonnet --share-diff --attempts 1` al [comando de ciclo](piloto/CICLO.md). Consume cuota. Claude recibe el objetivo, el diff con líneas de contexto y el resumen de verificación. Solo el usuario puede autorizar la aplicación. Esta ruta tiene un intento y nunca cambia de revisor automáticamente.
+**D-019.5 · Relevos por capacidades.** El coordinador revisa por defecto. Si también ejecuta, el resultado se identifica como autorrevisión. Para pedir una revisión a un tercer adaptador del equipo, usa `--reviewer adaptador/modelo --share-diff --attempts 1`. Por ejemplo, con `api` coordinando y `opencode` y `codex` autorizados, elige `--worker opencode --reviewer codex/gpt-6-luna --share-diff`. Elige siempre un modelo disponible en tu cuenta. Para OpenCode conserva el prefijo del proveedor, por ejemplo `opencode/opencode-go/deepseek-v4.1-flash-fast`.
+
+El revisor externo recibe el objetivo, el diff con contexto y el resumen de pruebas. Hay un único intento, sin sustitución automática. Las llamadas pueden consumir cuota. Solo el usuario autoriza la aplicación. [Ejemplo completo](piloto/CICLO.md#d-0195).
 
 Abre **Proveedores** en la app de diagnóstico de macOS o usa `legion providers --installed` para consultar rutas locales y roles. **Leer versiones** o `legion providers --versions` ejecuta cada CLI detectada con `--version`. Añade `--record-versions` a un ciclo para registrar las versiones de los participantes sin rutas. **Buscar novedades** solicita confirmación antes de consultar el registro público de npm. Compara versiones estables, separa las preliminares y nunca instala actualizaciones. Las aplicaciones y extensiones pueden distribuir otras versiones.
 

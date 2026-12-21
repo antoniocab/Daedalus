@@ -673,3 +673,76 @@ else:
         );
     }
 }
+
+#[test]
+#[ignore = "macOS sandbox, local CLI fixtures only"]
+fn codex_coordinates_opencode_and_reviews_without_claude() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        include_str!("../../../piloto/ciclo/Cargo.toml"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.lock"),
+        include_str!("../../../piloto/ciclo/Cargo.lock"),
+    )
+    .unwrap();
+    let original = "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 2); }\n";
+    fs::write(root.join("src/lib.rs"), original).unwrap();
+    for name in ["codex", "opencode"] {
+        let path = root.join(name);
+        fs::write(&path,r###"#!/usr/bin/python3
+import sys,json,pathlib
+exe=pathlib.Path(__file__)
+msg=sys.stdin.read()
+with (exe.parent/'calls').open('a') as log:print(exe.name,file=log)
+if exe.name=='codex':
+ answer=dict(approved=True,review='OK') if 'revisor final' in msg else dict(worker='opencode',task='FIX_VALUE')
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(answer))
+else:
+ assert 'FIX_VALUE' in msg
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')])))))
+"###).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    cli(
+        root,
+        &[
+            "mode",
+            "team",
+            "--coordinator",
+            "codex",
+            "--worker",
+            "opencode",
+        ],
+        true,
+    );
+    let run = [
+        "cycle",
+        "run",
+        "Corrige el valor",
+        "--file",
+        "src/lib.rs",
+        "--key",
+        "reverse",
+        "--coordinator-model",
+        "test",
+        "--worker-model",
+        "opencode/test-free",
+        "--attempts",
+        "1",
+    ];
+    assert!(cli(root, &run, true).contains("cycle approve"));
+    assert!(cli(root, &run, true).contains("sin repetir"));
+    assert_eq!(
+        fs::read_to_string(root.join("calls")).unwrap(),
+        "codex\nopencode\ncodex\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+        original
+    );
+}

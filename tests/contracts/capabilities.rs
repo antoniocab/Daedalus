@@ -122,10 +122,10 @@ fn fixed_cycles_check_both_roles_and_the_project_allowlist() {
     );
     assert_eq!(
         legion_host::check_cycle_roles(&mode, true, Some("opencode")),
-        Err(E::UnsupportedRole)
+        Err(E::PermissionDenied)
     );
     assert_eq!(
-        BUILTIN.check_cycle("codex", "claude"),
+        BUILTIN.check_cycle("antigravity", "claude"),
         Err(E::UnsupportedRole)
     );
     assert!(BUILTIN.require("claude", Role::Reviewer).is_ok());
@@ -178,7 +178,7 @@ fn discovery_is_read_only_scoped_and_identical_over_ipc() {
         assert_eq!(run(&[]), catalog);
         assert_eq!(
             run(&["--role", "executor"]),
-            json!(["api", "claude", "codex"])
+            json!(["api", "claude", "codex", "opencode"])
         );
         assert_eq!(run(&["--role", "tool_coordinator"]), json!([]));
         assert_eq!(run(&["codex"]), catalog["profiles"]["codex"]);
@@ -254,7 +254,7 @@ fn team_selection_never_guesses_or_promotes_a_launcher() {
     let team = |workers: &[&str], default: Option<&str>| legion::Mode::Team {
         team: legion::Team {
             coordinator: "opencode".into(),
-            role: legion::Role::Participate,
+            role: legion::Role::CoordinateOnly,
             workers: workers.iter().map(|w| w.to_string()).collect(),
             default_worker: default.map(String::from),
         },

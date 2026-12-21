@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 31 · Recursos locales, tokens de salida y paginación con memoria**\
+**Revisión 32 · Relevos por capacidades y cierre de D-019**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -533,7 +533,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
 
-**Verificación.** La batería de macOS incluye 153 pruebas, 49 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
+**Verificación.** La batería de macOS incluye 156 pruebas, 50 de ellas de contrato. Los [contratos de CLI](tests/contracts/cli.rs) usan los dos binarios locales. Los [contratos de proyecto](tests/contracts/project.rs) comprueban permisos, persistencia y conflictos entre clientes. Los [pasos de desarrollo](README.es.md#desarrollo) incluyen la compilación del workspace y las pruebas de macOS.
 
 #### D-018 · Estado del chat local
 
@@ -547,7 +547,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 #### D-019 · Independencia del proveedor
 
 - **D-019.1 · Contrato v1 en local.** El [catálogo tipado](crates/legion-protocol/src/providers.rs) declara por adaptador la entrega de texto, niveles de esfuerzo del chat, reanudación desde el registro, cancelación, herramientas, delegación, propuesta de ediciones, revisión y datos de consumo. El [cliente y el host](piloto/IPC.md#capacidades-de-los-adaptadores) consultan el mismo esquema. Las comprobaciones de roles se aplican al lanzamiento directo, al chat y al ciclo antes de registrar trabajo incompatible.
-- **Prueba de la cabra sin red.** Los [contratos](tests/contracts/capabilities.rs) comparan un perfil de texto y otro local con herramientas bajo un nombre nuevo. Se valida la selección por capacidades sin añadir excepciones por marca. El relevo integral de D-005 y las combinaciones de D-006 siguen pendientes.
+- **Prueba de la cabra sin red.** Los [contratos](tests/contracts/capabilities.rs) comparan un perfil de texto y otro local con herramientas bajo un nombre nuevo. Se valida la selección por capacidades sin añadir excepciones por marca. La sustitución en caliente de D-005 y la aceptación completa de D-006 siguen pendientes.
 - **D-019.2 · Adaptadores conectados en local.** El chat y los ciclos fijos validan los roles y modelos de Claude Code, OpenCode y Codex. `providers ID --check` localiza la CLI en el entorno seleccionado sin consumir cuota. El identificador se valida por formato. El acceso al modelo queda sin verificar en la consulta pasiva.
 - **D-019.3 · Modos locales por proyecto.** `mode plan` muestra el reparto efectivo para los ciclos compatibles. Se conserva el agente directo, el perfil nativo de Claude o un equipo parcial con ejecutor preferido. El chat persistente permite elegir explícitamente el perfil del proyecto. La participación requiere capacidad de ejecución. DeepSeek Harness se detecta como `dsh` y admite lanzamiento directo de una tarea con perfil headless, probado con simulador.
 - **D-019.4 · Validación local con simuladores.** `legion relay-demo` conserva la propuesta y las evidencias del reloj tras reabrir SQLite. Los [contratos de relevo](tests/contracts/relay.rs) cubren participación, alias, claves, vistas previas y pausas por pérdida de respuesta. El chat por IPC se probó con tres CLI simuladas. El relevo de una propuesta ya existente sigue en el piloto.
@@ -559,6 +559,13 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 - **Límites del ensayo.** Inkling Q2 generó una edición de 1996 tokens que Clippy rechazó y se interrumpió el segundo intento. Haiku 5.5 completó el piloto en una compilación experimental mediante la CLI de OpenCode Go. Queda medir la fiabilidad del JSON y repetir varias veces con y sin memoria antes de atribuir mejoras al grafo o al presupuesto. El túnel solo transportó la inferencia. Legion Server sigue siendo opcional y futuro.
 - **Proveedores en macOS.** Panel nativo de diagnóstico con roles, rutas, versiones bajo demanda y consulta manual de versiones estables de npm. El historial puede registrar las versiones de cada ciclo. Queda ampliar la detección a los canales de distribución de las apps contenedoras.
 - **API compatible.** [Configuración local y ejemplo de Ollama](README.es.md#api-compatible-con-ollama-local). Chat persistente por mensaje final y ciclos fijos con coordinación, ejecución y revisión JSON. La participación explícita permite reutilizar la misma conexión. Sin herramientas autónomas ni detección de cuota. DeepSeek Harness queda limitado al lanzador existente.
+
+##### Cierre de D-019
+
+- **D-019.5 · Relevos universales en ciclos fijos.** Implementado y validado en macOS. Seleccionar coordinación, ejecución y revisión por capacidades y pertenencia al equipo. Habilitar OpenCode como ejecutor, equipos parciales, participación por proyecto o por encargo y autorrevisión identificada. Exigir consentimiento para el relevo de revisión y limitar el paquete al objetivo, diff verificado y pruebas. Probar ambos sentidos con simuladores y una ruta con OpenCode Go, Codex y Ollama.
+- **Prueba real D-019.5.** Qwen4-35B-A3B en Ollama planificó, DeepSeek V4.1 Flash Fast en OpenCode Go implementó y Codex Luna revisó D-013. Se incluyó en el objetivo el aviso previo de Clippy sobre `is_multiple_of`. Un intento en 58,8 s con tres pruebas y cuatro comandos correctos. La propuesta quedó en revisión humana, sin modificar el original.
+- **D-019.6 · Sustitución del coordinador en curso.** Persistir el último paso confirmado, reconciliar efectos inciertos y reanudar con un coordinador autorizado. Conservar la propuesta y la memoria permitida sin repetir llamadas, transferir credenciales ni heredar permisos de escritorio. Validar reinicio, desconexión y cambio de equipo.
+- **D-019.7 · Fiabilidad y aceptación.** Distinguir respuestas JSON inválidas, contexto agotado, timeout y cuota. Probar recuperación acotada, D-005 con un adaptador nuevo sin red y D-006 con equipos parciales. Validar el cambio de coordinador con dos conexiones reales autorizadas. Cerrar antes de habilitar la delegación automática de D-020.
 
 #### D-018 a D-022 · Entregas y pruebas de aceptación
 

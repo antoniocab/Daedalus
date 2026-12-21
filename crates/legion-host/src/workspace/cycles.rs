@@ -85,7 +85,11 @@ impl Workspace {
                 ),
             ErrorCode::InvalidRequest
         );
-        let mode = store.mode()?.ok_or(ErrorCode::InvalidRequest)?;
+        let mode = legion_host::routing::task_mode(
+            store.mode()?.ok_or(ErrorCode::InvalidRequest)?,
+            job.participate,
+            job.worker.as_deref(),
+        )?;
         if !store.has_cycle_key(&job.key)? {
             let worker = legion_host::adapters::cycle(
                 &mode,

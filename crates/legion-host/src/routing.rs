@@ -51,6 +51,19 @@ pub fn validate(mode: &Mode) -> Result<(), E> {
     Ok(())
 }
 
+/// Apply an explicit one-job opt-in to a snapshot, never to the saved team.
+pub fn task_mode(mut mode: Mode, participate: bool, worker: Option<&str>) -> Result<Mode, E> {
+    if participate {
+        let Mode::Team { team } = &mut mode else {
+            return Err(E::InvalidRequest);
+        };
+        if worker != Some(team.coordinator.trim().to_ascii_lowercase().as_str()) {
+            return Err(E::InvalidRequest);
+        }
+        team.role = legion::Role::Participate;
+    }
+    Ok(mode)
+}
 pub fn plan(mode: &Mode) -> Result<Plan, E> {
     validate(mode)?;
     let mut p = Plan {
@@ -90,8 +103,7 @@ pub fn plan(mode: &Mode) -> Result<Plan, E> {
             let id = team.coordinator.trim().to_ascii_lowercase();
             p.coordinator = Some(id.clone());
             p.participation = Some(team.role);
-            if !matches!(id.as_str(), "opencode" | "api") || !supports(&id, Role::CycleCoordinator)
-            {
+            if !supports(&id, Role::CycleCoordinator) {
                 p.blocked = Some("unsupported_cycle_coordinator");
             } else {
                 p.reviewer = Some(id);
@@ -134,9 +146,7 @@ pub fn check_cycle_roles(
         Mode::Team { .. } if mixed => {
             let route = plan(mode)?;
             let coordinator = route.coordinator.ok_or(E::UnsupportedRole)?;
-            if !matches!(coordinator.as_str(), "opencode" | "api") {
-                return Err(E::UnsupportedRole);
-            }
+            BUILTIN.require(&coordinator, Role::CycleCoordinator)?;
             let selected = worker.map(str::to_owned).or(route.selected).ok_or(
                 if route.executors.is_empty() {
                     E::PermissionDenied

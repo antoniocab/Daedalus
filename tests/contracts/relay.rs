@@ -248,17 +248,18 @@ fn partial_team_participation_requires_both_permission_and_verified_capability()
             .is_err()
     );
     store.set_mode(&mode("opencode", &["claude"], Role::Participate))?;
-    assert!(
-        base.preview(&mut store, id, request("opencode", Step::Test))
-            .is_err()
-    );
-    let mut simulated = BUILTIN.clone();
-    simulated
+    let mut restricted = BUILTIN.clone();
+    restricted
         .profiles
         .get_mut("opencode")
         .unwrap()
-        .propose_edits = true;
-    let r = registry(&simulated);
+        .propose_edits = false;
+    assert!(
+        registry(&restricted)
+            .preview(&mut store, id, request("opencode", Step::Test))
+            .is_err()
+    );
+    let r = base;
     for (to, step) in [
         ("opencode", Step::Test),
         ("claude", Step::Implement),
@@ -268,7 +269,7 @@ fn partial_team_participation_requires_both_permission_and_verified_capability()
             .approve(&New(to, &calls, false))?;
     }
     assert_eq!(calls.get(), 3);
-    assert!(!BUILTIN.profiles["opencode"].propose_edits);
+    assert!(BUILTIN.profiles["opencode"].propose_edits);
     Ok(())
 }
 
@@ -313,4 +314,34 @@ fn production_review_requires_consent_membership_and_single_attempt() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn team_cycles_are_capability_based_and_participation_is_scoped() {
+    use legion_host::{check_cycle_roles, routing::task_mode};
+    use legion_protocol::{
+        ErrorCode as E,
+        providers::{BUILTIN, Role as Capability},
+    };
+    let peers = ["codex", "opencode", "claude", "api"];
+    for leader in peers {
+        for worker in peers {
+            let saved = mode(leader, &[worker], Role::CoordinateOnly);
+            assert!(BUILTIN.require(worker, Capability::Reviewer).is_ok());
+            if worker == leader {
+                let once = task_mode(saved.clone(), true, Some(leader)).unwrap();
+                assert_eq!(
+                    check_cycle_roles(&once, true, Some(worker)).unwrap(),
+                    worker
+                );
+                assert_eq!(
+                    check_cycle_roles(&saved, true, Some(worker)),
+                    Err(E::PermissionDenied)
+                );
+            } else {
+                assert_eq!(check_cycle_roles(&saved, true, None).unwrap(), worker);
+                assert!(task_mode(saved, true, Some(worker)).is_err());
+            }
+        }
+    }
 }

@@ -12,6 +12,8 @@ pub struct Job {
     pub recall: Option<String>,
     pub coordinator_model: Option<String>,
     pub worker: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub participate: bool,
     pub worker_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewer: Option<String>,

@@ -13,6 +13,14 @@ use std::{
 #[test]
 #[ignore = "Uses a local mock HTTP server and the macOS verification sandbox"]
 fn one_connection_for_three_roles() {
+    cycle(false)
+}
+#[test]
+#[ignore = "Local mock server plus simulated OpenCode and Codex"]
+fn local_coordinator_opencode_worker_codex_review() {
+    cycle(true)
+}
+fn cycle(mixed: bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("project");
     fs::create_dir_all(root.join("src")).unwrap();
@@ -28,18 +36,45 @@ fn one_connection_for_three_roles() {
     .unwrap();
     let original = "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 2); }\n";
     fs::write(root.join("src/lib.rs"), original).unwrap();
+    if mixed {
+        for name in ["opencode", "codex"] {
+            let path = root.join(name);
+            fs::write(&path,r###"#!/usr/bin/python3
+import sys,json,pathlib
+exe=pathlib.Path(__file__)
+msg=sys.stdin.read()
+with (exe.parent/'calls').open('a') as log:print(exe.name,file=log)
+if exe.name=='opencode':
+ assert 'PRIVATE_PLAN' in msg
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')])))))
+else:
+ assert 'PRIVATE_PLAN' not in msg and 'read-only' in sys.argv
+ assert set(json.loads(msg.split('\n',1)[1]))=={'objetivo','diff','pruebas'}
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(dict(approved=True,review='OK')))
+"###).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
     let key = dir.path().join("key");
     fs::write(&key, "test-only\n").unwrap();
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1/", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        for text in [
-            json!({"worker":"api","task":"Corrige el valor"}),
-            json!([{"file":"src/lib.rs","before":"{ 1 }","after":"{ 2 }"}]),
-            json!({"approved":true,"review":"Correcto"}),
-            Value::Null,
-        ] {
+        let messages = if mixed {
+            vec![
+                json!({"worker":"opencode","task":"PRIVATE_PLAN"}),
+                Value::Null,
+            ]
+        } else {
+            vec![
+                json!({"worker":"api","task":"Corrige el valor"}),
+                json!([{"file":"src/lib.rs","before":"{ 1 }","after":"{ 2 }"}]),
+                json!({"approved":true,"review":"Correcto"}),
+                Value::Null,
+            ]
+        };
+        for text in messages {
             let mut socket = accept(&listener);
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -81,6 +116,7 @@ fn one_connection_for_three_roles() {
     });
     let cli = |args: &[&str], ok: bool| {
         let out = Command::new(env!("CARGO_BIN_EXE_legion"))
+            .env("PATH", &root)
             .env("LEGION_API_BASE_URL", &url)
             .env("LEGION_API_STOP", "<end>")
             .env("LEGION_OLLAMA_UNLOAD", "1")
@@ -120,16 +156,39 @@ fn one_connection_for_three_roles() {
         "--attempts",
         "1",
     ];
-    cli(
-        &["mode", "team", "--coordinator", "api", "--worker", "api"],
-        true,
-    );
-    cli(&run, false);
-    cli(
-        &["mode", "team", "--coordinator", "api", "--participate"],
-        true,
-    );
-    assert!(cli(&run, true).contains("cycle approve"));
+    let mut run = run.to_vec();
+    if mixed {
+        run[10] = "opencode";
+        run[12] = "opencode-go/test";
+        run.extend(["--reviewer", "codex/test", "--share-diff"]);
+        cli(
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "api",
+                "--worker",
+                "opencode",
+                "--worker",
+                "codex",
+            ],
+            true,
+        );
+        assert!(cli(&run, true).contains("codex/test"));
+        assert_eq!(
+            fs::read_to_string(root.join("calls")).unwrap(),
+            "opencode\ncodex\n"
+        );
+    } else {
+        cli(
+            &["mode", "team", "--coordinator", "api", "--worker", "api"],
+            true,
+        );
+        cli(&run, false);
+        run.push("--participate");
+        assert!(cli(&run, true).contains("Autorrevisión"));
+        assert!(cli(&["mode", "plan"], true).contains("coordinate_only"));
+    }
     server.join().unwrap();
     assert!(cli(&run, true).contains("sin repetir"));
     assert_eq!(

@@ -106,3 +106,18 @@ Para probar localmente tanto la revisión satisfactoria como el corte por Clippy
 ### Repetición con memoria local
 
 La primera búsqueda en el esquema 5 devolvió una lista vacía. El esquema 6 indexó la regla de Clippy de la ejecución fallida. Antes de repetir el ciclo se retiraron los ejemplos de métodos de la instrucción general. Con el mismo objetivo, esfuerzo bajo y un solo intento, se añadió `--recall paginas` y una clave nueva. DeepSeek mencionó `clippy::manual_is_multiple_of` al delegar. Luna propuso `total.div_ceil(capacidad)`. Las tres pruebas, Clippy y formato pasaron en la copia y DeepSeek dio su visto bueno. La prueba demuestra recuperación y uso del antecedente. Una sola ejecución no permite atribuir todo el cambio de resultado a la memoria.
+
+## D-019.5
+
+Configura antes el endpoint de [la API compatible](../README.es.md#api-compatible-con-ollama-local). Usa una copia desechable del proyecto de paginación original de `df3eb4a` con su propia base. El ejemplo consume cuota y envía el objetivo y las fuentes seleccionadas al coordinador y al ejecutor. Ajusta los modelos a tu cuenta.
+
+```sh
+legion mode team --coordinator api --worker opencode --worker codex --default-worker opencode
+legion mode plan
+legion cycle run 'Corrige la paginación y conserva la API resumen y las pruebas' \
+  --key d0195-demo --file src/lib.rs --file src/paginas.rs --context tests/paginacion.rs \
+  --coordinator-model qwen4:iq3 --worker opencode --worker-model opencode-go/deepseek-v4.1-flash-fast \
+  --reviewer codex/gpt-6-luna --share-diff --attempts 1 --record-versions
+```
+
+El revisor externo debe ser distinto del coordinador y del ejecutor. El paquete contiene solo objetivo, diff con contexto y verificación, con un máximo de 64 KiB. Un rechazo o un fallo detiene el ciclo. Sin revisor externo el coordinador revisa y puede devolver correcciones dentro del presupuesto. Al añadir `--participate --worker api` a un encargo con coordinador api, este puede ejecutar por una sola vez. Si también revisa, Legion lo indica en la propuesta. El cambio de coordinador con el ciclo en marcha corresponde a D-019.6.
