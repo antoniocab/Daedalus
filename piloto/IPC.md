@@ -218,3 +218,11 @@ Prueba sin cuentas ni red después de compilar el workspace.
 cargo build --workspace --locked
 cargo test --locked -p legion-host --test contracts capabilities:: -- --include-ignored
 ```
+
+### D-019.6
+
+En un ciclo de equipo del host sin `--reviewer`, pide `cycle pause ID` mientras se planifica o implementa. La confirmación registra la petición. Espera a que `history ID` muestre `paused` tras verificar el parche. La desconexión del cliente y el reinicio del host conservan esa pausa. Si cambia el equipo antes de revisar, también se pausa. Restaura la configuración original o cancela con `cycle cancel ID`.
+
+Usa `cycle switch ID --coordinator claude/sonnet --share-diff` para encargar la revisión final a un tercer miembro autorizado como coordinador y revisor. Sustituye el ejemplo por un modelo disponible. Tanto `pause` como `switch` y `cancel` necesitan su propia credencial `run` por stdin y el mismo perfil. El cambio solo vale para ese ciclo. En IPC son acciones `pause` con `goal` y `switch` con `goal`, `coordinator` y `share_diff`.
+
+El host vuelve a comprobar la base y registra el envío antes de llamar al proveedor. El paquete contiene objetivo, diff con contexto y resumen de pruebas, hasta 64 KiB. La tabla local `cycle_checkpoints` queda fuera de las exportaciones portables. Una caída tras autorizar el envío marca la revisión incierta como fallida y bloquea la repetición. Una revisión favorable deja el ciclo en `review` para decisión humana. El relevo nunca concede permisos de aprobación ni de escritorio.

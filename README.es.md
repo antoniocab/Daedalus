@@ -102,6 +102,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 ### Revisión delegada y versiones de proveedores
 
+**D-019.6 · Cambio de coordinador antes de revisar.** En un ciclo de equipo con host y sin revisor separado, usa `cycle pause ID` durante la ejecución. Espera al estado `paused` y elige otro miembro compatible con `cycle switch ID --coordinator claude/sonnet --share-diff`. Cada comando requiere una credencial de ejecución nueva. El sustituto revisa una vez el objetivo, el diff verificado y el resumen de pruebas. El plan original queda en local y aplicar sigue requiriendo aprobación humana. [Flujo del host](piloto/IPC.md#d-0196).
+
 **D-019.5 · Relevos por capacidades.** El coordinador revisa por defecto. Si también ejecuta, el resultado se identifica como autorrevisión. Para pedir una revisión a un tercer adaptador del equipo, usa `--reviewer adaptador/modelo --share-diff --attempts 1`. Por ejemplo, con `api` coordinando y `opencode` y `codex` autorizados, elige `--worker opencode --reviewer codex/gpt-6-luna --share-diff`. Elige siempre un modelo disponible en tu cuenta. Para OpenCode conserva el prefijo del proveedor, por ejemplo `opencode/opencode-go/deepseek-v4.1-flash-fast`.
 
 El revisor externo recibe el objetivo, el diff con contexto y el resumen de pruebas. Hay un único intento, sin sustitución automática. Las llamadas pueden consumir cuota. Solo el usuario autoriza la aplicación. [Ejemplo completo](piloto/CICLO.md#d-0195).

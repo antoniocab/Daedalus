@@ -46,6 +46,15 @@ pub fn run(
     attempts: u8,
     log: &dyn Fn(&str) -> Result<()>,
 ) -> Result<Proposal> {
+    run_checked(engine, attempts, log, |_, _, _| Ok(()))
+}
+
+pub fn run_checked(
+    engine: &mut impl Engine,
+    attempts: u8,
+    log: &dyn Fn(&str) -> Result<()>,
+    mut verified: impl FnMut(&Draft, &Checked, u8) -> Result<()>,
+) -> Result<Proposal> {
     ensure!((1..=4).contains(&attempts), "Elige de 1 a 4 intentos");
     let mut feedback = String::new();
     for attempt in 1..=attempts {
@@ -72,6 +81,7 @@ pub fn run(
                     "Faltan pruebas o cambios"
                 );
                 log(&check.evidence)?;
+                verified(&draft, &check, attempt)?;
                 log("Revisión final del diff y las pruebas")?;
                 let verdict = engine.review(&draft, &check)?;
                 ensure!(!verdict.review.trim().is_empty(), "Revisión vacía");
@@ -98,9 +108,17 @@ pub fn run(
     bail!("Agotados {attempts} intentos. Consulta el historial. No se aplicaron cambios")
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Checkpoint {
+    pub receipt: crate::patch::Receipt,
+    pub worker: String,
+    pub edges: Vec<crate::Edge>,
+}
+
 /// Private protocol over dedicated pipes. The worker never opens the catalog.
 #[derive(Serialize, Deserialize)]
 pub enum WorkerEvent {
+    Verified(Box<Checkpoint>),
     Progress(String),
     Complete(String, Vec<crate::Edge>),
     Failed(String),

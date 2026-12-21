@@ -36,12 +36,35 @@ pub struct Options {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CycleOp {
-    Run { job: Box<Job> },
-    Cancel { goal: i64 },
-    Show { goal: i64, offset: usize },
-    Approve { goal: i64, token: String },
-    Apply { goal: i64, token: String },
-    Reject { goal: i64 },
+    Run {
+        job: Box<Job>,
+    },
+    Pause {
+        goal: i64,
+    },
+    Switch {
+        goal: i64,
+        coordinator: String,
+        share_diff: bool,
+    },
+    Cancel {
+        goal: i64,
+    },
+    Show {
+        goal: i64,
+        offset: usize,
+    },
+    Approve {
+        goal: i64,
+        token: String,
+    },
+    Apply {
+        goal: i64,
+        token: String,
+    },
+    Reject {
+        goal: i64,
+    },
 }
 fn auto() -> String {
     "auto".into()

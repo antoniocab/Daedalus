@@ -56,6 +56,100 @@ impl Store {
             State::Running,
         )
     }
+    /// Only the host can arm the barrier. A progress string cannot trigger it.
+    pub fn cycle_label(&self, id: i64, state: State) -> Result<String> {
+        Ok(self.db.query_row("SELECT substr(objective,9) FROM goals WHERE project=? AND id=? AND state=? AND kind='cycle' AND objective LIKE 'host-v1:%'",params![self.project,id,state.name()],|r|r.get(0)).map_err(|_|CycleError::NotActive)?)
+    }
+    pub fn pause_before_review(&mut self, id: i64) -> Result<()> {
+        self.cycle_label(id, State::Running)?;
+        let tx = self.db.transaction()?;
+        ensure!(
+            tx.execute(
+                "INSERT OR IGNORE INTO cycle_checkpoints(goal,phase) VALUES(?,'requested')",
+                [id]
+            )? == 1,
+            CycleError::NotActive
+        );
+        transitions::record(
+            &tx,
+            &self.project,
+            id,
+            State::Running,
+            "Pausa solicitada antes de revisar",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn verified_cycle(
+        &mut self,
+        id: i64,
+        point: &crate::cycle::Checkpoint,
+        changed: bool,
+    ) -> Result<bool> {
+        self.cycle_label(id, State::Running)?;
+        let tx = self.db.transaction()?;
+        let pause = changed
+            || tx
+                .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='requested'")?
+                .exists([id])?;
+        tx.execute(
+            "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase,payload) VALUES(?,?,?)",
+            params![
+                id,
+                if pause { "paused" } else { "sent" },
+                serde_json::to_string(point)?
+            ],
+        )?;
+        if pause {
+            transitions::transition(
+                &tx,
+                &self.project,
+                id,
+                State::Running,
+                State::Paused,
+                "Parche verificado. Pendiente de coordinador",
+            )?;
+        } else {
+            transitions::record(
+                &tx,
+                &self.project,
+                id,
+                State::Running,
+                "Parche verificado. Revisión autorizada",
+            )?;
+        }
+        tx.commit()?;
+        Ok(pause)
+    }
+    pub fn paused_cycle(&self, id: i64) -> Result<crate::cycle::Checkpoint> {
+        self.cycle_label(id, State::Paused)?;
+        let data: String = self.db.query_row(
+            "SELECT payload FROM cycle_checkpoints WHERE goal=? AND phase='paused'",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(serde_json::from_str(&data)?)
+    }
+    pub fn resume_review(&mut self, id: i64, target: &str) -> Result<()> {
+        let tx = self.db.transaction()?;
+        ensure!(
+            tx.execute(
+                "UPDATE cycle_checkpoints SET phase='sent' WHERE goal=? AND phase='paused'",
+                [id]
+            )? == 1,
+            CycleError::NotActive
+        );
+        transitions::transition(
+            &tx,
+            &self.project,
+            id,
+            State::Paused,
+            State::Running,
+            &format!("Nuevo coordinador · {target} · revisión autorizada"),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn cycle_progress(&mut self, id: i64, detail: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         transitions::record(&tx, &self.project, id, State::Running, detail)?;
@@ -74,6 +168,10 @@ impl Store {
     }
     pub fn cancel_host_cycle(&mut self, id: i64) -> Result<()> {
         let tx = self.db.transaction()?;
+        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase='paused')")?.exists(params![self.project,id])? {
+            transitions::transition(&tx,&self.project,id,State::Paused,State::Cancelled,"Cancelado por el usuario")?;
+            tx.commit()?; return Ok(())
+        }
         ensure!(tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='running' AND objective LIKE 'host-v1:%'")?.exists(params![self.project,id])?,CycleError::NotActive);
         transitions::transition(
             &tx,
@@ -196,12 +294,16 @@ impl Store {
         for (project, id, state) in rows {
             self.project = project;
             if state == "running" {
-                self.finish_host_cycle(
-                    id,
-                    Err(anyhow::anyhow!(
-                        "Host interrumpido. No se repite la ejecución"
-                    )),
-                )?;
+                let sent = self
+                    .db
+                    .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='sent'")?
+                    .exists([id])?;
+                let reason = if sent {
+                    "Revisión incierta tras interrupción. No se repite el envío"
+                } else {
+                    "Host interrumpido. No se repite la ejecución"
+                };
+                self.finish_host_cycle(id, Err(anyhow::anyhow!(reason)))?;
             } else if self.reconcile(id).is_err() {
                 // Keep the intent. No other patch may overwrite uncertain effects.
                 let tx = self.db.transaction()?;
@@ -269,6 +371,46 @@ mod tests {
         store.recover_host_cycles()?;
         assert!(store.select_project(project)?);
         Ok(store)
+    }
+
+    #[test]
+    fn checkpoint_fences_uncertain_review_and_generic_resume() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let root = d.path();
+        let mut store = reopen(root)?;
+        let (goal, _) = store.claim_host_cycle("test", "unique")?;
+        let id = goal.id;
+        let point = crate::cycle::Checkpoint {
+            worker: "codex".into(),
+            edges: vec![],
+            receipt: Receipt {
+                task: "test".into(),
+                base: "base".into(),
+                result: Proposal {
+                    plan: "plan".into(),
+                    review: String::new(),
+                    evidence: "ok".into(),
+                    diff: "diff".into(),
+                    attempt: 1,
+                },
+            },
+        };
+        assert!(store.verified_cycle(id, &point, true)?);
+        assert!(store.change(id, crate::store::Transition::Resume).is_err());
+        assert!(store.approve_receipt(id, "fake").is_err());
+        store.resume_review(id, "claude/sonnet")?;
+        assert!(store.pause_before_review(id).is_err());
+        drop(store);
+        for _ in 0..2 {
+            let mut store = reopen(root)?;
+            assert!(!store.claim_host_cycle("test", "unique")?.1);
+            assert!(store.resume_review(id, "claude/sonnet").is_err());
+            assert!(store.paused_cycle(id).is_err());
+            let events = store.history(id)?;
+            assert_eq!(events.iter().filter(|e| e.state == "failed").count(), 1);
+            assert!(events.last().unwrap().detail.contains("incierta"));
+        }
+        Ok(())
     }
 
     #[test]

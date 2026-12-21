@@ -517,6 +517,10 @@ impl Live {
 
 /// Only a dedicated group leader may supervise its descendants this way.
 pub fn watch_owner() -> Result<()> {
+    watch_barrier().map(drop)
+}
+
+pub fn watch_barrier() -> Result<std::sync::mpsc::Receiver<()>> {
     use rustix::process::{Signal, getpgrp, getpid, kill_process_group};
     use std::io::Read;
     let group = getpgrp();
@@ -524,9 +528,11 @@ pub fn watch_owner() -> Result<()> {
         group == getpid(),
         "El worker requiere un grupo de procesos privado"
     );
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = io::stdin().read_exact(&mut [0u8; 1]);
+        let mut byte = [0];
+        while io::stdin().read_exact(&mut byte).is_ok() && byte == [1] && tx.try_send(()).is_ok() {}
         let _ = kill_process_group(group, Signal::KILL);
     });
-    Ok(())
+    Ok(rx)
 }

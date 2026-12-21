@@ -1,6 +1,27 @@
 use super::{Workspace, failure, goal_reply, worker};
 use anyhow::{Result, ensure};
-use legion::Store;
+use legion::{Mode, State, Store};
+fn team_job(store: &Store, id: i64, state: State) -> Result<(Job, Mode)> {
+    let (job, mode, _): (Job, Mode, serde_json::Value) =
+        serde_json::from_str(&store.cycle_label(id, state)?)?;
+    ensure!(
+        job.reviewer.is_none() && matches!(mode, Mode::Team { .. }),
+        ErrorCode::UnsupportedRole
+    );
+    Ok((job, mode))
+}
+fn unchanged(store: &Store, job: &Job, mode: &Mode) -> Result<bool> {
+    let Some(current) = store.mode()? else {
+        return Ok(false);
+    };
+    Ok(
+        legion_host::routing::task_mode(current, job.participate, job.worker.as_deref())
+            .as_ref()
+            .ok()
+            == Some(mode),
+    )
+}
+
 use legion_protocol::{
     ErrorCode, Reply,
     capabilities::{Capabilities, EngineCapability as Cap},
@@ -21,9 +42,10 @@ impl Workspace {
     pub fn cycle(self: &Arc<Self>, project: Uuid, op: CycleOp, session: &Capabilities) -> Reply {
         let permissions = &session.permissions;
         let allowed = match op {
-            CycleOp::Run { .. } | CycleOp::Cancel { .. } => {
-                session.engine.contains(&Cap::RunCycles)
-            }
+            CycleOp::Pause { .. }
+            | CycleOp::Switch { .. }
+            | CycleOp::Run { .. }
+            | CycleOp::Cancel { .. } => session.engine.contains(&Cap::RunCycles),
             CycleOp::Show { .. } => true,
             CycleOp::Approve { .. } | CycleOp::Reject { .. } => {
                 session.engine.contains(&Cap::Decisions) && permissions.approve
@@ -37,11 +59,44 @@ impl Workspace {
             select(store, project)?;
             match op {
                 CycleOp::Run { job } => return self.start(store, project, *job),
+                CycleOp::Pause { goal } => {
+                    team_job(store, goal, State::Running)?;
+                    store.pause_before_review(goal)?;
+                }
+                CycleOp::Switch {
+                    goal,
+                    coordinator,
+                    share_diff,
+                } => {
+                    let (job, mode) = team_job(store, goal, State::Paused)?;
+                    ensure!(unchanged(store, &job, &mode)?, ErrorCode::InvalidRequest);
+                    let point = store.paused_cycle(goal)?;
+                    let route = legion_host::relay::replacement(
+                        &mode,
+                        &point.worker,
+                        &coordinator,
+                        share_diff,
+                    )?;
+                    let r = &point.receipt;
+                    route.packet(
+                        &r.task,
+                        &legion::cycle::Checked {
+                            diff: r.result.diff.clone(),
+                            evidence: r.result.evidence.clone(),
+                        },
+                    )?;
+                    legion::patch::expected(&store.cycle_root()?, r)?;
+                    let input = serde_json::to_vec(&(point, mode, &coordinator))?;
+                    store.resume_review(goal, &coordinator)?;
+                    self.launch(store, project, goal, input)?;
+                }
                 CycleOp::Cancel { goal } => {
                     let active = self.active.lock().map_err(|_| ErrorCode::StorageError)?;
-                    let flag = active.get(&(project, goal)).ok_or(ErrorCode::NotActive)?;
+                    let flag = active.get(&(project, goal));
                     store.cancel_host_cycle(goal)?;
-                    flag.store(true, Ordering::Release);
+                    if let Some(flag) = flag {
+                        flag.store(true, Ordering::Release);
+                    }
                 }
                 CycleOp::Show { goal, offset } => {
                     let (state, detail) = store
@@ -114,47 +169,84 @@ impl Workspace {
         let input = serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories))?;
         let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
         if created {
-            let id = goal.id;
-            let flag = Arc::new(AtomicBool::new(false));
-            self.active
-                .lock()
-                .map_err(|_| ErrorCode::StorageError)?
-                .insert((project, id), flag.clone());
-            let owner = Arc::clone(self);
-            let spawn = std::thread::Builder::new().spawn(move || {
-                let result = worker::run(&input, &flag, |line| {
+            self.launch(store, project, goal.id, input)?;
+        }
+        Ok(goal_reply(project, goal, !created))
+    }
+    fn launch(
+        self: &Arc<Self>,
+        store: &mut Store,
+        project: Uuid,
+        id: i64,
+        input: Vec<u8>,
+    ) -> Result<()> {
+        let flag = Arc::new(AtomicBool::new(false));
+        self.active
+            .lock()
+            .map_err(|_| ErrorCode::StorageError)?
+            .insert((project, id), flag.clone());
+        let owner = Arc::clone(self);
+        let spawn = std::thread::Builder::new().spawn(move || {
+            let result = worker::run(
+                &input,
+                &flag,
+                |point| {
+                    owner.with_store(|store| {
+                        select(store, project)?;
+                        let (job, mode) = team_job(store, id, State::Running)?;
+                        if store.verified_cycle(id, point, !unchanged(store, &job, &mode)?)? {
+                            // Drop the worker without acknowledging the barrier. A new
+                            // grant may immediately start another worker for this ID.
+                            flag.store(true, Ordering::Release);
+                            owner
+                                .active
+                                .lock()
+                                .map_err(|_| ErrorCode::StorageError)?
+                                .remove(&(project, id));
+                            anyhow::bail!("Ciclo pausado")
+                        }
+                        Ok(())
+                    })
+                },
+                |line| {
                     owner.with_store(|store| {
                         select(store, project)?;
                         store.cycle_progress(id, line)
                     })
-                });
-                if owner
-                    .with_store(|store| {
-                        select(store, project)?;
-                        owner
-                            .active
-                            .lock()
-                            .map_err(|_| ErrorCode::StorageError)?
-                            .remove(&(project, id));
-                        if !flag.load(Ordering::Acquire) {
-                            store.finish_host_cycle(id, result)?;
+                },
+            );
+            if owner
+                .with_store(|store| {
+                    select(store, project)?;
+                    {
+                        let mut active =
+                            owner.active.lock().map_err(|_| ErrorCode::StorageError)?;
+                        if active
+                            .get(&(project, id))
+                            .is_none_or(|current| !Arc::ptr_eq(current, &flag))
+                        {
+                            return Ok(());
                         }
-                        Ok(())
-                    })
-                    .is_err()
-                {
-                    eprintln!("No se pudo cerrar el ciclo #{id}");
-                }
-            });
-            if let Err(e) = spawn {
-                self.active
-                    .lock()
-                    .map_err(|_| ErrorCode::StorageError)?
-                    .remove(&(project, id));
-                store.finish_host_cycle(id, Err(e.into()))?;
-                return Err(ErrorCode::InternalError.into());
+                        active.remove(&(project, id));
+                    }
+                    if !flag.load(Ordering::Acquire) {
+                        store.finish_host_cycle(id, result)?;
+                    }
+                    Ok(())
+                })
+                .is_err()
+            {
+                eprintln!("No se pudo cerrar el ciclo #{id}");
             }
+        });
+        if let Err(e) = spawn {
+            self.active
+                .lock()
+                .map_err(|_| ErrorCode::StorageError)?
+                .remove(&(project, id));
+            store.finish_host_cycle(id, Err(e.into()))?;
+            return Err(ErrorCode::InternalError.into());
         }
-        Ok(goal_reply(project, goal, !created))
+        Ok(())
     }
 }

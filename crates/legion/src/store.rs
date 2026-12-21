@@ -174,6 +174,10 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS cycle_intents(
             goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
             token TEXT NOT NULL, expected TEXT
+        );
+        CREATE TABLE IF NOT EXISTS cycle_checkpoints(
+            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+            phase TEXT NOT NULL, payload TEXT
         )",
         )?;
         let project = if let Some(project) = project {
@@ -251,6 +255,11 @@ impl Store {
             )
             .optional()?
             .ok_or(GoalError::Missing)?;
+        ensure!(
+            !tx.prepare("SELECT 1 FROM goals WHERE id=? AND kind='cycle'")?
+                .exists([id])?,
+            GoalError::InvalidTransition
+        );
         let previous = goal.state;
         goal.state = match (previous, action) {
             (State::Queued, Transition::Pause) => State::Paused,
@@ -349,6 +358,9 @@ impl Store {
             )?;
         }
         transitions::transition(&tx, &self.project, id, State::Running, state, detail)?;
+        if kind == "cycle" && state == State::Review {
+            tx.execute("DELETE FROM cycle_checkpoints WHERE goal=?", [id])?;
+        }
         if kind == "cycle" && state == State::Failed {
             graph::index_failures(&tx, Some(id))?;
         }

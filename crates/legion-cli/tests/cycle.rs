@@ -547,6 +547,14 @@ time.sleep(60)
     #[test]
     #[ignore = "Host, sockets y sandbox macOS. Tres CLI simuladas"]
     fn production_relay_limits_review_and_deduplicates() {
+        relay_case(false)
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn hot_switch_resumes_verified_patch_once() {
+        relay_case(true)
+    }
+    fn relay_case(hot: bool) {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
@@ -579,6 +587,8 @@ if exe.name=='opencode':
  print(json.dumps(dict(type='text',part=dict(text=json.dumps(dict(worker='codex',task='PRIVATE_PLAN'))))))
 elif exe.name=='codex':
  assert 'PRIVATE_PLAN' in msg
+ import time
+ while (exe.parent/'hold').exists():time.sleep(.03)
  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
 else:
  assert '--tools' in sys.argv and sys.argv[sys.argv.index('--tools')+1]==''
@@ -640,6 +650,91 @@ else:
             ],
             true,
         );
+        if hot {
+            fs::write(root.join("hold"), "").unwrap();
+            call(root, &h.1[1], &args[..14], true);
+            wait(|| {
+                fs::read_to_string(root.join("calls"))
+                    .unwrap_or_default()
+                    .ends_with("codex\n")
+            });
+            call(root, &h.1[2], &["pause", "1"], true);
+            fs::remove_file(root.join("hold")).unwrap();
+            wait(|| {
+                let events = history(root);
+                let last = events.as_array().unwrap().last().unwrap();
+                assert_ne!(last["state"], "failed", "{events}");
+                last["state"] == "paused"
+            });
+            assert_eq!(
+                fs::read_to_string(root.join("calls")).unwrap(),
+                "opencode\ncodex\n"
+            );
+            call(root, "", &["show", "1"], false);
+            drop(h);
+            let h = host(root, &["run", "run", "run", "run", "run", "run"]);
+            let switch = [
+                "switch",
+                "1",
+                "--coordinator",
+                "claude/sonnet",
+                "--share-diff",
+            ];
+            cli(
+                root,
+                &[
+                    "mode",
+                    "team",
+                    "--coordinator",
+                    "opencode",
+                    "--worker",
+                    "codex",
+                ],
+                true,
+            );
+            call(root, &h.1[0], &switch, false);
+            cli(
+                root,
+                &[
+                    "mode",
+                    "team",
+                    "--coordinator",
+                    "opencode",
+                    "--worker",
+                    "codex",
+                    "--worker",
+                    "claude",
+                ],
+                true,
+            );
+            fs::write(root.join("src/lib.rs"), "// changed").unwrap();
+            call(root, &h.1[1], &switch, false);
+            fs::write(root.join("src/lib.rs"), original).unwrap();
+            call(
+                root,
+                &h.1[2],
+                &["switch", "1", "--coordinator", "codex/test", "--share-diff"],
+                false,
+            );
+            call(root, &h.1[3], &switch, true);
+            call(root, &h.1[4], &switch, false);
+            wait(|| {
+                let events = history(root);
+                let last = events.as_array().unwrap().last().unwrap();
+                assert_ne!(last["state"], "failed", "{events}");
+                last["state"] == "review"
+            });
+            assert!(call(root, "", &["show", "1"], true).contains("claude-sonnet-5-5"));
+            assert_eq!(
+                fs::read_to_string(root.join("calls")).unwrap(),
+                "opencode\ncodex\nclaude\n"
+            );
+            assert_eq!(
+                fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+                original
+            );
+            return;
+        }
         call(root, &h.1[1], &args, true);
         wait(|| {
             let events = history(root);

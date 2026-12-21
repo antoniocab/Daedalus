@@ -272,6 +272,19 @@ impl ReviewRoute {
     }
 }
 
+/// A replacement needs both roles and a fresh disclosure grant.
+pub fn replacement(
+    mode: &Mode,
+    worker: &str,
+    target: &str,
+    share: bool,
+) -> Result<ReviewRoute, legion_protocol::ErrorCode> {
+    let route = review_route(mode, worker, Some(target), share, 1)?
+        .ok_or(legion_protocol::ErrorCode::InvalidRequest)?;
+    crate::adapters::check(route.adapter(), Capability::CycleCoordinator, route.model())?;
+    Ok(route)
+}
+
 /// Check the route before claiming a job and again in the subprocess.
 pub fn review_route(
     mode: &Mode,
