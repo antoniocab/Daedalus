@@ -296,6 +296,8 @@ The design supports a default per project and an override per task. OpenCode Go 
 
 > If the goat serves an LLM, it can join the team.
 
+In the mockup, select **OpenCode Go**, choose **Cabra 🐐**, and enable **Permitir que el coordinador también trabaje** to compare how tasks are assigned. The graph keeps the decisions even after the goat heads back up the mountain. The simulation runs locally without credentials or model calls. [Interactive mockup (Spanish)](Mapa.html)
+
 ### Compatible API with local Ollama
 
 The `api` adapter uses [Chat Completions](https://docs.ollama.com/api/openai-compatibility) for persistent chat and fixed cycles. It delivers one final message per request. Models must follow the JSON contract to assign work, suggest edits or review a patch. Legion runs the checks and waits for human approval. The adapter grants no shell or tool access.
@@ -305,6 +307,9 @@ Set these variables in the process running the CLI or before starting the host. 
 ```sh
 export LEGION_API_BASE_URL=http://127.0.0.1:11434/v1
 unset LEGION_API_KEY_FILE LEGION_API_STOP
+export LEGION_LOCAL_TIMEOUT_SECS=600
+export LEGION_API_MAX_TOKENS=4096
+export LEGION_API_REPORT_USAGE=1
 export LEGION_API_STOP='<|content_model_end_sampling|>'
 MODEL='hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'
 ./target/release/legion providers api --check
@@ -316,9 +321,27 @@ To reuse the connection, run `legion mode team --coordinator api --participate` 
 
 A local test with Inkling 2 Mini UD-Q2_K_XL used one endpoint for all three roles. Legion verified a one-line Rust correction in a temporary copy and left the original untouched. Repeating the task with the same idempotency key reused the proposal.
 
-The base URL includes the version path. Legion appends `/chat/completions`. HTTP is restricted to loopback. For a remote HTTPS endpoint, optionally set `LEGION_API_KEY_FILE` to an absolute path outside the repository (mode 600 on Unix) containing the bearer token. No key is auto-discovered. The passive check validates configuration only. Requests have a 180-second timeout and ask for at most 2,048 output tokens.
+The base URL includes the version path. Legion appends `/chat/completions`. HTTP is restricted to loopback. For a remote HTTPS endpoint, optionally set `LEGION_API_KEY_FILE` to an absolute path outside the repository (mode 600 on Unix) containing the bearer token. No key is auto-discovered. The passive check validates configuration only. Remote requests time out after 180 seconds.
 
-In the mockup, select **OpenCode Go**, choose **Cabra 🐐**, and enable **Permitir que el coordinador también trabaje** to compare how tasks are assigned. The graph keeps the decisions even after the goat heads back up the mountain. The simulation runs locally without credentials or model calls. [Interactive mockup (Spanish)](Mapa.html)
+**Output budget.** Set `LEGION_API_MAX_TOKENS` to request 1–131072 output tokens per call (default 2048). This changes the Chat Completions budget for chat and all fixed-cycle roles. The server may enforce a smaller limit. The context window must also accommodate the prompt. Set `LEGION_API_REPORT_USAGE=1` to print the input and output counts returned by the provider on stderr in standalone CLI mode.
+
+**Local resource limits.** For loopback endpoints, `LEGION_LOCAL_TIMEOUT_SECS` sets the timeout per request (1–3600 seconds, default 600). The host still limits each worker to one hour. A user can run one local API turn or cycle at a time across Legion processes. A second request fails immediately. Other applications and remote APIs are independent.
+
+For Ollama on port 11434 under `/v1`, Legion sends [the unload request](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately) when a turn or cycle finishes, including ordinary failures, and before switching models. Set `LEGION_OLLAMA_UNLOAD=0` to keep models warm or `1` for another local Ollama port. This affects the model shared with other clients. Forced process termination or an unreachable server can prevent cleanup. Check with `ollama ps`.
+
+### D-013 · Can one model fix pagination?
+
+Legion gave the same model three jobs on a [historical copy of the Rust pilot](https://github.com/antoniocab/Daedalus/tree/df3eb4a/piloto/d013). It planned the fix, edited two files and reviewed the verified diff. All three tests failed at the start. The tests were read-only.
+
+| Model and route | Outcome |
+| --- | --- |
+| Qwen4-35B-A3B via Ollama on Proxmox | With graph recall, the second attempt passed all three tests and four checks, including Clippy. The cycle took 235 seconds and stopped for human approval. |
+| Inkling 2 Mini Q2 via local Ollama | Clippy rejected the first patch. The second attempt was interrupted. |
+| Haiku 5.5 via OpenCode Go | Passed on the first attempt in 20 seconds using an experimental CLI build with OpenCode enabled as executor. |
+
+Qwen's first cycle without recall ended on `clippy::manual_is_multiple_of`. On the next run, `--recall paginas` retrieved that diagnostic. The plan cited it, the first edit response failed JSON validation, and the retry used `div_ceil`. Five requests produced 6,073 output tokens in total. The largest used 1,869 of the 4,096 allowed per request. These individual runs cannot establish the effect of recall or a larger budget.
+
+Legion ran on the Mac and reached Ollama through a temporary SSH tunnel. For a similar setup, point `LEGION_API_BASE_URL` at the forwarded loopback port with the `/v1` suffix, set `LEGION_OLLAMA_UNLOAD=1`, unset `LEGION_API_STOP` and use the exact model ID from your server. [Pilot procedure in Spanish](piloto/CICLO.md#d-013).
 
 ## What Legion will remember
 

@@ -13,19 +13,69 @@ fn endpoint(base: &str) -> Result<Uri> {
         !host.is_empty()
             && !base.contains(['@', '?', '#', '\\'])
             && (uri.scheme_str() == Some("https")
-                || (uri.scheme_str() == Some("http")
-                    && matches!(host, "127.0.0.1" | "localhost" | "[::1]"))),
+                || (uri.scheme_str() == Some("http") && local_host(host))),
         "Usa HTTPS o HTTP local, sin credenciales ni parámetros"
     );
     Ok(uri)
 }
 
+fn local_host(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+fn policy(url: &Uri, seconds: Option<&str>, unload: Option<&str>) -> Result<(u64, Option<Uri>)> {
+    if !local_host(url.host().unwrap_or_default()) {
+        return Ok((180, None));
+    }
+    let timeout = seconds
+        .unwrap_or("600")
+        .parse::<u64>()
+        .ok()
+        .filter(|s| (1..=3600).contains(s))
+        .ok_or_else(|| anyhow!("LEGION_LOCAL_TIMEOUT_SECS requiere entre 1 y 3600 segundos"))?;
+    let enabled = match unload {
+        None => url.port_u16() == Some(11434) && url.path() == "/v1/chat/completions",
+        Some("1") => true,
+        Some("0") => false,
+        _ => bail!("LEGION_OLLAMA_UNLOAD requiere 0 o 1"),
+    };
+    let endpoint = if enabled {
+        let mut parts = url.clone().into_parts();
+        parts.path_and_query = Some("/api/generate".parse()?);
+        Some(Uri::from_parts(parts)?)
+    } else {
+        None
+    };
+    Ok((timeout, endpoint))
+}
+fn output_limit(value: Option<&str>) -> Result<u32> {
+    let raw = value.unwrap_or("2048");
+    ensure!(
+        raw.bytes().all(|c| c.is_ascii_digit()),
+        "LEGION_API_MAX_TOKENS requiere un entero positivo"
+    );
+    raw.parse::<u32>()
+        .ok()
+        .filter(|n| (1..=131072).contains(n))
+        .ok_or_else(|| anyhow!("LEGION_API_MAX_TOKENS requiere entre 1 y 131072 tokens"))
+}
+
 struct Config {
+    max_tokens: u32,
+    local: bool,
+    timeout: u64,
+    unload: Option<Uri>,
     url: Uri,
     token: Option<String>,
     stop: Option<String>,
 }
 fn config() -> Result<Config> {
+    let limit = env::var_os("LEGION_API_MAX_TOKENS")
+        .map(|v| {
+            v.into_string()
+                .map_err(|_| anyhow!("LEGION_API_MAX_TOKENS inválido"))
+        })
+        .transpose()?;
+    let max_tokens = output_limit(limit.as_deref())?;
     let stop = env::var_os("LEGION_API_STOP")
         .map(|s| {
             s.into_string()
@@ -67,7 +117,21 @@ fn config() -> Result<Config> {
             Ok(format!("Bearer {}", s.trim()))
         })
         .transpose()?;
-    Ok(Config { url, token, stop })
+    let local = local_host(url.host().unwrap_or_default());
+    let (timeout, unload) = policy(
+        &url,
+        env::var("LEGION_LOCAL_TIMEOUT_SECS").ok().as_deref(),
+        env::var("LEGION_OLLAMA_UNLOAD").ok().as_deref(),
+    )?;
+    Ok(Config {
+        max_tokens,
+        url,
+        token,
+        stop,
+        local,
+        timeout,
+        unload,
+    })
 }
 
 pub fn configured() -> bool {
@@ -76,6 +140,7 @@ pub fn configured() -> bool {
 
 #[derive(Deserialize)]
 struct Completion {
+    usage: Option<serde_json::Value>,
     choices: Vec<Choice>,
 }
 #[derive(Deserialize)]
@@ -94,15 +159,35 @@ struct Message {
 fn decode(bytes: &[u8]) -> Result<String> {
     let response: Completion =
         serde_json::from_slice(bytes).map_err(|_| anyhow!("Respuesta de API incompatible"))?;
+    if env::var("LEGION_API_REPORT_USAGE").as_deref() == Ok("1")
+        && let Some(usage) = response.usage
+    {
+        let count = |field: &str| {
+            usage[field]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "?".to_owned())
+        };
+        eprintln!(
+            "API · tokens de entrada {} · salida {}",
+            count("prompt_tokens"),
+            count("completion_tokens")
+        );
+    }
     let [choice]: [Choice; 1] = response
         .choices
         .try_into()
         .map_err(|_| anyhow!("Se esperaba una respuesta"))?;
     let m = choice.message;
-    ensure!(
-        choice.finish_reason == "stop",
-        "La API no completó la generación"
-    );
+    match choice.finish_reason.as_str() {
+        "stop" => {}
+        "length" => bail!(
+            "Respuesta truncada por el límite de tokens de salida o de contexto (finish_reason=length)"
+        ),
+        "content_filter" => bail!("El proveedor filtró la respuesta"),
+        "tool_calls" | "function_call" => bail!("La API solicitó herramientas no habilitadas"),
+        _ => bail!("La API no completó la generación"),
+    }
     ensure!(
         !m.content.trim().is_empty(),
         "La API devolvió texto vacío. Revisa la plantilla y las secuencias de parada"
@@ -119,44 +204,166 @@ fn decode(bytes: &[u8]) -> Result<String> {
     Ok(m.content)
 }
 
-pub fn ask(model: &str, prompt: &str) -> Result<String> {
-    let Config { url, token, stop } = config()?;
-    let agent = ureq::Agent::config_builder()
+fn agent(timeout: u64) -> ureq::Agent {
+    ureq::Agent::config_builder()
         .max_redirects(0)
         .proxy(None)
-        .timeout_global(Some(Duration::from_secs(180)))
+        .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
-        .new_agent();
-    let mut request = agent.post(url).header("Content-Type", "application/json");
-    if let Some(value) = token {
-        request = request.header("Authorization", value);
+        .new_agent()
+}
+fn request_error(err: ureq::Error, timeout: u64) -> anyhow::Error {
+    match err {
+        ureq::Error::Timeout(_) => anyhow!("Tiempo de espera agotado tras {timeout} s en la API"),
+        ureq::Error::Io(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            anyhow!("Tiempo de espera agotado tras {timeout} s en la API")
+        }
+        _ => anyhow!("No se pudo completar la petición API"),
     }
-    let mut body = serde_json::json!({"model":model,"messages":[{"role":"user","content":prompt}],"stream":false,"max_tokens":2048});
-    if let Some(stop) = stop {
-        body["stop"] = serde_json::json!([stop]);
+}
+
+// One lease for a whole chat turn or fixed cycle, including validation and retries.
+pub struct Session {
+    config: Config,
+    _lease: Option<fs::File>,
+    active: Option<String>,
+}
+impl Session {
+    pub fn open() -> Result<Self> {
+        let config = config()?;
+        let lease = if config.local {
+            let home =
+                env::home_dir().ok_or_else(|| anyhow!("No se encontró la carpeta personal"))?;
+            let file = crate::profile::open_lock(&home.join(".legion-local-api.lock"))?;
+            match file.try_lock() {
+                Ok(()) => Some(file),
+                Err(fs::TryLockError::WouldBlock) => {
+                    bail!("Ya hay una tarea de API local en curso. Espera a que termine.")
+                }
+                Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+            }
+        } else {
+            None
+        };
+        Ok(Self {
+            config,
+            _lease: lease,
+            active: None,
+        })
     }
-    let mut response = match request.send(body.to_string().as_bytes()) {
-        Ok(r) => r,
-        Err(ureq::Error::StatusCode(code)) => bail!("API HTTP {code}"),
-        Err(_) => bail!("No se pudo completar la petición API"),
-    };
-    ensure!(
-        response.status().is_success(),
-        "API HTTP {}",
-        response.status().as_u16()
-    );
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(2_097_152)
-        .read_to_vec()
-        .map_err(|_| anyhow!("Respuesta inválida o demasiado grande"))?;
-    decode(&bytes)
+    fn unload(&mut self) -> Result<()> {
+        let (Some(model), Some(url)) = (&self.active, &self.config.unload) else {
+            return Ok(());
+        };
+        let body = serde_json::json!({"model":model,"keep_alive":0,"stream":false});
+        let response = agent(15)
+            .post(url.clone())
+            .header("Content-Type", "application/json")
+            .send(body.to_string().as_bytes())
+            .map_err(|_| anyhow!("Ollama no confirmó la liberación del modelo"))?;
+        ensure!(
+            response.status().is_success(),
+            "Ollama rechazó la liberación del modelo"
+        );
+        self.active = None;
+        Ok(())
+    }
+    pub fn ask(&mut self, model: &str, prompt: &str) -> Result<String> {
+        if self.config.unload.is_some() && self.active.as_deref() != Some(model) {
+            self.unload()?;
+            self.active = Some(model.to_owned());
+        }
+        let Config {
+            url,
+            token,
+            stop,
+            timeout,
+            ..
+        } = &self.config;
+        let agent = agent(*timeout);
+        let mut request = agent
+            .post(url.clone())
+            .header("Content-Type", "application/json");
+        if let Some(value) = token {
+            request = request.header("Authorization", value.as_str());
+        }
+        let mut body = serde_json::json!({"model":model,"messages":[{"role":"user","content":prompt}],"stream":false,"max_tokens":self.config.max_tokens});
+        if let Some(stop) = stop {
+            body["stop"] = serde_json::json!([stop]);
+        }
+        let mut response = match request.send(body.to_string().as_bytes()) {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(code)) => bail!("API HTTP {code}"),
+            Err(err) => return Err(request_error(err, *timeout)),
+        };
+        ensure!(
+            response.status().is_success(),
+            "API HTTP {}",
+            response.status().as_u16()
+        );
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(2_097_152)
+            .read_to_vec()
+            .map_err(|err| request_error(err, *timeout))?;
+        decode(&bytes)
+    }
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Err(e) = self.unload() {
+            eprintln!("Aviso de Legion: {e}");
+        }
+    }
+}
+
+pub fn ask(model: &str, prompt: &str) -> Result<String> {
+    Session::open()?.ask(model, prompt)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn output_budget() {
+        assert_eq!(output_limit(None).unwrap(), 2048);
+        for n in [1, 4096, 131072] {
+            assert_eq!(output_limit(Some(&n.to_string())).unwrap(), n);
+        }
+        for bad in ["", "-1", "0", "+5", " 20", "1.5", "131073", "4294967296"] {
+            assert!(output_limit(Some(bad)).is_err());
+        }
+    }
+    #[test]
+    fn local_policy() {
+        let url = endpoint("http://127.0.0.1:11434/v1").unwrap();
+        assert_eq!(
+            policy(&url, None, None).unwrap(),
+            (
+                600,
+                Some("http://127.0.0.1:11434/api/generate".parse().unwrap())
+            )
+        );
+        assert_eq!(policy(&url, Some("720"), Some("0")).unwrap(), (720, None));
+        for bad in ["0", "3601", "-1", "bad"] {
+            assert!(policy(&url, Some(bad), None).is_err());
+        }
+        assert!(policy(&url, None, Some("yes")).is_err());
+        assert_eq!(
+            policy(
+                &endpoint("https://example.com/v1").unwrap(),
+                Some("720"),
+                Some("1")
+            )
+            .unwrap(),
+            (180, None)
+        );
+        assert_eq!(
+            policy(&endpoint("http://localhost:9000/v1").unwrap(), None, None).unwrap(),
+            (600, None)
+        );
+    }
     #[test]
     fn restrict_destinations() {
         for base in [
@@ -196,6 +403,6 @@ mod tests {
                 .is_err()
             );
         }
-        assert!(decode(br#"{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"partial"}}]}"#).is_err());
+        assert!(decode(br#"{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"partial"}}]}"#).unwrap_err().to_string().contains("finish_reason=length"));
     }
 }

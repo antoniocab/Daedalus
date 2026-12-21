@@ -288,6 +288,8 @@ Puedes guardar la elección por proyecto o cambiarla para un solo encargo. Con O
 
 > Si la cabra te sirve un LLM, bienvenida al equipo.
 
+En la [maqueta interactiva](Mapa.html), pulsa **OpenCode Go** y elige **Cabra 🐐**. Activa **Permitir que el coordinador también trabaje** y compara el reparto. La cabra puede dirigir la reunión y luego ponerse a picar código. El grafo conserva las decisiones aunque la cabra se vaya al monte. Es una simulación local, sin credenciales ni llamadas a modelos.
+
 ### API compatible con Ollama local
 
 El adaptador `api` usa [Chat Completions](https://docs.ollama.com/api/openai-compatibility) para el chat persistente y los ciclos fijos. Entrega un mensaje final por petición. Para repartir tareas, proponer cambios o revisar un parche, el modelo debe respetar el contrato JSON. Legion ejecuta las comprobaciones y espera tu aprobación. El adaptador carece de acceso a herramientas y terminal.
@@ -297,6 +299,9 @@ Configura estas variables en la CLI o antes de arrancar el host. Sustituye `<UUI
 ```sh
 export LEGION_API_BASE_URL=http://127.0.0.1:11434/v1
 unset LEGION_API_KEY_FILE LEGION_API_STOP
+export LEGION_LOCAL_TIMEOUT_SECS=600
+export LEGION_API_MAX_TOKENS=4096
+export LEGION_API_REPORT_USAGE=1
 export LEGION_API_STOP='<|content_model_end_sampling|>'
 MODEL='hf.co/unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL'
 ./target/release/legion providers api --check
@@ -308,9 +313,27 @@ Para reutilizar la conexión, ejecuta `legion mode team --coordinator api --part
 
 En una prueba local con Inkling 2 Mini UD-Q2_K_XL, una conexión cubrió los tres roles. Legion verificó una corrección de una línea de Rust en una copia temporal y conservó el original. Al repetir la tarea con la misma clave de idempotencia recuperó la propuesta.
 
-Incluye la versión en la URL base. Legion añade `/chat/completions`. HTTP solo se admite en la máquina local. Para HTTPS remoto puedes indicar en `LEGION_API_KEY_FILE` la ruta absoluta a un archivo externo al repositorio (permisos 600 en Unix) con la clave Bearer. Legion no busca claves automáticamente. La comprobación pasiva solo valida la configuración. Cada petición tiene un límite de 180 segundos y solicita hasta 2048 tokens de salida.
+Incluye la versión en la URL base. Legion añade `/chat/completions`. HTTP solo se admite en la máquina local. Para HTTPS remoto puedes indicar en `LEGION_API_KEY_FILE` la ruta absoluta a un archivo externo al repositorio (permisos 600 en Unix) con la clave Bearer. Legion no busca claves automáticamente. La comprobación pasiva solo valida la configuración. Las llamadas remotas tienen un límite de 180 segundos.
 
-En la [maqueta interactiva](Mapa.html), pulsa **OpenCode Go** y elige **Cabra 🐐**. Activa **Permitir que el coordinador también trabaje** y compara el reparto. La cabra puede dirigir la reunión y luego ponerse a picar código. El grafo conserva las decisiones aunque la cabra se vaya al monte. Es una simulación local, sin credenciales ni llamadas a modelos.
+**Presupuesto de salida.** Usa `LEGION_API_MAX_TOKENS` para solicitar entre 1 y 131072 tokens de salida por petición (2048 por defecto). El valor se aplica al chat y a todos los roles de ciclos fijos mediante Chat Completions. El servidor puede imponer un límite menor. El prompt también ocupa espacio en la ventana de contexto. Con `LEGION_API_REPORT_USAGE=1`, la CLI sin host imprime por stderr los conteos de entrada y salida que devuelve el proveedor.
+
+**Recursos locales.** En conexiones de bucle local, `LEGION_LOCAL_TIMEOUT_SECS` fija el tiempo por petición (1–3600 segundos, 600 por defecto). El host conserva el máximo de una hora por proceso de trabajo. Legion admite un turno o ciclo de API local por usuario entre todos sus procesos. Si hay otro activo, rechaza la petición de inmediato. Las demás aplicaciones y las API remotas funcionan de forma independiente.
+
+Para Ollama en el puerto 11434 con ruta `/v1`, Legion [solicita liberar el modelo](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately) al terminar el turno o ciclo, incluso si falla, y antes de cambiar de modelo. Usa `LEGION_OLLAMA_UNLOAD=0` para mantenerlo en memoria o `1` para otro puerto local de Ollama. Esto afecta al modelo compartido con otros clientes. Si el proceso termina por la fuerza o el servidor deja de responder, la liberación puede fallar. Compruébala con `ollama ps`.
+
+### D-013 · ¿Puede un solo modelo corregir la paginación?
+
+Legion asignó tres tareas al mismo modelo en una [copia histórica del piloto de Rust](https://github.com/antoniocab/Daedalus/tree/df3eb4a/piloto/d013). El modelo planificó la solución, modificó dos archivos y revisó el diff verificado. Las tres pruebas fallaban al inicio y eran de solo lectura.
+
+| Modelo y conexión | Resultado |
+| --- | --- |
+| Qwen4-35B-A3B mediante Ollama en Proxmox | Con memoria del grafo, el segundo intento superó las tres pruebas y las cuatro comprobaciones, incluido Clippy. El ciclo tardó 235 segundos y quedó pendiente de aprobación humana. |
+| Inkling 2 Mini Q2 mediante Ollama local | Clippy rechazó el primer parche. El segundo intento se interrumpió. |
+| Haiku 5.5 mediante OpenCode Go | Superó las pruebas al primer intento en 20 segundos con una compilación experimental de la CLI que habilitaba OpenCode como ejecutor. |
+
+El primer ciclo de Qwen sin memoria terminó con el aviso `clippy::manual_is_multiple_of`. En el siguiente, `--recall paginas` recuperó ese diagnóstico. El plan lo citó, la primera propuesta falló la validación JSON y el reintento usó `div_ceil`. Las cinco peticiones sumaron 6073 tokens de salida. La mayor usó 1869 de los 4096 permitidos por petición. Estos ensayos aislados no permiten atribuir el resultado a la memoria ni al aumento del límite.
+
+Legion se ejecutó en el Mac y accedió a Ollama por un túnel SSH temporal. Para reproducir la conexión, apunta `LEGION_API_BASE_URL` al puerto local del túnel con el sufijo `/v1`, configura `LEGION_OLLAMA_UNLOAD=1`, elimina `LEGION_API_STOP` del entorno y usa el identificador exacto del modelo del servidor. [Procedimiento del piloto](piloto/CICLO.md#d-013).
 
 ## Qué recordará Legion
 

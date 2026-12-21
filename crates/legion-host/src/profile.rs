@@ -114,7 +114,7 @@ pub(crate) fn normalize(db: &Path) -> Result<PathBuf> {
     }
 }
 
-fn open_lock(path: &Path) -> Result<File> {
+pub(crate) fn open_lock(path: &Path) -> Result<File> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => bail!(
             "el archivo de bloqueo no puede ser un enlace simbólico: {}",
