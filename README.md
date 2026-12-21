@@ -107,6 +107,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 ### Live review and provider versions
 
+**D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
+
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.
 
 **D-019.6 · Switch coordinators before review.** For a hosted team cycle without a separate reviewer, use `cycle pause ID` during execution. Wait for `paused`, then use `cycle switch ID --coordinator claude/sonnet --share-diff` with another eligible team member. Each command needs a fresh host run grant. The replacement reviews the verified diff, task and test summary once. The original plan stays local and applying still requires human approval. [Host workflow](piloto/IPC.md#d-0196).

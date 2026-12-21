@@ -46,7 +46,7 @@ fn read_event(reader: &mut impl BufRead) -> anyhow::Result<WorkerEvent> {
 pub(super) fn run(
     input: &[u8],
     cancel: &AtomicBool,
-    verified: impl FnMut(&legion::cycle::Checkpoint) -> anyhow::Result<()>,
+    verified: impl FnMut(&legion::cycle::Barrier) -> anyhow::Result<()>,
     progress: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<(String, Vec<legion::Edge>)> {
     supervise(
@@ -77,7 +77,7 @@ fn supervise(
     mode: &str,
     input: &[u8],
     cancelled: impl Fn() -> bool,
-    mut verified: impl FnMut(&legion::cycle::Checkpoint) -> anyhow::Result<()>,
+    mut verified: impl FnMut(&legion::cycle::Barrier) -> anyhow::Result<()>,
     mut progress: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<(String, Vec<legion::Edge>)> {
     let started = Instant::now();
@@ -115,7 +115,7 @@ fn supervise(
             let event = read_event(&mut reader);
             let more = matches!(
                 event,
-                Ok(WorkerEvent::Progress(_) | WorkerEvent::Verified(_))
+                Ok(WorkerEvent::Progress(_) | WorkerEvent::Barrier(_))
             );
             if tx.send(event).is_err() || !more {
                 break;
@@ -141,7 +141,7 @@ fn supervise(
         }
         match rx.recv_timeout(POLL_INTERVAL) {
             Ok(event) => match event? {
-                WorkerEvent::Verified(point) => {
+                WorkerEvent::Barrier(point) => {
                     verified(&point)?;
                     stdin.write_all(&[1])?;
                 }

@@ -60,12 +60,102 @@ impl Store {
     pub fn cycle_label(&self, id: i64, state: State) -> Result<String> {
         Ok(self.db.query_row("SELECT substr(objective,9) FROM goals WHERE project=? AND id=? AND state=? AND kind='cycle' AND objective LIKE 'host-v1:%'",params![self.project,id,state.name()],|r|r.get(0)).map_err(|_|CycleError::NotActive)?)
     }
+    pub fn delegation_policy(&self) -> Result<String> {
+        Ok(self.db.query_row(
+            "SELECT COALESCE((SELECT mode FROM delegation_policy WHERE project=?),'manual')",
+            [&self.project],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn set_delegation_policy(&self, mode: &str) -> Result<()> {
+        ensure!(
+            matches!(mode, "auto" | "manual" | "propose"),
+            "Política inválida"
+        );
+        self.db.execute(
+            "INSERT OR REPLACE INTO delegation_policy(project,mode) VALUES(?,?)",
+            params![self.project, mode],
+        )?;
+        Ok(())
+    }
+    pub fn stage_cycle(
+        &mut self,
+        id: i64,
+        point: &crate::subtasks::Stage,
+        hold: bool,
+    ) -> Result<bool> {
+        self.cycle_label(id, State::Running)?;
+        let tx = self.db.transaction()?;
+        let pause = hold
+            || tx
+                .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='requested'")?
+                .exists([id])?;
+        tx.execute(
+            "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase,payload) VALUES(?,?,?)",
+            params![
+                id,
+                if pause { "split" } else { "working" },
+                serde_json::to_string(point)?
+            ],
+        )?;
+        let msg = format!(
+            "Subtareas completadas {:?} de {}",
+            point.completed,
+            point.plan.tasks.len()
+        );
+        if pause {
+            transitions::transition(
+                &tx,
+                &self.project,
+                id,
+                State::Running,
+                State::Paused,
+                &format!("{msg} · pendiente de cycle continue"),
+            )?;
+        } else {
+            transitions::record(&tx, &self.project, id, State::Running, &msg)?;
+        }
+        tx.commit()?;
+        Ok(pause)
+    }
+    pub fn staged_cycle(&self, id: i64) -> Result<crate::subtasks::Stage> {
+        self.cycle_label(id, State::Paused)?;
+        let data: String = self
+            .db
+            .query_row(
+                "SELECT payload FROM cycle_checkpoints WHERE goal=? AND phase='split'",
+                [id],
+                |r| r.get(0),
+            )
+            .map_err(|_| CycleError::NotActive)?;
+        Ok(serde_json::from_str(&data)?)
+    }
+    pub fn continue_cycle(&mut self, id: i64) -> Result<()> {
+        let tx = self.db.transaction()?;
+        ensure!(
+            tx.execute(
+                "UPDATE cycle_checkpoints SET phase='working' WHERE goal=? AND phase='split'",
+                [id]
+            )? == 1,
+            CycleError::NotActive
+        );
+        transitions::transition(
+            &tx,
+            &self.project,
+            id,
+            State::Paused,
+            State::Running,
+            "Reparto autorizado",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn pause_before_review(&mut self, id: i64) -> Result<()> {
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
         ensure!(
             tx.execute(
-                "INSERT OR IGNORE INTO cycle_checkpoints(goal,phase) VALUES(?,'requested')",
+                "INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,'requested') ON CONFLICT(goal) DO UPDATE SET phase='requested' WHERE phase='working'",
                 [id]
             )? == 1,
             CycleError::NotActive
@@ -168,7 +258,7 @@ impl Store {
     }
     pub fn cancel_host_cycle(&mut self, id: i64) -> Result<()> {
         let tx = self.db.transaction()?;
-        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase='paused')")?.exists(params![self.project,id])? {
+        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split'))")?.exists(params![self.project,id])? {
             transitions::transition(&tx,&self.project,id,State::Paused,State::Cancelled,"Cancelado por el usuario")?;
             tx.commit()?; return Ok(())
         }
@@ -371,6 +461,21 @@ mod tests {
         store.recover_host_cycles()?;
         assert!(store.select_project(project)?);
         Ok(store)
+    }
+
+    #[test]
+    fn delegation_policy_is_project_local_and_manual_by_default() -> Result<()> {
+        let a = tempfile::tempdir()?;
+        let b = tempfile::tempdir()?;
+        let db = a.path().join("db");
+        let store = Store::open(&db, a.path())?;
+        assert_eq!(store.delegation_policy()?, "manual");
+        store.set_delegation_policy("auto")?;
+        assert!(store.set_delegation_policy("unknown").is_err());
+        drop(store);
+        assert_eq!(Store::open(&db, b.path())?.delegation_policy()?, "manual");
+        assert_eq!(Store::open(&db, a.path())?.delegation_policy()?, "auto");
+        Ok(())
     }
 
     #[test]

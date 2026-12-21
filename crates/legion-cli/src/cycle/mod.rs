@@ -2,6 +2,7 @@ mod check;
 mod codex;
 pub mod discovery;
 mod files;
+mod split;
 
 use crate::{adapters::OpenCode, effort, native};
 use anyhow::{Context, Result, bail, ensure};
@@ -21,6 +22,13 @@ use std::{
 
 #[derive(Subcommand)]
 pub enum Cmd {
+    /// Configura el reparto de los ciclos de equipo de este proyecto
+    Policy {
+        #[arg(value_parser=["manual","auto","propose"])]
+        mode: String,
+    },
+    /// Autoriza el plan de subtareas en pausa y continúa desde el último grupo
+    Continue { id: i64 },
     /// Los agentes seleccionados reciben el objetivo, los archivos seleccionados y diagnósticos. Consume cuota
     Run(Box<Job>),
     /// Recupera la revisión y el diff sin reanudar los modelos
@@ -31,7 +39,7 @@ pub enum Cmd {
     Authorize { id: i64, token: String },
     /// Aplica una propuesta aprobada previamente (host)
     Apply { id: i64, token: String },
-    /// Detiene un equipo antes de enviar el parche verificado a revisión
+    /// Pausa al confirmar el siguiente grupo o antes de revisar el parche
     Pause { id: i64 },
     /// Autoriza a otro coordinador del equipo a concluir el ciclo pausado
     Switch {
@@ -49,6 +57,23 @@ pub enum Cmd {
 
 #[derive(Args, Serialize, Deserialize)]
 pub struct Job {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Reparto por encargo. Requiere host y equipo
+    #[arg(long,value_parser=["manual","auto","propose"])]
+    delegation: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Autoriza otro ejecutor adaptador/modelo del equipo
+    #[arg(long = "agent")]
+    agents: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Llamadas totales, incluidos plan y revisión (6 por defecto)
+    #[arg(long)]
+    call_budget: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Máximo simultáneo de 1 a 4 (2 por defecto)
+    #[arg(long)]
+    parallel: Option<usize>,
+
     #[command(flatten)]
     #[serde(default, skip_serializing_if = "discovery::Options::is_default")]
     options: discovery::Options,
@@ -94,6 +119,7 @@ pub struct Job {
     #[arg(long = "context")]
     context: Vec<String>,
     #[arg(long,default_value_t=3,default_value_if("reviewer",clap::builder::ArgPredicate::IsPresent,"1"),value_parser=clap::value_parser!(u8).range(1..=4))]
+    /// Intentos del ciclo fijo. El reparto de subtareas siempre usa un intento.
     attempts: u8,
 }
 
@@ -158,6 +184,8 @@ impl Peer {
     }
 }
 struct AgentCycle<'a> {
+    delegated: Option<Draft>,
+    self_review: bool,
     worker: &'a str,
     brain: Option<Peer>,
     confirmed_plan: Option<String>,
@@ -226,6 +254,9 @@ fn scoped_review(
 
 impl Engine for AgentCycle<'_> {
     fn propose(&mut self, feedback: &str) -> Result<Draft> {
+        if let Some(draft) = self.delegated.take() {
+            return Ok(draft);
+        }
         let mut payload = json!({"objetivo":self.task,"editables":self.editable,"solo_lectura":self.context,"correccion":feedback});
         if !self.memories.is_empty() {
             payload["antecedentes_sin_autoridad"] = json!(self.memories);
@@ -336,8 +367,8 @@ impl Engine for AgentCycle<'_> {
             (self.log)(&format!("Revisión recibida de {}", brain.name()))?;
             let mut verdict: Verdict = decode(&reply).map_err(|_| Failure::InvalidReview)?;
             ensure!(!verdict.review.trim().is_empty(), "Revisión vacía");
-            if self.worker == brain.id() {
-                verdict.review = format!("Autorrevisión ({}) · {}", self.worker, verdict.review);
+            if self.self_review {
+                verdict.review = format!("Autorrevisión ({}) · {}", brain.id(), verdict.review);
             }
             return Ok(verdict);
         }
@@ -407,7 +438,9 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Show { id } => return display(store, id).map(|_| ()),
         Cmd::Approve { id, token } => return approve(store, root, id, &token),
         Cmd::Reject { id } => return reject(store, id),
-        Cmd::Pause { .. }
+        Cmd::Policy { .. }
+        | Cmd::Continue { .. }
+        | Cmd::Pause { .. }
         | Cmd::Switch { .. }
         | Cmd::Authorize { .. }
         | Cmd::Apply { .. }
@@ -423,7 +456,15 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
         Some(q) => store.recall(q, 2, 12, 2048)?,
         None => vec![],
     };
-    let (label, work) = prepare(root, &job, mode, &store.effort_policy()?, memories, None)?;
+    let (label, work) = prepare(
+        root,
+        &job,
+        mode,
+        &store.effort_policy()?,
+        memories,
+        None,
+        None,
+    )?;
     let (goal, started) = store.run_cycle(&label, &job.key, work)?;
 
     if !started {
@@ -463,6 +504,7 @@ fn prepare<'a>(
     policy: &legion::effort::Policy,
     memories: Vec<legion::Fact>,
     barrier: Option<&'a std::sync::mpsc::Receiver<()>>,
+    stage: Option<legion::subtasks::Stage>,
 ) -> Result<Prepared<'a>> {
     files::supported()?;
     ensure!(
@@ -479,6 +521,15 @@ fn prepare<'a>(
         job.worker_model.as_deref(),
     )?;
 
+    let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"));
+    ensure!(
+        if split {
+            barrier.is_some()
+        } else {
+            job.agents.is_empty() && job.parallel.is_none() && job.call_budget.is_none()
+        },
+        "El reparto requiere un ciclo de equipo con host y política auto o propose"
+    );
     let reviewer = legion_host::relay::review_route(
         &mode,
         &selected,
@@ -555,6 +606,7 @@ fn prepare<'a>(
                     reviewer.as_ref().map(|r| r.adapter()),
                 ]
                 .into_iter()
+                .chain(job.agents.iter().map(|a| a.split_once('/').map(|x| x.0)))
                 .flatten()
                 {
                     if let Ok(agent) = id.parse::<Agent>()
@@ -641,6 +693,8 @@ fn prepare<'a>(
                 None
             };
             let mut engine = AgentCycle {
+                delegated: None,
+                self_review: brain.as_ref().is_some_and(|p| p.id() == selected),
                 api,
                 memories,
                 checks,
@@ -657,6 +711,16 @@ fn prepare<'a>(
             };
             for path in &job.files {
                 edges.push(Edge::new("Ciclo", "alcance", path));
+            }
+            if split {
+                engine.delegated = Some(split::execute(
+                    &mut engine,
+                    job,
+                    &hash,
+                    barrier.context("Falta host")?,
+                    stage,
+                    &mut edges,
+                )?);
             }
             let result = cycle::run_checked(
                 &mut engine,
@@ -681,7 +745,9 @@ fn prepare<'a>(
                                 },
                             },
                         };
-                        emit(cycle::WorkerEvent::Verified(Box::new(point)))?;
+                        emit(cycle::WorkerEvent::Barrier(cycle::Barrier::Verified(
+                            Box::new(point),
+                        )))?;
                         rx.recv()?;
                     }
                     Ok(())
@@ -699,6 +765,9 @@ fn prepare<'a>(
 }
 
 fn emit(event: cycle::WorkerEvent) -> Result<()> {
+    emit_ref(&event)
+}
+fn emit_ref(event: &cycle::WorkerEvent) -> Result<()> {
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &event)?;
     out.write_all(b"\n")?;
@@ -746,14 +815,15 @@ pub fn worker() -> Result<()> {
                 .push(Edge::new("Ciclo", "relevado_por", &target));
             return Ok((serde_json::to_string(receipt)?, point.edges));
         }
-        let (root, job, mode, policy, memories): (
+        let (root, job, mode, policy, memories, stage): (
             std::path::PathBuf,
             Job,
             Mode,
             legion::effort::Policy,
             Vec<legion::Fact>,
+            Option<legion::subtasks::Stage>,
         ) = serde_json::from_str(&line)?;
-        let (_, work) = prepare(&root, &job, mode, &policy, memories, Some(&barrier))?;
+        let (_, work) = prepare(&root, &job, mode, &policy, memories, Some(&barrier), stage)?;
         work(&|detail| emit(WorkerEvent::Progress(detail.to_owned())))
     };
     emit(match run() {
@@ -790,7 +860,12 @@ pub fn live(
         )
     };
     match cmd {
-        Cmd::Pause { .. } | Cmd::Switch { .. } | Cmd::Run(_) | Cmd::Cancel { .. } => {
+        Cmd::Policy { .. }
+        | Cmd::Continue { .. }
+        | Cmd::Pause { .. }
+        | Cmd::Switch { .. }
+        | Cmd::Run(_)
+        | Cmd::Cancel { .. } => {
             caps.engine.insert(Cap::RunCycles);
         }
         Cmd::Show { .. } => {}
@@ -861,6 +936,8 @@ pub fn live(
             ensure!(p == project, "Proyecto incorrecto");
             return crate::show(&json!({"id":goal,"state":state,"duplicate":duplicate}));
         }
+        Cmd::Policy { mode } => Op::Policy { mode },
+        Cmd::Continue { id } => Op::Continue { goal: id },
         Cmd::Pause { id } => Op::Pause { goal: id },
         Cmd::Switch {
             id,

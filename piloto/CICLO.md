@@ -135,3 +135,35 @@ En el segundo ciclo pasaron las tres pruebas y los cuatro comandos. Con el parch
 En el historial, `[invalid_json]` distingue el plan, las ediciones y la revisión. Solo los dos primeros admiten corrección automática si quedan intentos. Un equipo conserva el plan durante las correcciones del ejecutor. `[quota]`, `[timeout]`, `[context_exhausted]`, `[truncated]` e `[invalid_response]` detienen el ciclo. Los mensajes de las CLI se clasifican por señales conocidas. La causa de una salida truncada puede ser ambigua.
 
 En macOS, tras compilar el workspace, ejecuta `cargo test --locked -p legion-cli --test cycle malformed_edits_retry_only_executor_before_switch -- --ignored`. La secuencia esperada es una planificación, dos llamadas al ejecutor y una revisión tras el reinicio. El primer envío del ejecutor devuelve JSON inválido. Para las pruebas sin red de equipos parciales y del adaptador simulado, consulta [D-005 y D-006](README.md#d-005--la-prueba-de-la-cabra-).
+
+## D-020.1
+
+El reparto se activa en ciclos de equipo de [Legion Host](IPC.md). Cada operación de escritura requiere una credencial `run` nueva por stdin. Usa el mismo proyecto, perfil y base para todos los comandos. El chat ordinario, la ejecución directa y los ciclos con `--reviewer` separado conservan su funcionamiento.
+
+- `cycle policy manual` conserva el reparto fijo configurado y evita crear subagentes dinámicos. Es el valor inicial por proyecto.
+- `cycle policy propose` permite gastar una llamada de planificación. Comprueba en `history ID` el motivo, destinos, archivos y dependencias. Cuando aparezca `paused`, usa `cycle continue ID` para dar paso al reparto o `cycle cancel ID` para descartarlo.
+- `cycle policy auto` autoriza al coordinador a repartir los siguientes ciclos de equipo compatibles del proyecto. `--delegation manual|propose|auto` en `cycle run` tiene prioridad para ese encargo.
+
+Por ejemplo, con OpenCode como coordinador y Codex como ejecutor autorizado, para revisar primero el reparto de una copia de D-013 usa los siguientes argumentos tras las opciones globales de Legion. Las llamadas reales consumen cuota.
+
+```sh
+cycle run "Corrige la paginación en ambos módulos" --key paginacion-1 \
+  --file src/lib.rs --file src/paginas.rs --context tests/paginacion.rs \
+  --coordinator-model opencode-go/deepseek-v4.1-flash-fast \
+  --worker codex --worker-model gpt-6-luna \
+  --delegation propose --call-budget 5 --parallel 2
+```
+
+El destino 0 corresponde al ejecutor elegido. Se pueden autorizar hasta tres destinos adicionales del equipo con `--agent adaptador/modelo`, uno por opción. Cada uno puede recibir encargos y archivos editables elegidos por el coordinador dentro del alcance autorizado. El coordinador recibe el contexto seleccionado y puede incluir información en las instrucciones. No se envían automáticamente a los hijos el historial, los recuerdos ni archivos ajenos a su tarea. No pueden usar herramientas, delegar de nuevo ni aprobar cambios.
+
+El presupuesto admite de 3 a 10 llamadas, con 6 de inicio. Se reservan una para planificar y otra para revisar. Cada tarea restante consume una llamada de Legion. El número de llamadas no mide tokens ni la cuota que contabiliza cada proveedor. La concurrencia va de 1 a 4, inicialmente 2. La API genérica se ejecuta en solitario para respetar la reserva local. Se exige verificación automática y se realiza un único intento del árbol, incluso si se indicó `--attempts`.
+
+`cycle pause ID` pide una pausa en el siguiente punto de control. Si el historial indica reparto pendiente, `cycle continue ID` recupera el plan y las ediciones guardadas tras comprobar equipo, esfuerzo y base. Si el parche ya está verificado y espera coordinador, sigue [D-019.6](IPC.md#d-0196). Una caída durante una llamada en curso bloquea su repetición. Al terminar, usa `cycle show ID` para examinar la propuesta. Aplicarla requiere permisos independientes.
+
+Pruebas locales en macOS, con tres CLI simuladas y sin consumo de modelos
+
+```sh
+cargo build --workspace --locked
+cargo test --locked -p legion --lib subtasks
+cargo test --locked -p legion-cli --test cycle branches_ -- --ignored --test-threads=1
+```

@@ -323,6 +323,216 @@ mod hosted {
         time::{Duration, Instant},
     };
 
+    #[derive(PartialEq)]
+    enum Scenario {
+        Cancel,
+        Resume,
+        Auto,
+        Budget,
+    }
+    fn branching(case: Scenario) {
+        let cancel = case == Scenario::Cancel;
+        let resume = case == Scenario::Resume;
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            include_str!("../../../piloto/ciclo/Cargo.toml"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("Cargo.lock"),
+            include_str!("../../../piloto/ciclo/Cargo.lock"),
+        )
+        .unwrap();
+        let original = "mod b; pub fn value()->u8 { b::value() + 1 }\n#[test] fn check(){ assert_eq!(value(),7); }\n";
+        fs::write(root.join("src/lib.rs"), original).unwrap();
+        fs::write(root.join("src/b.rs"), "pub fn value()->u8 { 1 }\n").unwrap();
+        for name in ["opencode", "codex", "claude"] {
+            let path = root.join(name);
+            fs::write(&path,r###"#!/usr/bin/python3
+import sys,pathlib,json,time,os
+exe=pathlib.Path(__file__)
+root=exe.parent
+msg=sys.stdin.read()
+def record(label):
+ with (root/'calls').open('a') as f:print(label,file=f)
+if exe.name=='opencode':
+ if 'Planifica sin herramientas' in msg:
+  record('plan')
+  reply=dict(reason='independientes',tasks=[
+   dict(task='one',files=['src/lib.rs'],after=[],slot=0),
+   dict(task='two',files=['src/b.rs'],after=[],slot=1),
+   dict(task='three',files=['src/lib.rs'],after=[0,1],slot=0)])
+ else:
+  assert 'diff --git' in msg and 'prueba superada' in msg
+  record('review')
+  reply=dict(approved=True,review='ok')
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
+else:
+ data=json.loads(msg.split('\n',1)[1])
+ name=data['encargo']
+ record(name)
+ assert len(data['editables'])==1 and set(data)=={'editables','encargo'}
+ if name!='three':
+  (root/name).write_text(str(os.getpid()))
+  for i in range(300):
+   if (root/'one').exists() and (root/'two').exists() and (root/'go').exists():break
+   time.sleep(.04)
+  else:raise Exception('not parallel')
+ if name=='three':assert '+ 2' in data['editables']['src/lib.rs']
+ a,b={'one':('+ 1','+ 2'),'two':('{ 1 }','{ 4 }'),'three':('+ 2','+ 3')}[name]
+ answer=json.dumps([dict(file=next(iter(data['editables'])),before=a,after=b)])
+ if exe.name=='codex':
+  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(answer)
+ else:
+  print(json.dumps(dict(type='assistant',message=dict(model='claude-sonnet-5-5',content=[dict(type='text',text=answer)]))))
+  print(json.dumps(dict(type='result',is_error=False,subtype='success',result=answer)))
+"###).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        cli(
+            root,
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "codex",
+                "--worker",
+                "claude",
+            ],
+            true,
+        );
+        let args = [
+            "run",
+            "Corrige ambas funciones",
+            "--file",
+            "src/lib.rs",
+            "--file",
+            "src/b.rs",
+            "--key",
+            "branches",
+            "--coordinator-model",
+            "opencode-go/test",
+            "--worker",
+            "codex",
+            "--worker-model",
+            "test",
+            "--agent",
+            "claude/sonnet",
+            "--call-budget",
+            if case == Scenario::Budget { "4" } else { "5" },
+        ];
+        let h = host(root, &["run"; 7]);
+        call(root, &h.1[0], &args, false);
+        assert!(!root.join("calls").exists());
+        call(
+            root,
+            &h.1[1],
+            &["policy", if resume { "propose" } else { "auto" }],
+            true,
+        );
+        call(root, &h.1[2], &args, true);
+        if case == Scenario::Budget {
+            wait(|| history(root).as_array().unwrap().last().unwrap()["state"] == "failed");
+            assert!(history(root).to_string().contains("Presupuesto"));
+            assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "plan\n");
+            return;
+        }
+        let paused = || {
+            wait(|| {
+                let ev = history(root);
+                let state = &ev.as_array().unwrap().last().unwrap()["state"];
+                assert_ne!(state, "failed", "{ev}");
+                state == "paused"
+            })
+        };
+        if resume {
+            paused();
+            assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "plan\n");
+            call(root, &h.1[3], &["continue", "1"], true);
+        }
+        wait(|| {
+            let ev = history(root);
+            assert_ne!(
+                ev.as_array().unwrap().last().unwrap()["state"],
+                "failed",
+                "{ev}"
+            );
+            root.join("one").exists() && root.join("two").exists()
+        });
+        if cancel {
+            call(root, &h.1[4], &["cancel", "1"], true);
+            for name in ["one", "two"] {
+                let pid = fs::read_to_string(root.join(name)).unwrap();
+                wait(|| {
+                    !Command::new("/bin/kill")
+                        .args(["-0", &pid])
+                        .output()
+                        .unwrap()
+                        .status
+                        .success()
+                });
+            }
+            assert_eq!(
+                history(root).as_array().unwrap().last().unwrap()["state"],
+                "cancelled"
+            );
+            return;
+        }
+        let h = if resume {
+            call(root, &h.1[4], &["pause", "1"], true);
+            fs::write(root.join("go"), "").unwrap();
+            paused();
+            drop(h);
+            let h = host(root, &["run"; 3]);
+            call(root, &h.1[0], &["continue", "1"], true);
+            call(root, &h.1[1], &["continue", "1"], false);
+            h
+        } else {
+            fs::write(root.join("go"), "").unwrap();
+            h
+        };
+        wait(|| {
+            let ev = history(root);
+            let state = &ev.as_array().unwrap().last().unwrap()["state"];
+            assert_ne!(state, "failed", "{ev}");
+            state == "review"
+        });
+        assert!(call(root, h.1.last().unwrap(), &args, true).contains("true"));
+        let calls = fs::read_to_string(root.join("calls")).unwrap();
+        let mut lines = calls.lines().collect::<Vec<_>>();
+        lines[1..3].sort();
+        assert_eq!(lines, ["plan", "one", "two", "three", "review"]);
+        assert_eq!(
+            fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+            original
+        );
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn branches_propose_pause_resume_and_review() {
+        branching(Scenario::Resume)
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn branches_auto_cancel_both_children() {
+        branching(Scenario::Cancel)
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn branches_budget_blocks_all_children() {
+        branching(Scenario::Budget)
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn branches_auto_integrates_once() {
+        branching(Scenario::Auto)
+    }
+
     struct Host(Child, Vec<String>);
     impl Drop for Host {
         fn drop(&mut self) {

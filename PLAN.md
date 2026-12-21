@@ -321,7 +321,11 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 ### Delegación automática a subagentes · D-020
 
-**Planificado.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
+**D-020.1 · Implementado en los ciclos de equipo del host.** [Guía y aceptación](piloto/CICLO.md#d-0201). Política manual de inicio, propuesta con confirmación y reparto automático. Una generación de tareas de texto con dependencias, alcance por archivo, destinos explícitos, presupuesto de llamadas y ejecución paralela. Se guarda cada grupo confirmado. Se puede pausar, arrancar otro host y continuar. Cancelar detiene el grupo. La revisión consolidada espera autorización humana. Probado con CLI simuladas.
+
+**Pendiente de D-020.** Integrar el bucle persistente de `/goal` y la selección en el cliente, medir el ahorro frente al ciclo fijo, gestionar tiempos acumulados entre reinicios y reconciliar ramas interrumpidas. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
+
+**Objetivo de producto.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
 
 1. Elegir la vía directa para trabajo pequeño o estrictamente secuencial. Para trabajo divisible, estimar el ahorro de tiempo teniendo en cuenta preparación, espera, revisión e integración. Identificar dependencias, recursos de escritura y criterios de aceptación.
 2. Legion valida el plan, los límites del proyecto y las capacidades de D-019. Cada hijo recibe un ID, un contexto mínimo y un presupuesto descontado del padre. Limitar profundidad, concurrencia, tiempo, reintentos y cuota compartida de D-022. Sin permiso explícito para volver a delegar, el hijo solo puede proponer un relevo.
@@ -499,7 +503,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** ya se ha validado una ruta real con tres proveedores. Sigue pendiente sustituir al coordinador de un trabajo en curso. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+**Antes de la interfaz principal** ya se ha validado una ruta real con tres proveedores. Se verificó la sustitución del coordinador antes de revisar el parche en D-019.7. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 

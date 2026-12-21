@@ -175,6 +175,10 @@ impl Store {
             goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
             token TEXT NOT NULL, expected TEXT
         );
+        CREATE TABLE IF NOT EXISTS delegation_policy(
+            project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+            mode TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS cycle_checkpoints(
             goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
             phase TEXT NOT NULL, payload TEXT
