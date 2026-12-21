@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
+use legion::cycle::Failure;
 use legion::delegation::{Assignment, Coordinator, Worker};
 use legion_host::adapters::resolve;
 use legion_protocol::providers::Role;
@@ -47,13 +48,18 @@ fn read_output(mut file: File) -> Result<String> {
     Ok(output)
 }
 
-fn failure(raw: &str) -> &'static str {
+pub(crate) fn failure(raw: &str) -> anyhow::Error {
+    if let Some(reason) = Failure::from_diagnostic(raw) {
+        return reason.into();
+    }
+    if raw.split(|c: char| !c.is_ascii_digit()).any(|n| n == "429") {
+        return Failure::Quota.into();
+    }
+    anyhow::anyhow!(fallback(raw))
+}
+fn fallback(raw: &str) -> &'static str {
     let lower = raw.to_lowercase();
     for (keys, message) in [
-        (
-            &["429", "rate limit", "quota", "usage limit"][..],
-            "límite de uso alcanzado",
-        ),
         (
             &[
                 "401",
@@ -62,7 +68,7 @@ fn failure(raw: &str) -> &'static str {
                 "unauthorized",
                 "sign in",
                 "invalid api key",
-            ],
+            ][..],
             "revisa la sesión de la CLI",
         ),
         (
@@ -83,14 +89,7 @@ fn failure(raw: &str) -> &'static str {
             "configuración incompatible",
         ),
         (
-            &[
-                "timeout",
-                "timed out",
-                "connection",
-                "econn",
-                "network",
-                "fetch failed",
-            ],
+            &["connection", "econn", "network", "fetch failed"],
             "problema de conexión",
         ),
     ] {
@@ -126,20 +125,21 @@ pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Resu
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if start.elapsed() > Duration::from_secs(120)
-            || out.metadata()?.len() > 2_097_152
-            || err.metadata()?.len() > 2_097_152
-        {
+        let expired = start.elapsed() > Duration::from_secs(120);
+        if expired || out.metadata()?.len() > 2_097_152 || err.metadata()?.len() > 2_097_152 {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("Límite de tiempo o salida excedido");
+            if expired {
+                bail!(Failure::Timeout)
+            }
+            bail!("Límite de salida excedido");
         }
         thread::sleep(Duration::from_millis(100));
     };
     let stdout = read_output(out)?;
     if !status.success() {
         let stderr = read_output(err).unwrap_or_default();
-        bail!("{} ({status})", failure(&(stderr + &stdout)));
+        return Err(failure(&(stderr + &stdout))).context(format!("CLI ({status})"));
     }
     Ok(stdout)
 }
@@ -168,7 +168,7 @@ fn open_text(raw: &str) -> Result<String> {
                     .context("Texto de OpenCode ausente")?;
                 message.push_str(part);
             }
-            Some("error") => bail!("{}", failure(line)),
+            Some("error") => return Err(failure(line)),
             Some("tool_use" | "tool_call" | "tool") => {
                 bail!("OpenCode intentó utilizar herramientas durante la planificación")
             }
@@ -275,4 +275,22 @@ impl Worker for Claude {
         );
         claude_reply(&invoke(cmd, &prompt, false).context("Claude Code")?)
     }
+}
+
+#[test]
+fn classify_cli_errors_without_echoing_provider_output() {
+    for (diagnostic, kind) in [
+        ("HTTP 429", Failure::Quota),
+        ("context_length_exceeded", Failure::Context),
+        ("deadline exceeded", Failure::Timeout),
+    ] {
+        let err = failure(&format!("{diagnostic} SECRET"));
+        assert_eq!(err.downcast_ref::<Failure>(), Some(&kind));
+        assert!(!format!("{err:#}").contains("SECRET"));
+    }
+    assert!(
+        failure("connection refused 14290")
+            .downcast_ref::<Failure>()
+            .is_none()
+    );
 }

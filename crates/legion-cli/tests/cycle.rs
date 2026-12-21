@@ -547,14 +547,19 @@ time.sleep(60)
     #[test]
     #[ignore = "Host, sockets y sandbox macOS. Tres CLI simuladas"]
     fn production_relay_limits_review_and_deduplicates() {
-        relay_case(false)
+        relay_case(false, false)
     }
     #[test]
     #[ignore = "Host y tres proveedores simulados en macOS"]
     fn hot_switch_resumes_verified_patch_once() {
-        relay_case(true)
+        relay_case(true, false)
     }
-    fn relay_case(hot: bool) {
+    #[test]
+    #[ignore = "Host y tres CLI simuladas en macOS"]
+    fn malformed_edits_retry_only_executor_before_switch() {
+        relay_case(true, true)
+    }
+    fn relay_case(hot: bool, retry: bool) {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
@@ -589,6 +594,11 @@ elif exe.name=='codex':
  assert 'PRIVATE_PLAN' in msg
  import time
  while (exe.parent/'hold').exists():time.sleep(.03)
+ if (exe.parent/'malformed').exists():
+  (exe.parent/'malformed').unlink()
+  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text('not JSON')
+  sys.exit(0)
+ if (exe.parent/'calls').read_text().count('codex')>1:assert 'lista JSON de ediciones' in msg
  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
 else:
  assert '--tools' in sys.argv and sys.argv[sys.argv.index('--tools')+1]==''
@@ -651,6 +661,9 @@ else:
             true,
         );
         if hot {
+            if retry {
+                fs::write(root.join("malformed"), "").unwrap();
+            }
             fs::write(root.join("hold"), "").unwrap();
             call(root, &h.1[1], &args[..14], true);
             wait(|| {
@@ -668,7 +681,11 @@ else:
             });
             assert_eq!(
                 fs::read_to_string(root.join("calls")).unwrap(),
-                "opencode\ncodex\n"
+                if retry {
+                    "opencode\ncodex\ncodex\n"
+                } else {
+                    "opencode\ncodex\n"
+                }
             );
             call(root, "", &["show", "1"], false);
             drop(h);
@@ -727,7 +744,11 @@ else:
             assert!(call(root, "", &["show", "1"], true).contains("claude-sonnet-5-5"));
             assert_eq!(
                 fs::read_to_string(root.join("calls")).unwrap(),
-                "opencode\ncodex\nclaude\n"
+                if retry {
+                    "opencode\ncodex\ncodex\nclaude\n"
+                } else {
+                    "opencode\ncodex\nclaude\n"
+                }
             );
             assert_eq!(
                 fs::read_to_string(root.join("src/lib.rs")).unwrap(),

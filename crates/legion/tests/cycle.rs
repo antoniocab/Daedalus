@@ -123,3 +123,50 @@ fn failure_stops_at_budget_and_never_asks_to_apply() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn retry_only_actionable_model_payloads() {
+    use cycle::Failure::*;
+    struct Fault(cycle::Failure, usize);
+    impl Engine for Fault {
+        fn propose(&mut self, feedback: &str) -> Result<Draft> {
+            if self.1 > 0 {
+                assert!(feedback.contains(if self.0 == InvalidPlan {
+                    "worker y task"
+                } else {
+                    "file, before y after"
+                }));
+            }
+            self.1 += 1;
+            Err(self.0.into())
+        }
+        fn check(&mut self, _: &[Edit]) -> Result<Checked> {
+            panic!("no edits")
+        }
+        fn review(&mut self, _: &Draft, _: &Checked) -> Result<Verdict> {
+            panic!("no patch")
+        }
+    }
+    for kind in [
+        InvalidPlan,
+        InvalidEdits,
+        InvalidReview,
+        Context,
+        Timeout,
+        Quota,
+        Truncated,
+        InvalidEnvelope,
+    ] {
+        let mut engine = Fault(kind, 0);
+        let err = cycle::run(&mut engine, 3, &|_| Ok(())).err().unwrap();
+        assert_eq!(err.downcast_ref::<cycle::Failure>(), Some(&kind));
+        assert_eq!(
+            engine.1,
+            if matches!(kind, InvalidPlan | InvalidEdits) {
+                3
+            } else {
+                1
+            }
+        );
+    }
+}

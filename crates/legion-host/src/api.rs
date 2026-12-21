@@ -1,5 +1,6 @@
 //! OpenAI-compatible Chat Completions. Only the local process chooses the destination.
 use anyhow::{Result, anyhow, bail, ensure};
+use legion::cycle::Failure;
 use serde::Deserialize;
 use std::{env, fs, io::Read, path::PathBuf, time::Duration};
 use ureq::http::Uri;
@@ -158,7 +159,7 @@ struct Message {
 
 fn decode(bytes: &[u8]) -> Result<String> {
     let response: Completion =
-        serde_json::from_slice(bytes).map_err(|_| anyhow!("Respuesta de API incompatible"))?;
+        serde_json::from_slice(bytes).map_err(|_| anyhow!(Failure::InvalidEnvelope))?;
     if env::var("LEGION_API_REPORT_USAGE").as_deref() == Ok("1")
         && let Some(usage) = response.usage
     {
@@ -181,9 +182,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
     let m = choice.message;
     match choice.finish_reason.as_str() {
         "stop" => {}
-        "length" => bail!(
-            "Respuesta truncada por el límite de tokens de salida o de contexto (finish_reason=length)"
-        ),
+        "length" => bail!(Failure::Truncated),
         "content_filter" => bail!("El proveedor filtró la respuesta"),
         "tool_calls" | "function_call" => bail!("La API solicitó herramientas no habilitadas"),
         _ => bail!("La API no completó la generación"),
@@ -206,17 +205,41 @@ fn decode(bytes: &[u8]) -> Result<String> {
 
 fn agent(timeout: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
+        .http_status_as_error(false)
         .max_redirects(0)
         .proxy(None)
         .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
         .new_agent()
 }
+fn http_failure(status: u16, body: &[u8]) -> anyhow::Error {
+    let reason = match status {
+        429 => Some(Failure::Quota),
+        408 | 504 => Some(Failure::Timeout),
+        400 | 422 => serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| {
+                ["/error/code", "/error/type", "/error/message", "/error"]
+                    .iter()
+                    .filter_map(|path| v.pointer(path)?.as_str())
+                    .find_map(Failure::from_diagnostic)
+            }),
+        _ => None,
+    };
+    match reason {
+        Some(f) => anyhow!(f).context(format!("API HTTP {status}")),
+        None => anyhow!("API HTTP {status}"),
+    }
+}
 fn request_error(err: ureq::Error, timeout: u64) -> anyhow::Error {
     match err {
-        ureq::Error::Timeout(_) => anyhow!("Tiempo de espera agotado tras {timeout} s en la API"),
+        ureq::Error::Timeout(_) => anyhow!(Failure::Timeout).context(format!(
+            "Tiempo de espera agotado tras {timeout} s en la API"
+        )),
         ureq::Error::Io(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
-            anyhow!("Tiempo de espera agotado tras {timeout} s en la API")
+            anyhow!(Failure::Timeout).context(format!(
+                "Tiempo de espera agotado tras {timeout} s en la API"
+            ))
         }
         _ => anyhow!("No se pudo completar la petición API"),
     }
@@ -296,11 +319,20 @@ impl Session {
             Err(ureq::Error::StatusCode(code)) => bail!("API HTTP {code}"),
             Err(err) => return Err(request_error(err, *timeout)),
         };
-        ensure!(
-            response.status().is_success(),
-            "API HTTP {}",
-            response.status().as_u16()
-        );
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let body = if matches!(status, 400 | 422) {
+                response
+                    .body_mut()
+                    .with_config()
+                    .limit(16384)
+                    .read_to_vec()
+                    .unwrap_or_default()
+            } else {
+                vec![]
+            };
+            return Err(http_failure(status, &body));
+        }
         let bytes = response
             .body_mut()
             .with_config()
@@ -325,6 +357,25 @@ pub fn ask(model: &str, prompt: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_errors_are_classified_without_disclosing_the_body() {
+        let body = br#"{"error":{"code":"context_length_exceeded","message":"SECRET"}}"#;
+        for (code, kind) in [
+            (400, Failure::Context),
+            (422, Failure::Context),
+            (429, Failure::Quota),
+            (504, Failure::Timeout),
+        ] {
+            let err = http_failure(code, body);
+            assert_eq!(err.downcast_ref::<Failure>(), Some(&kind));
+            assert!(!format!("{err:#}").contains("SECRET"));
+        }
+        assert!(
+            http_failure(400, b"SECRET")
+                .downcast_ref::<Failure>()
+                .is_none()
+        );
+    }
     #[test]
     fn output_budget() {
         assert_eq!(output_limit(None).unwrap(), 2048);

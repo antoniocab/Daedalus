@@ -26,6 +26,82 @@ pub struct Verdict {
     pub review: String,
 }
 
+/// Only malformed model payloads may be requested again. Transport errors
+/// and truncated generations do not establish a safe retry boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Failure {
+    InvalidPlan,
+    InvalidEdits,
+    InvalidReview,
+    InvalidEnvelope,
+    Context,
+    Truncated,
+    Timeout,
+    Quota,
+}
+impl Failure {
+    pub fn from_diagnostic(raw: &str) -> Option<Self> {
+        let text = raw.to_ascii_lowercase();
+        [
+            (
+                Self::Context,
+                &[
+                    "context_length_exceeded",
+                    "context window",
+                    "maximum context length",
+                    "context limit exceeded",
+                    "prompt is too long",
+                    "input too long",
+                    "context overflow",
+                ][..],
+            ),
+            (
+                Self::Quota,
+                &[
+                    "rate limit",
+                    "rate_limit",
+                    "quota",
+                    "usage limit",
+                    "too many requests",
+                ],
+            ),
+            (
+                Self::Timeout,
+                &["timed out", "timeout", "deadline exceeded"],
+            ),
+        ]
+        .into_iter()
+        .find(|(_, words)| words.iter().any(|w| text.contains(w)))
+        .map(|(f, _)| f)
+    }
+    fn correction(self) -> Option<&'static str> {
+        match self {
+            Self::InvalidPlan => Some("Devuelve el encargo JSON con worker y task."),
+            Self::InvalidEdits => {
+                Some("Devuelve una lista JSON de ediciones con file, before y after.")
+            }
+            _ => None,
+        }
+    }
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidPlan => "[invalid_json] JSON inválido en el plan",
+            Self::InvalidEdits => "[invalid_json] JSON inválido en las ediciones",
+            Self::InvalidReview => "[invalid_json] JSON inválido en la revisión",
+            Self::InvalidEnvelope => "[invalid_response] Respuesta del proveedor incompatible",
+            Self::Context => {
+                "[context_exhausted] Contexto agotado. Reduce los archivos o recuerdos"
+            }
+            Self::Truncated => "[truncated] Respuesta truncada (finish_reason=length)",
+            Self::Timeout => "[timeout] Tiempo de espera agotado",
+            Self::Quota => "[quota] Cuota o límite de uso alcanzado",
+        })
+    }
+}
+impl std::error::Error for Failure {}
+
 pub trait Engine {
     fn propose(&mut self, feedback: &str) -> Result<Draft>;
     fn check(&mut self, edits: &[Edit]) -> Result<Checked>;
@@ -63,8 +139,12 @@ pub fn run_checked(
         ))?;
         let draft = match engine.propose(&feedback) {
             Ok(draft) => draft,
-            Err(error) if error.is::<serde_json::Error>() => {
-                feedback="Propuesta ilegible. Devuelve únicamente una lista JSON de ediciones con file, before y after.".into();
+            Err(error)
+                if attempt < attempts
+                    && let Some(hint) =
+                        error.downcast_ref::<Failure>().and_then(|f| f.correction()) =>
+            {
+                feedback = format!("{error}. {hint}");
                 log(&feedback)?;
                 continue;
             }

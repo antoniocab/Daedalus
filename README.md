@@ -107,6 +107,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 ### Live review and provider versions
 
+**D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.
+
 **D-019.6 · Switch coordinators before review.** For a hosted team cycle without a separate reviewer, use `cycle pause ID` during execution. Wait for `paused`, then use `cycle switch ID --coordinator claude/sonnet --share-diff` with another eligible team member. Each command needs a fresh host run grant. The replacement reviews the verified diff, task and test summary once. The original plan stays local and applying still requires human approval. [Host workflow](piloto/IPC.md#d-0196).
 
 **D-019.5 · Capability-based handoffs.** The coordinator reviews by default. When it also executes, Legion marks the result as self-review. To request a third team adapter, use `--reviewer adapter/model --share-diff --attempts 1`. For example, with `api` coordinating and both `opencode` and `codex` authorized, select `--worker opencode --reviewer codex/gpt-6-luna --share-diff`. Choose a model available to your account. For OpenCode keep the provider prefix, for example `opencode/opencode-go/deepseek-v4.1-flash-fast`.

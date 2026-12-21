@@ -120,4 +120,18 @@ legion cycle run 'Corrige la paginación y conserva la API resumen y las pruebas
   --reviewer codex/gpt-6-luna --share-diff --attempts 1 --record-versions
 ```
 
-El revisor externo debe ser distinto del coordinador y del ejecutor. El paquete contiene solo objetivo, diff con contexto y verificación, con un máximo de 64 KiB. Un rechazo o un fallo detiene el ciclo. Sin revisor externo el coordinador revisa y puede devolver correcciones dentro del presupuesto. Al añadir `--participate --worker api` a un encargo con coordinador api, este puede ejecutar por una sola vez. Si también revisa, Legion lo indica en la propuesta. El cambio de coordinador con el ciclo en marcha corresponde a D-019.6.
+El revisor externo debe ser distinto del coordinador y del ejecutor. El paquete contiene solo objetivo, diff con contexto y verificación, con un máximo de 64 KiB. Un rechazo o un fallo detiene el ciclo. Sin revisor externo el coordinador revisa y puede devolver correcciones dentro del presupuesto. Al añadir `--participate --worker api` a un encargo con coordinador api, este puede ejecutar por una sola vez. Si también revisa, Legion lo indica en la propuesta. El [cambio de coordinador del ciclo](IPC.md#d-0196) requiere una pausa antes de la revisión.
+
+## D-019.7
+
+### Prueba real de relevo
+
+Se usaron copias temporales de `piloto/d013` en la revisión `df3eb4a`, con tres pruebas fallidas de partida. Cada ciclo tuvo una clave propia dentro de una base aislada y un único intento. OpenCode Go con DeepSeek V4.1 Flash Fast planificó y Codex Luna implementó con esfuerzo bajo. En el primer ciclo, Clippy bloqueó el cálculo manual del resto. Se inició otro ciclo pidiendo expresamente `total.div_ceil(capacidad)` tras comprobar el cero.
+
+En el segundo ciclo pasaron las tres pruebas y los cuatro comandos. Con el parche en pausa se cerró el host, se abrió otro con la misma base y se autorizó `cycle switch 1 --coordinator api/qwen4:iq3 --share-diff`. Qwen4 revisó el cambio en ambos archivos con un máximo de 4096 tokens de salida. Observó una comprobación duplicada del cero y recomendó comprobar la versión mínima de Rust. El ciclo terminó en `review`, sin aplicar el parche. Ollama confirmó la descarga del modelo. Esta prueba usó el flujo de D-019.6. Los reintentos de D-019.7 se prueban por separado con simuladores.
+
+### Recuperación sin cuota
+
+En el historial, `[invalid_json]` distingue el plan, las ediciones y la revisión. Solo los dos primeros admiten corrección automática si quedan intentos. Un equipo conserva el plan durante las correcciones del ejecutor. `[quota]`, `[timeout]`, `[context_exhausted]`, `[truncated]` e `[invalid_response]` detienen el ciclo. Los mensajes de las CLI se clasifican por señales conocidas. La causa de una salida truncada puede ser ambigua.
+
+En macOS, tras compilar el workspace, ejecuta `cargo test --locked -p legion-cli --test cycle malformed_edits_retry_only_executor_before_switch -- --ignored`. La secuencia esperada es una planificación, dos llamadas al ejecutor y una revisión tras el reinicio. El primer envío del ejecutor devuelve JSON inválido. Para las pruebas sin red de equipos parciales y del adaptador simulado, consulta [D-005 y D-006](README.md#d-005--la-prueba-de-la-cabra-).

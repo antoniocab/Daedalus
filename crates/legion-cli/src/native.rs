@@ -74,6 +74,9 @@ impl Trace {
                 }
                 Some("result") if parent.is_none() => {
                     t.finished = v["subtype"] == "success" && v["is_error"] == false;
+                    if !t.finished {
+                        return Err(adapters::failure(line));
+                    }
                     t.answer = v["result"].as_str().unwrap_or_default().into();
                 }
                 _ => {}
