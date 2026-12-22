@@ -533,6 +533,251 @@ else:
         branching(Scenario::Auto)
     }
 
+    #[derive(PartialEq)]
+    enum GoalCase {
+        Review,
+        ReviewBudget,
+        Repair,
+        Budget,
+        Scope,
+        Repeat,
+        Clear,
+    }
+    fn autonomous_goal(case: GoalCase) {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            include_str!("../../../piloto/ciclo/Cargo.toml"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("Cargo.lock"),
+            include_str!("../../../piloto/ciclo/Cargo.lock"),
+        )
+        .unwrap();
+        let original =
+            "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 3); }\n";
+        fs::write(root.join("src/lib.rs"), original).unwrap();
+        fs::write(root.join("src/private.rs"), "// HIDDEN_CONTEXT").unwrap();
+        for name in ["opencode", "codex"] {
+            let path = root.join(name);
+            fs::write(&path,r###"#!/usr/bin/python3
+import sys,pathlib,json,time
+exe=pathlib.Path(__file__)
+root=exe.parent
+msg=sys.stdin.read()
+def record(label):
+ with (root/'calls').open('a') as f:print(label,file=f)
+if exe.name=='opencode':
+ if 'Planifica sin herramientas' in msg:
+  record('plan')
+  reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
+ elif 'Diagnostica el fallo' in msg:
+  assert 'diagnostico' in msg and ('failed' in msg.lower() or 'remove_export' in msg)
+  record('diagnose')
+  reply=dict(task_id=0,instruction='fix the value')
+ else:
+  assert 'diff --git' in msg and 'prueba superada' in msg and '+    3' in msg
+  record('review')
+  if 'pub use' in json.loads(msg.split('\n',1)[1])['diff'].replace('-pub use',''):reply=dict(approved=False,review='remove_export')
+  else:reply=dict(approved=True,review='verified')
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
+else:
+ assert 'HIDDEN_CONTEXT' not in msg
+ data=json.loads(msg.split('\n',1)[1])
+ assert set(data['editables'])=={'src/lib.rs'}
+ file='src/lib.rs'
+ if 'correccion' in data:
+  record('repair')
+  assert '{ 2 }' in data['editables'][file] or 'pub use' in data['editables'][file]
+  if (root/'scope').exists():file='src/private.rs'
+  a,b='{ 2 }','{ 3 }'
+  if (root/'reject').exists():a,b='pub use value as extra;',''
+  if (root/'repeat').exists():b='{ 2 }'
+  for _ in range(300):
+   if not (root/'hold').exists():break
+   time.sleep(.04)
+ else:
+  record('implement')
+  a,b='{ 1 }','{ 2 }'
+  if (root/'reject').exists():b='{ 3 } pub use value as extra;'
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file=file,before=a,after=b)]))
+"###).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        cli(
+            root,
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "opencode",
+                "--worker",
+                "codex",
+            ],
+            true,
+        );
+        let mut args = vec![
+            "/goal",
+            "Fix value",
+            "--key",
+            "auto1",
+            "--coordinator-model",
+            "opencode-go/test",
+            "--worker",
+            "codex",
+            "--worker-model",
+            "test",
+            "--file",
+            "src/lib.rs",
+            "--context",
+            "src/private.rs",
+            "--call-budget",
+            if case == GoalCase::Budget {
+                "4"
+            } else if case == GoalCase::Review {
+                "6"
+            } else {
+                "5"
+            },
+        ];
+        if case != GoalCase::Repair && case != GoalCase::Clear {
+            args.extend(["--delegation", "auto"])
+        }
+        match case {
+            GoalCase::Review | GoalCase::ReviewBudget => {
+                fs::write(root.join("reject"), "").unwrap()
+            }
+            GoalCase::Scope => fs::write(root.join("scope"), "").unwrap(),
+            GoalCase::Repeat => fs::write(root.join("repeat"), "").unwrap(),
+            GoalCase::Repair => fs::write(root.join("hold"), "").unwrap(),
+            _ => {}
+        }
+        let h = host(root, &["run"; 4]);
+        let calls = || fs::read_to_string(root.join("calls")).unwrap_or_default();
+        let until = |expected: &str| {
+            wait(|| {
+                let ev = history(root);
+                let state = &ev.as_array().unwrap().last().unwrap()["state"];
+                if expected != "failed" {
+                    assert_ne!(state, "failed", "{ev}");
+                }
+                state == expected
+            })
+        };
+        call(root, "", &args, false);
+        assert!(calls().is_empty());
+        call(root, &h.1[0], &args, true);
+        if matches!(case, GoalCase::Repair | GoalCase::Clear) {
+            until("paused");
+            assert_eq!(calls(), "plan\n");
+            assert!(call(root, "", &["/goal", "status", "1"], true).contains("src/lib.rs"));
+            if case == GoalCase::Clear {
+                call(root, &h.1[1], &["/goal", "clear", "1"], true);
+                until("cancelled");
+                assert_eq!(calls(), "plan\n");
+                return;
+            }
+            call(root, &h.1[1], &["/goal", "resume", "1"], true);
+            wait(|| {
+                let ev = history(root);
+                assert_ne!(
+                    ev.as_array().unwrap().last().unwrap()["state"],
+                    "failed",
+                    "{ev}"
+                );
+                calls().ends_with("repair\n")
+            });
+            call(root, &h.1[2], &["/goal", "pause", "1"], true);
+            fs::remove_file(root.join("hold")).unwrap();
+            until("paused");
+            drop(h);
+            let h = host(root, &["run"; 3]);
+            fs::write(root.join("src/lib.rs"), "// changed").unwrap();
+            call(root, &h.1[0], &["/goal", "resume", "1"], false);
+            fs::write(root.join("src/lib.rs"), original).unwrap();
+            call(root, &h.1[1], &["/goal", "resume", "1"], true);
+            until("review");
+            assert!(call(root, "", &["/goal", "show", "1"], true).contains("intento 2"));
+            assert!(call(root, &h.1[2], &args, true).contains("true"));
+            assert_eq!(calls(), "plan\nimplement\ndiagnose\nrepair\nreview\n");
+        } else if case == GoalCase::Review {
+            until("review");
+            assert_eq!(
+                calls(),
+                "plan\nimplement\nreview\ndiagnose\nrepair\nreview\n"
+            );
+            let receipt = call(root, "", &["/goal", "show", "1"], true);
+            assert!(receipt.contains("intento 2") && !receipt.contains("pub use"));
+        } else if case == GoalCase::ReviewBudget {
+            until("failed");
+            assert_eq!(calls(), "plan\nimplement\nreview\n");
+            assert!(
+                history(root)
+                    .to_string()
+                    .contains("Presupuesto insuficiente")
+            );
+        } else {
+            until("failed");
+            let ev = history(root).to_string();
+            if case == GoalCase::Budget {
+                assert!(ev.contains("Presupuesto insuficiente"), "{ev}");
+                assert_eq!(calls(), "plan\nimplement\n");
+            } else {
+                assert!(
+                    ev.contains(if case == GoalCase::Scope {
+                        "fuera del alcance"
+                    } else {
+                        "No hay cambios"
+                    }),
+                    "{ev}"
+                );
+                assert_eq!(calls(), "plan\nimplement\ndiagnose\nrepair\n");
+            }
+        }
+        assert_eq!(
+            fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+            original
+        );
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_repairs_rejected_diff() {
+        autonomous_goal(GoalCase::Review)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_counts_rejected_review() {
+        autonomous_goal(GoalCase::ReviewBudget)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_repairs_restarts_reviews_once() {
+        autonomous_goal(GoalCase::Repair)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_reserves_review() {
+        autonomous_goal(GoalCase::Budget)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_fences_repairs() {
+        autonomous_goal(GoalCase::Scope)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_stops_no_change() {
+        autonomous_goal(GoalCase::Repeat)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_clear_preserves_history() {
+        autonomous_goal(GoalCase::Clear)
+    }
+
     struct Host(Child, Vec<String>);
     impl Drop for Host {
         fn drop(&mut self) {
@@ -569,7 +814,7 @@ else:
             .arg(root)
             .arg("--host-profile")
             .arg(root.join("ipc"))
-            .arg("cycle")
+            .args((args[0] != "/goal").then_some("cycle"))
             .args(args)
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())

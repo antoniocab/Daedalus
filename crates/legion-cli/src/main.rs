@@ -118,6 +118,9 @@ enum Action {
         #[arg(long)]
         check: bool,
     },
+    /// Objetivos autónomos del host. Usa /goal "objetivo" con las opciones de run
+    #[command(name = "/goal", subcommand)]
+    Autonomous(Autonomous),
     /// Registra y administra objetivos locales
     #[command(subcommand)]
     Goal(GoalCmd),
@@ -194,6 +197,77 @@ enum ModeCmd {
     },
 }
 #[derive(Subcommand)]
+enum Autonomous {
+    /// Planifica, ejecuta, comprueba y corrige con presupuesto limitado
+    Run(Box<cycle::Job>),
+    /// Consulta los eventos del objetivo
+    Status { id: i64 },
+    /// Espera al siguiente punto de control
+    Pause { id: i64 },
+    /// Autoriza el plan o reanuda una pausa
+    Resume { id: i64 },
+    /// Detiene la ejecución y conserva el historial
+    #[command(visible_alias = "clear")]
+    Cancel { id: i64 },
+    /// Consulta la propuesta final
+    Show { id: i64 },
+}
+impl Autonomous {
+    fn action(self) -> Action {
+        use cycle::Cmd;
+        Action::Cycle(match self {
+            Self::Run(mut job) => {
+                job.autonomous = true;
+                Cmd::Run(job)
+            }
+            Self::Status { id } => return Action::History { id },
+            Self::Pause { id } => Cmd::Pause { id },
+            Self::Resume { id } => Cmd::Continue { id },
+            Self::Cancel { id } => Cmd::Cancel { id },
+            Self::Show { id } => Cmd::Show { id },
+        })
+    }
+}
+
+// Recognize the shorthand only at the CLI command position. Never parse
+// message bodies, clipboard text, completions or model responses as commands.
+fn arguments(mut args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    let mut i = 1;
+    while let Some(arg) = args.get(i).and_then(|s| s.to_str()) {
+        match arg {
+            "--project" | "--db" | "--host-profile" => i += 2,
+            s if s.starts_with("--project=")
+                || s.starts_with("--db=")
+                || s.starts_with("--host-profile=") =>
+            {
+                i += 1
+            }
+            "/goal" => {
+                if let Some(task) = args.get(i + 1).and_then(|s| s.to_str())
+                    && !matches!(
+                        task,
+                        "run"
+                            | "status"
+                            | "pause"
+                            | "resume"
+                            | "cancel"
+                            | "clear"
+                            | "show"
+                            | "help"
+                            | "-h"
+                            | "--help"
+                    )
+                {
+                    args.insert(i + 1, "run".into());
+                }
+                break;
+            }
+            _ => break,
+        }
+    }
+    args
+}
+#[derive(Subcommand)]
 enum GoalCmd {
     Add {
         objective: String,
@@ -220,7 +294,10 @@ fn show(value: &impl serde::Serialize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse_from(arguments(std::env::args_os().collect()));
+    if let Action::Autonomous(op) = cli.command {
+        cli.command = op.action();
+    }
     if matches!(cli.command, Action::RelayDemo) {
         return relay_demo::run();
     }
@@ -384,6 +461,7 @@ fn main() -> Result<()> {
             unreachable!()
         }
         Action::Thread(cmd) => thread::run(&mut store, &cli.project.canonicalize()?, cmd),
+        Action::Autonomous(_) => unreachable!(),
         Action::Cycle(cmd) => cycle::run(&mut store, &cli.project.canonicalize()?, cmd),
         Action::ClaudeTest { key, overrides } => native::run(&mut store, &key, overrides.into()),
         Action::Delegate(job) => delegate::run(&mut store, job),
@@ -446,4 +524,24 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+#[test]
+fn goal_shorthand_is_only_recognized_at_command_position() {
+    fn parse(args: &[&str]) -> Vec<std::ffi::OsString> {
+        arguments(args.iter().map(Into::into).collect())
+    }
+    for args in [
+        &["legion", "goal", "add", "/goal", "other"][..],
+        &["legion", "thread", "send", "1", "/goal", "resume"][..],
+        &["legion", "--project", "/goal", "history", "1"][..],
+        &["legion", "/goal", "resume", "1"][..],
+        &["legion", "/goal", "run", "pause"][..],
+    ] {
+        assert_eq!(parse(args), args);
+    }
+    assert_eq!(
+        parse(&["legion", "--project=demo", "/goal", "fix value"]),
+        ["legion", "--project=demo", "/goal", "run", "fix value"]
+    );
 }

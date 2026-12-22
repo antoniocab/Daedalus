@@ -116,6 +116,8 @@ else:
     });
     let cli = |args: &[&str], ok: bool| {
         let out = Command::new(env!("CARGO_BIN_EXE_legion"))
+            // Keep the mock server independent of any active local model lease.
+            .env("HOME", dir.path())
             .env("PATH", &root)
             .env("LEGION_API_BASE_URL", &url)
             .env("LEGION_API_STOP", "<end>")

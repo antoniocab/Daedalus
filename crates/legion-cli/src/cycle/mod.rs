@@ -2,6 +2,7 @@ mod check;
 mod codex;
 pub mod discovery;
 mod files;
+mod goal;
 mod split;
 
 use crate::{adapters::OpenCode, effort, native};
@@ -57,6 +58,9 @@ pub enum Cmd {
 
 #[derive(Args, Serialize, Deserialize)]
 pub struct Job {
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub autonomous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Reparto por encargo. Requiere host y equipo
     #[arg(long,value_parser=["manual","auto","propose"])]
@@ -119,7 +123,7 @@ pub struct Job {
     #[arg(long = "context")]
     context: Vec<String>,
     #[arg(long,default_value_t=3,default_value_if("reviewer",clap::builder::ArgPredicate::IsPresent,"1"),value_parser=clap::value_parser!(u8).range(1..=4))]
-    /// Intentos del ciclo fijo. El reparto de subtareas siempre usa un intento.
+    /// Intentos de verificación del ciclo fijo o /goal. cycle run con reparto utiliza uno.
     attempts: u8,
 }
 
@@ -456,6 +460,10 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
         Some(q) => store.recall(q, 2, 12, 2048)?,
         None => vec![],
     };
+    ensure!(
+        !job.autonomous,
+        "/goal requiere un host activo y --host-profile"
+    );
     let (label, work) = prepare(
         root,
         &job,
@@ -712,47 +720,56 @@ fn prepare<'a>(
             for path in &job.files {
                 edges.push(Edge::new("Ciclo", "alcance", path));
             }
+            let mut goal_stage = None;
             if split {
-                engine.delegated = Some(split::execute(
-                    &mut engine,
-                    job,
-                    &hash,
-                    barrier.context("Falta host")?,
-                    stage,
-                    &mut edges,
-                )?);
+                let rx = barrier.context("Falta host")?;
+                let point = split::execute(&mut engine, job, &hash, rx, stage, &mut edges)?;
+                if job.autonomous {
+                    goal_stage = Some((point, rx));
+                } else {
+                    engine.delegated = Some(Draft {
+                        plan: serde_json::to_string(&point.plan)?,
+                        edits: point.edits,
+                    });
+                }
             }
-            let result = cycle::run_checked(
-                &mut engine,
-                job.attempts,
-                &log,
-                |draft, checked, attempt| {
-                    if let Some(rx) = barrier
-                        .filter(|_| job.coordinator_model.is_some() && job.reviewer.is_none())
-                    {
-                        let point = cycle::Checkpoint {
-                            worker: selected.clone(),
-                            edges: edges.clone(),
-                            receipt: Receipt {
-                                base: hash.clone(),
-                                task: job.task.clone(),
-                                result: cycle::Proposal {
-                                    plan: draft.plan.clone(),
-                                    diff: checked.diff.clone(),
-                                    evidence: checked.evidence.clone(),
-                                    attempt,
-                                    review: String::new(),
-                                },
-                            },
-                        };
-                        emit(cycle::WorkerEvent::Barrier(cycle::Barrier::Verified(
-                            Box::new(point),
-                        )))?;
-                        rx.recv()?;
+            let verified = |draft: &Draft, checked: &Checked, attempt: u8| -> Result<()> {
+                if let Some(rx) =
+                    barrier.filter(|_| job.coordinator_model.is_some() && job.reviewer.is_none())
+                {
+                    if job.autonomous {
+                        ensure!(
+                            files::base_digest(root, &files::snapshot(root)?)? == hash,
+                            "Cambió la base durante la ejecución del objetivo"
+                        );
                     }
-                    Ok(())
-                },
-            )?;
+                    let point = cycle::Checkpoint {
+                        worker: selected.clone(),
+                        edges: edges.clone(),
+                        receipt: Receipt {
+                            base: hash.clone(),
+                            task: job.task.clone(),
+                            result: cycle::Proposal {
+                                plan: draft.plan.clone(),
+                                diff: checked.diff.clone(),
+                                evidence: checked.evidence.clone(),
+                                attempt,
+                                review: String::new(),
+                            },
+                        },
+                    };
+                    emit(cycle::WorkerEvent::Barrier(cycle::Barrier::Verified(
+                        Box::new(point),
+                    )))?;
+                    rx.recv()?;
+                }
+                Ok(())
+            };
+            let result = if let Some((point, rx)) = goal_stage {
+                goal::verify(&mut engine, job, point, rx, verified)?
+            } else {
+                cycle::run_checked(&mut engine, job.attempts, &log, verified)?
+            };
             edges.push(Edge::new("Ciclo", "verificado_por", &result.evidence));
             let receipt = Receipt {
                 base: hash,

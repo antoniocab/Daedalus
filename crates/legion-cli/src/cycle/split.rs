@@ -2,7 +2,7 @@ use super::*;
 use legion::subtasks::{Plan, Stage};
 use std::sync::mpsc::Receiver;
 
-fn checkpoint(point: Stage, rx: &Receiver<()>) -> Result<Stage> {
+pub(super) fn checkpoint(point: Stage, rx: &Receiver<()>) -> Result<Stage> {
     // No dispatch until the owner commits the stage and authorizes continuation.
     let event = cycle::WorkerEvent::Barrier(cycle::Barrier::Stage(Box::new(point)));
     emit_ref(&event)?;
@@ -20,7 +20,7 @@ pub(super) fn execute(
     rx: &Receiver<()>,
     resume: Option<Stage>,
     edges: &mut Vec<Edge>,
-) -> Result<Draft> {
+) -> Result<Stage> {
     let budget = job.call_budget.unwrap_or(6);
     let width = job.parallel.unwrap_or(2);
     let mut slots = vec![(engine.worker, engine.roles.model.as_str())];
@@ -48,6 +48,15 @@ pub(super) fn execute(
         for (i, t) in plan.tasks.iter().enumerate() {
             let (id, model) = slots[t.slot];
             (engine.log)(&format!("Tarea {i} · {id}/{model} · {:?}", t.files))?;
+            if job.autonomous {
+                // IPC previews are capped at 2048 bytes. Expose every grant in full.
+                let mut rest = serde_json::to_string(t)?;
+                while !rest.is_empty() {
+                    let end = rest.floor_char_boundary(1800);
+                    (engine.log)(&format!("Objetivo · tarea {i} · {}", &rest[..end]))?;
+                    rest.drain(..end);
+                }
+            }
         }
         checkpoint(
             Stage {
@@ -55,6 +64,8 @@ pub(super) fn execute(
                 plan,
                 completed: vec![],
                 edits: vec![],
+                rejections: vec![],
+                repairs: vec![],
             },
             rx,
         )?
@@ -147,8 +158,5 @@ pub(super) fn execute(
         point.completed.len(),
         started.elapsed().as_millis()
     ))?;
-    Ok(Draft {
-        plan: serde_json::to_string(&point.plan)?,
-        edits: point.edits,
-    })
+    Ok(point)
 }

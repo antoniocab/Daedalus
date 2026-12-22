@@ -211,15 +211,18 @@ impl Workspace {
         )?;
         if job.delegation.is_none() && job.coordinator_model.is_some() && job.reviewer.is_none() {
             let policy = store.delegation_policy()?;
-            if policy != "manual" {
+            if job.autonomous && policy == "manual" {
+                job.delegation = Some("propose".into());
+            } else if policy != "manual" {
                 job.delegation = Some(policy);
             }
         }
         let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"));
-        if split {
+        ensure!(!job.autonomous || split, ErrorCode::InvalidRequest);
+        if split && !job.autonomous {
             // One plan, one call per branch and one final review. Never retry a whole tree.
             job.attempts = 1;
-        } else {
+        } else if !split {
             ensure!(
                 matches!(job.delegation.as_deref(), None | Some("manual"))
                     && job.agents.is_empty()
@@ -282,6 +285,9 @@ impl Workspace {
                         let (job, mode) = team_job(store, id, State::Running)?;
                         let changed = !unchanged(store, &job, &mode)?;
                         let pause = match point {
+                            legion::cycle::Barrier::Verified(p) if job.autonomous => {
+                                store.verified_goal(id, p, changed)?
+                            }
                             legion::cycle::Barrier::Verified(p) => {
                                 store.verified_cycle(id, p, changed)?
                             }

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub autonomous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -167,3 +167,36 @@ cargo build --workspace --locked
 cargo test --locked -p legion --lib subtasks
 cargo test --locked -p legion-cli --test cycle branches_ -- --ignored --test-threads=1
 ```
+
+## D-020.2
+
+`/goal` es un comando explícito de la CLI. El texto de un chat, una respuesta de un proveedor o el título de un objetivo de la cola no lo activan. `goal add` sigue creando una entrada en la cola sin consumir cuota.
+
+### Ejecutar un objetivo
+
+Usa un [host local](IPC.md) con un equipo configurado. Cada comando que modifica el ciclo consume una credencial `run` nueva por stdin. El ejemplo supone una copia del piloto D-013, un equipo con el adaptador `api` como coordinador y ejecutor y un servidor de modelos configurado en el host. Sustituye el modelo por el tuyo. Las variables indican el perfil, la base y el proyecto de ese host.
+
+```sh
+legion --host-profile "$PERFIL" --db "$BD" --project "$PROYECTO" \
+  /goal "Corrige la paginación sin cambiar la firma de resumen" \
+  --key paginacion-2 --file src/lib.rs --file src/paginas.rs \
+  --context tests/paginacion.rs --coordinator-model qwen4:iq3 \
+  --worker api --worker-model qwen4:iq3 --participate \
+  --delegation auto --attempts 2 --call-budget 6 --parallel 1
+```
+
+Para empezar con una confirmación elige `--delegation propose`. Si omites la opción, se respeta la política del equipo. En un proyecto manual, pedir `/goal` explícitamente presenta el plan para confirmación. El ciclo fijo sigue disponible en `cycle run`. Usa `/goal run "objetivo"` cuando el título coincida con un subcomando.
+
+| Comando con el mismo perfil y proyecto | Resultado |
+|---|---|
+| `/goal status ID` | Consulta eventos, reparto, avances y comprobaciones. |
+| `/goal pause ID` | Solicita una pausa al confirmar el siguiente punto de control. |
+| `/goal resume ID` | Autoriza el plan o reanuda el trabajo pausado con la misma base, equipo y esfuerzo. |
+| `/goal clear ID` o `/goal cancel ID` | Cancela un objetivo activo o pausado y conserva historial y archivos. |
+| `/goal show ID` | Recupera la revisión completa, el diff y la huella. |
+
+El presupuesto reserva una llamada para planificar, una por tarea y otra para revisar. Si falla la verificación, hacen falta dos llamadas adicionales para diagnosticar y corregir. Solo se puede seleccionar una tarea existente con su ejecutor y archivos originales. El coordinador recibe el diagnóstico y la propuesta actual. El hijo recibe el encargo, la instrucción y sus archivos. La aprobación del reparto autoriza esas correcciones dentro de los límites. `--attempts` admite de 1 a 4 verificaciones, con 3 de inicio. El presupuesto de llamadas limita también esos intentos.
+
+Una corrección vacía, repetida, fuera de alcance o sin presupuesto detiene el ciclo. Una revisión automática desfavorable también consume una llamada. Si quedan tres llamadas y otro intento, Legion puede diagnosticar, corregir y solicitar una nueva revisión. Un rechazo humano es definitivo. Una respuesta incierta o ilegible nunca inicia otra llamada. Las pausas confirmadas sobreviven a un reinicio. Si el host cae durante una llamada incierta, Legion bloquea la repetición automática. El estado `review` exige una decisión humana mediante los comandos de aprobación de [D-017](IPC.md). El objetivo nunca aplica, confirma en Git ni publica por sí mismo.
+
+Para reproducir la aceptación con proveedores simulados en macOS, ejecuta `cargo build --workspace --locked` y después `cargo test --locked -p legion-cli --test cycle slash_goal -- --ignored --test-threads=1`.

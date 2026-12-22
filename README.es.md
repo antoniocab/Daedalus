@@ -102,6 +102,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 ### Revisión delegada y versiones de proveedores
 
+**D-020.2 · Objetivos autónomos.** Usa `legion /goal "objetivo"` con un host activo, equipo, archivos y permiso de ejecución. Si fallan las pruebas o el revisor automático pide cambios, Legion puede pedir una corrección al ejecutor original dentro del presupuesto. Consulta el avance con `/goal status ID` y el parche final con `/goal show ID`. Aplicarlo sigue requiriendo aprobación humana. [Ejemplo y límites](piloto/CICLO.md#d-0202).
+
 **D-020.1 · Delegación automática.** Los ciclos de equipo del host empiezan en modo manual. Usa `cycle policy propose` para examinar las subtareas en `history ID` y autorizarlas con `cycle continue ID`. Para un encargo automático usa `--delegation auto`. Legion ejecuta en paralelo las ediciones independientes, ordena las que comparten archivo y verifica un único parche antes de la aprobación humana. El presupuesto inicial es de seis llamadas, incluidas planificación y revisión. [Comandos del host y pruebas sin red](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Reintentos acotados.** El equipo conserva el plan confirmado cuando el ejecutor necesita corregir un parche. Si el JSON del plan o de las ediciones es inválido, se puede reintentar dentro de `--attempts`. El ciclo se detiene por cuota, contexto agotado, tiempo de espera agotado, salida truncada o revisión ilegible. [Relevo real](piloto/CICLO.md#d-0197) de OpenCode Go a Qwen4 tras la implementación de Codex y el reinicio del host.

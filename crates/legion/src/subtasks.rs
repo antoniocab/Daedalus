@@ -25,6 +25,12 @@ pub struct Stage {
     pub plan: Plan,
     pub completed: Vec<usize>,
     pub edits: Vec<Edit>,
+    /// Fingerprints already checked before each correction, across pauses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<String>,
+    /// A rejected diff consumed a review turn. Never submit the same diff again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejections: Vec<String>,
 }
 impl Plan {
     pub fn validate(&self, files: &Sources, slots: usize, budget: usize) -> Result<()> {

@@ -107,6 +107,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 ### Live review and provider versions
 
+**D-020.2 · Autonomous goals.** Use `legion /goal "objective"` with an active host, team, file scope and run grant. When checks fail or the automated reviewer requests changes, Legion can ask the original worker to fix one task within the remaining budget. Inspect progress with `/goal status ID` and the final patch with `/goal show ID`. Applying it still requires human approval. [Example and limits](piloto/CICLO.md#d-0202).
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.

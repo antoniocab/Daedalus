@@ -170,6 +170,47 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// If pause arrived while tests ran, retain the exact plan and edits.
+    /// On resume the worker must rebuild the evidence before requesting review.
+    pub fn verified_goal(
+        &mut self,
+        id: i64,
+        point: &crate::cycle::Checkpoint,
+        changed: bool,
+    ) -> Result<bool> {
+        self.cycle_label(id, State::Running)?;
+        let phase: String = self.db.query_row(
+            "SELECT phase FROM cycle_checkpoints WHERE goal=? AND payload IS NOT NULL",
+            [id],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            matches!(phase.as_str(), "working" | "requested"),
+            CycleError::NotActive
+        );
+        if !changed && phase == "working" {
+            return self.verified_cycle(id, point, false);
+        }
+        let tx = self.db.transaction()?;
+        ensure!(
+            tx.execute(
+                "UPDATE cycle_checkpoints SET phase='split' WHERE goal=? AND phase=?",
+                params![id, phase]
+            )? == 1,
+            CycleError::NotActive
+        );
+        transitions::transition(
+            &tx,
+            &self.project,
+            id,
+            State::Running,
+            State::Paused,
+            "Objetivo pausado antes de revisar · /goal resume volverá a verificar",
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn verified_cycle(
         &mut self,
         id: i64,
@@ -475,6 +516,58 @@ mod tests {
         drop(store);
         assert_eq!(Store::open(&db, b.path())?.delegation_policy()?, "manual");
         assert_eq!(Store::open(&db, a.path())?.delegation_policy()?, "auto");
+        Ok(())
+    }
+
+    #[test]
+    fn pause_during_goal_checks_keeps_stage_not_approval() -> Result<()> {
+        use crate::subtasks::{Plan, Stage, Task};
+        let d = tempfile::tempdir()?;
+        let mut store = reopen(d.path())?;
+        let (goal, _) = store.claim_host_cycle("test", "pause")?;
+        let id = goal.id;
+        let stage = Stage {
+            base: "base".into(),
+            completed: vec![0],
+            edits: vec![],
+            rejections: vec![],
+            repairs: vec!["fingerprint".into()],
+            plan: Plan {
+                reason: "test".into(),
+                tasks: vec![Task {
+                    task: "edit".into(),
+                    slot: 0,
+                    files: vec!["x.rs".into()],
+                    after: vec![],
+                }],
+            },
+        };
+        assert!(!store.stage_cycle(id, &stage, false)?);
+        store.pause_before_review(id)?;
+        let point = crate::cycle::Checkpoint {
+            worker: "codex".into(),
+            edges: vec![],
+            receipt: Receipt {
+                base: "base".into(),
+                task: "test".into(),
+                result: Proposal {
+                    plan: "plan".into(),
+                    review: String::new(),
+                    evidence: "ok".into(),
+                    diff: "diff".into(),
+                    attempt: 2,
+                },
+            },
+        };
+        assert!(store.verified_goal(id, &point, false)?);
+        drop(store);
+        let mut store = reopen(d.path())?;
+        assert_eq!(store.staged_cycle(id)?.repairs, ["fingerprint"]);
+        assert!(store.paused_cycle(id).is_err());
+        assert!(store.approve_receipt(id, "fake").is_err());
+        store.continue_cycle(id)?;
+        assert!(!store.verified_goal(id, &point, false)?);
+        assert!(store.verified_goal(id, &point, false).is_err());
         Ok(())
     }
 
