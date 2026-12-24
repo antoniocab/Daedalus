@@ -25,7 +25,7 @@ use std::{
 pub enum Cmd {
     /// Configura el reparto de los ciclos de equipo de este proyecto
     Policy {
-        #[arg(value_parser=["manual","auto","propose"])]
+        #[arg(value_parser=["manual","auto","propose","adaptive"])]
         mode: String,
     },
     /// Autoriza el plan de subtareas en pausa y continúa desde el último grupo
@@ -63,7 +63,7 @@ pub struct Job {
     pub autonomous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Reparto por encargo. Requiere host y equipo
-    #[arg(long,value_parser=["manual","auto","propose"])]
+    #[arg(long,value_parser=["manual","auto","propose","adaptive"])]
     delegation: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// Autoriza otro ejecutor adaptador/modelo del equipo
@@ -188,6 +188,9 @@ impl Peer {
     }
 }
 struct AgentCycle<'a> {
+    // Only the adaptive fixed path needs a dynamic allowance. A failed
+    // local check costs no review, so a four-call run can still repair.
+    remaining: Option<usize>,
     delegated: Option<Draft>,
     self_review: bool,
     worker: &'a str,
@@ -260,6 +263,14 @@ impl Engine for AgentCycle<'_> {
     fn propose(&mut self, feedback: &str) -> Result<Draft> {
         if let Some(draft) = self.delegated.take() {
             return Ok(draft);
+        }
+        if let Some(left) = &mut self.remaining {
+            let needed = 1 + usize::from(self.confirmed_plan.is_none());
+            ensure!(
+                *left > needed,
+                "Presupuesto agotado · se reserva la revisión"
+            );
+            *left -= needed;
         }
         let mut payload = json!({"objetivo":self.task,"editables":self.editable,"solo_lectura":self.context,"correccion":feedback});
         if !self.memories.is_empty() {
@@ -345,6 +356,10 @@ impl Engine for AgentCycle<'_> {
     }
 
     fn review(&mut self, draft: &Draft, checked: &Checked) -> Result<Verdict> {
+        if let Some(left) = &mut self.remaining {
+            ensure!(*left > 0, "Presupuesto de revisión agotado");
+            *left -= 1;
+        }
         if let Some(route) = self.reviewer.take() {
             return scoped_review(
                 &route,
@@ -529,14 +544,16 @@ fn prepare<'a>(
         job.worker_model.as_deref(),
     )?;
 
-    let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"));
+    let adaptive = job.delegation.as_deref() == Some("adaptive");
+    let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"))
+        || (adaptive && job.autonomous);
     ensure!(
-        if split {
+        if split || adaptive {
             barrier.is_some()
         } else {
             job.agents.is_empty() && job.parallel.is_none() && job.call_budget.is_none()
         },
-        "El reparto requiere un ciclo de equipo con host y política auto o propose"
+        "El reparto requiere un ciclo de equipo con host y política auto, propose o adaptive"
     );
     let reviewer = legion_host::relay::review_route(
         &mode,
@@ -701,6 +718,11 @@ fn prepare<'a>(
                 None
             };
             let mut engine = AgentCycle {
+                remaining: if adaptive && !split {
+                    job.call_budget
+                } else {
+                    None
+                },
                 delegated: None,
                 self_review: brain.as_ref().is_some_and(|p| p.id() == selected),
                 api,

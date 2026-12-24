@@ -69,7 +69,7 @@ impl Store {
     }
     pub fn set_delegation_policy(&self, mode: &str) -> Result<()> {
         ensure!(
-            matches!(mode, "auto" | "manual" | "propose"),
+            matches!(mode, "auto" | "manual" | "propose" | "adaptive"),
             "Política inválida"
         );
         self.db.execute(
@@ -640,10 +640,12 @@ mod tests {
         let store = Store::open(&db, a.path())?;
         assert_eq!(store.delegation_policy()?, "manual");
         store.set_delegation_policy("auto")?;
+        assert_eq!(store.delegation_policy()?, "auto");
+        store.set_delegation_policy("adaptive")?;
         assert!(store.set_delegation_policy("unknown").is_err());
         drop(store);
         assert_eq!(Store::open(&db, b.path())?.delegation_policy()?, "manual");
-        assert_eq!(Store::open(&db, a.path())?.delegation_policy()?, "auto");
+        assert_eq!(Store::open(&db, a.path())?.delegation_policy()?, "adaptive");
         Ok(())
     }
 

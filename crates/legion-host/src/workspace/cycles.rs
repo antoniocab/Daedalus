@@ -35,8 +35,10 @@ use uuid::Uuid;
 
 fn validate_split(job: &Job, mode: &Mode) -> Result<()> {
     ensure!(
-        matches!(job.delegation.as_deref(), Some("auto" | "propose"))
-            && job.coordinator_model.is_some()
+        matches!(
+            job.delegation.as_deref(),
+            Some("auto" | "propose" | "adaptive")
+        ) && job.coordinator_model.is_some()
             && job.worker_model.is_some()
             && job.reviewer.is_none()
             && job.options.verification == "auto"
@@ -213,16 +215,26 @@ impl Workspace {
             let policy = store.delegation_policy()?;
             if job.autonomous && policy == "manual" {
                 job.delegation = Some("propose".into());
+            } else if policy == "adaptive"
+                && !job.autonomous
+                && (job.options.verification != "auto" || job.options.advisor.is_some())
+            {
+                // Assisted and manual verification have their own call contract.
+                job.delegation = Some("manual".into());
             } else if policy != "manual" {
                 job.delegation = Some(policy);
             }
         }
+        let adaptive = job.delegation.as_deref() == Some("adaptive");
         let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"));
-        ensure!(!job.autonomous || split, ErrorCode::InvalidRequest);
+        ensure!(
+            !job.autonomous || split || adaptive,
+            ErrorCode::InvalidRequest
+        );
         if split && !job.autonomous {
             // One plan, one call per branch and one final review. Never retry a whole tree.
             job.attempts = 1;
-        } else if !split {
+        } else if !split && !adaptive {
             ensure!(
                 matches!(job.delegation.as_deref(), None | Some("manual"))
                     && job.agents.is_empty()
@@ -232,7 +244,7 @@ impl Workspace {
             );
         }
         if !store.has_cycle_key(&job.key)? {
-            if split {
+            if split || adaptive {
                 validate_split(&job, &mode)?;
             }
             let worker = legion_host::adapters::cycle(
@@ -249,6 +261,42 @@ impl Workspace {
                 job.attempts,
             )?;
         }
+        let routing = if adaptive {
+            use legion::adaptive::{Route, decide};
+            let budget = job.call_budget.unwrap_or(6);
+            let files = job
+                .files
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            let decision = decide(
+                &job.task,
+                files,
+                job.attempts,
+                budget,
+                job.parallel.unwrap_or(2),
+            );
+            // Persist the resolved route with the job. Continue never reroutes a saved plan.
+            job.autonomous = decision.route != Route::Fixed;
+            job.call_budget = Some(budget);
+            let (label, width) = match decision.route {
+                Route::Fixed => ("fijo", 1),
+                Route::Autonomous => ("autónomo", 1),
+                Route::Parallel(n) => ("paralelo", n),
+            };
+            job.parallel = Some(width);
+            let level = match decision.complexity {
+                legion::effort::Complexity::Simple => "simple",
+                legion::effort::Complexity::Standard => "estándar",
+                legion::effort::Complexity::Complex => "compleja",
+            };
+            Some(format!(
+                "Adaptativo · {label} · complejidad {level} · archivos {files} · tareas máximas {width} · límite de llamadas {budget} · {}",
+                decision.reason
+            ))
+        } else {
+            None
+        };
         let policy = store.effort_policy()?;
         let label = serde_json::to_string(&(&job, &mode, &policy))?;
         let memories = match &job.recall {
@@ -258,6 +306,9 @@ impl Workspace {
         let input = serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories, ()))?;
         let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
         if created {
+            if let Some(detail) = routing {
+                store.cycle_progress(goal.id, &detail)?;
+            }
             self.launch(store, project, goal.id, input)?;
         }
         Ok(goal_reply(project, goal, !created))

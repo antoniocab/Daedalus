@@ -1,6 +1,7 @@
 //! Motor local de Daedalus. Las decisiones de ejecución pertenecen a Legion.
 #![forbid(unsafe_code)]
 
+pub mod adaptive;
 mod atomic;
 pub mod cycle;
 pub mod delegation;

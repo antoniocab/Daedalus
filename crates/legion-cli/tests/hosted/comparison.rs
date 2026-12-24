@@ -51,9 +51,7 @@ fn ms(event: &serde_json::Value) -> u64 {
     ((part(11, 13) * 60 + part(14, 16)) * 60 + part(17, 19)) * 1000 + part(20, 23)
 }
 
-fn trial(case: &str, goal: bool, attempts: usize) -> String {
-    let dir = tempfile::tempdir_in("/tmp").unwrap();
-    let root = dir.path();
+fn setup(root: &Path, case: &str) {
     fixture(root);
     for name in ["opencode", "codex"] {
         fs::write(root.join(name), PEER).unwrap();
@@ -72,11 +70,35 @@ fn trial(case: &str, goal: bool, attempts: usize) -> String {
         ],
         true,
     );
-    let h = host(root, &["run"]);
+}
+
+fn trial(case: &str, goal: bool, attempts: usize) -> String {
+    measure(case, goal, attempts, None)
+}
+
+// goal is the expected execution path, independent of the requested policy.
+fn measure(
+    case: &str,
+    goal: bool,
+    attempts: usize,
+    adaptive: Option<(&str, &str, &str)>,
+) -> String {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let root = dir.path();
+    setup(root, case);
+    let h = host(root, &["run"; 3]);
+    let project_policy = adaptive.is_some() && case == "repair";
+    if project_policy {
+        call(root, &h.1[1], &["policy", "adaptive"], true);
+    }
     let limit = attempts.to_string();
     let mut args = vec![
-        if goal { "/goal" } else { "run" },
-        "Corrige el reloj",
+        if (goal || adaptive.is_some()) && !project_policy {
+            "/goal"
+        } else {
+            "run"
+        },
+        adaptive.map_or("Corrige el reloj", |a| a.0),
         "--key",
         "clock",
         "--file",
@@ -93,11 +115,17 @@ fn trial(case: &str, goal: bool, attempts: usize) -> String {
         "test",
         "--attempts",
         &limit,
-        "--delegation",
-        if goal { "auto" } else { "manual" },
     ];
-    if goal {
-        args.extend(["--call-budget", "10"]);
+    if let Some((_, budget, _)) = adaptive {
+        if !project_policy {
+            args.extend(["--delegation", "adaptive"]);
+        }
+        args.extend(["--call-budget", budget]);
+    } else {
+        args.extend(["--delegation", if goal { "auto" } else { "manual" }]);
+        if goal {
+            args.extend(["--call-budget", "10"]);
+        }
     }
     let start = Instant::now();
     call(root, &h.1[0], &args, true);
@@ -108,6 +136,16 @@ fn trial(case: &str, goal: bool, attempts: usize) -> String {
     });
     let elapsed = start.elapsed().as_millis();
     let state = events.last().unwrap()["state"].as_str().unwrap();
+    if let Some((_, _, route)) = adaptive {
+        assert!(
+            events.iter().any(|e| e["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("Adaptativo · {route} ·"))),
+            "{events:?}"
+        );
+        assert!(call(root, &h.1[2], &args, true).contains("true"));
+    }
     let stalled = case == "stall";
     assert_eq!(
         state,
@@ -150,7 +188,13 @@ fn trial(case: &str, goal: bool, attempts: usize) -> String {
         row[2] += fields.next().unwrap().parse::<usize>().unwrap();
     }
     let [brain, worker] = usage;
-    let mode = if goal { "goal" } else { "fixed" };
+    let mode = if adaptive.is_some() {
+        "adaptive"
+    } else if goal {
+        "goal"
+    } else {
+        "fixed"
+    };
     println!(
         "CLOCK,{case},{attempts},{mode},{state},{},{},{},{},{},{},{checks},{check_ms},{elapsed}",
         brain[0],
@@ -210,5 +254,76 @@ fn compare_goal_with_fixed_cycle() {
             let second = trial(case, !goal_first, n);
             assert_eq!(first, second, "different reviewed diffs for {case}");
         }
+    }
+}
+
+#[test]
+#[ignore = "macOS host, local sockets, sandbox and simulated peers"]
+fn adaptive_routes_clock_without_extra_planning() {
+    let complex = "Diagnostica el fallo, corrige el código y añade pruebas";
+    let baseline = trial("repair", true, 3);
+    let clean = measure(
+        "clean",
+        false,
+        3,
+        Some(("Corrige el formato del reloj", "6", "fijo")),
+    );
+    let repair = measure("repair", false, 3, Some(("Corrige el reloj", "4", "fijo")));
+    let single = measure("repair", true, 3, Some((complex, "5", "autónomo")));
+    let parallel = measure("split", true, 3, Some((complex, "6", "paralelo")));
+    assert_eq!(baseline, repair);
+    assert_eq!(clean, repair);
+    assert_eq!(clean, single);
+    assert_eq!(clean, parallel);
+}
+
+#[test]
+#[ignore = "macOS host, local sockets, sandbox and simulated peers"]
+fn adaptive_rejects_excess_tasks_and_reserves_review() {
+    for (case, budget, expected) in [("split", "5", 1), ("repair", "3", 2)] {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        setup(root, case);
+        let h = host(root, &["run"; 2]);
+        let mut args = vec![
+            "/goal",
+            "Corrige el reloj",
+            "--key",
+            "limit",
+            "--file",
+            "src/lib.rs",
+            "--file",
+            "src/reloj.rs",
+            "--coordinator-model",
+            "opencode-go/test",
+            "--worker",
+            "codex",
+            "--worker-model",
+            "test",
+            "--delegation",
+            "adaptive",
+            "--call-budget",
+            "2",
+        ];
+        call(root, &h.1[0], &args, false);
+        assert!(!root.join("metrics").exists());
+        *args.last_mut().unwrap() = budget;
+        call(root, &h.1[1], &args, true);
+        wait(|| history(root).as_array().unwrap().last().unwrap()["state"] != "running");
+        let ev = history(root);
+        let last = ev.as_array().unwrap().last().unwrap();
+        assert_eq!(last["state"], "failed", "{ev}");
+        assert!(
+            last["detail"].as_str().unwrap().contains("Presupuesto"),
+            "{ev}"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("metrics"))
+                .unwrap()
+                .lines()
+                .count(),
+            expected
+        );
+        assert!(!root.join("hash").exists());
     }
 }

@@ -112,7 +112,7 @@ impl Policy {
     }
 }
 
-fn classify(task: &str) -> (Complexity, &'static str) {
+pub(crate) fn classify(task: &str) -> (Complexity, &'static str) {
     use Complexity::*;
     let text = task
         .to_lowercase()

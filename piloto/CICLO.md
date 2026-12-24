@@ -142,7 +142,7 @@ El reparto se activa en ciclos de equipo de [Legion Host](IPC.md). Cada operaci�
 
 - `cycle policy manual` conserva el reparto fijo configurado y evita crear subagentes dinámicos. Es el valor inicial por proyecto.
 - `cycle policy propose` permite gastar una llamada de planificación. Comprueba en `history ID` el motivo, destinos, archivos y dependencias. Cuando aparezca `paused`, usa `cycle continue ID` para dar paso al reparto o `cycle cancel ID` para descartarlo.
-- `cycle policy auto` autoriza al coordinador a repartir los siguientes ciclos de equipo compatibles del proyecto. `--delegation manual|propose|auto` en `cycle run` tiene prioridad para ese encargo.
+- `cycle policy auto` autoriza al coordinador a repartir los siguientes ciclos de equipo compatibles del proyecto. `--delegation manual|propose|auto|adaptive` en `cycle run` tiene prioridad para ese encargo.
 
 Por ejemplo, con OpenCode como coordinador y Codex como ejecutor autorizado, para revisar primero el reparto de una copia de D-013 usa los siguientes argumentos tras las opciones globales de Legion. Las llamadas reales consumen cuota.
 
@@ -251,3 +251,33 @@ Medianas de cuatro rondas, 40 ejecuciones en total. En cada pareja aparece prime
 En los tres pares resueltos, dar el mismo peso a cada caso produce 10 llamadas frente a 12 y 20 676 frente a 16 820 bytes de entrada al sumar las medianas. En la corrección, el ejecutor recibe 990 bytes frente a 5799, pero el coordinador recibe 6568 frente a 3727 por el diagnóstico. El reparto de consumo entre cuentas importa.
 
 En el bucle de cuatro intentos, el ejecutor pasa de cuatro llamadas a dos y el coordinador de una a dos. La parada evita dos verificaciones y reduce el tiempo local un 41,2 %. Este ahorro corresponde a abandonar trabajo estancado. Las diferencias pequeñas de latencia no predicen el rendimiento con modelos reales.
+
+<a id="d-0205"></a>
+### D-020.5 · Ejecución adaptativa
+
+Usa `--delegation adaptive` para un solo encargo o `cycle policy adaptive` para los ciclos compatibles del proyecto. La opción explícita prevalece. El valor inicial sigue siendo `manual`. Requiere host, equipo con coordinador y ejecutor, comprobaciones automáticas y revisión por el coordinador. Cada operación de escritura necesita un permiso `run` nuevo. Este ejemplo usa los mismos parámetros de perfil y equipo que D-020.2 y puede consumir cuota.
+
+```sh
+legion --host-profile "$PERFIL" --db "$BD" --project "$PROYECTO" \
+  /goal "Corrige la paginación sin cambiar la firma de resumen" \
+  --key paginacion-adaptativa-1 --file src/lib.rs --file src/paginas.rs \
+  --context tests/paginacion.rs --coordinator-model qwen4:iq3 \
+  --worker api --worker-model qwen4:iq3 --participate \
+  --delegation adaptive --attempts 3 --call-budget 6 --parallel 2
+```
+
+El host clasifica el texto del encargo con las reglas locales de esfuerzo, incluso si el esfuerzo del modelo está en manual. Cuenta únicamente los archivos editables distintos. Elige la primera opción aplicable y registra el motivo en `history ID` y `/goal status ID`.
+
+| Condición | Ejecución |
+| --- | --- |
+| Tarea simple, un único intento o menos de cinco llamadas | Ciclo fijo. Reutiliza el plan y reserva una llamada de revisión antes de volver a proponer. |
+| Tarea compleja con dos o más archivos, al menos seis llamadas y paralelismo de dos o más | Permite hasta el menor valor entre archivos, paralelismo y presupuesto menos cuatro. Reserva planificación, diagnóstico, corrección y revisión. |
+| Resto | Una tarea autónoma con diagnóstico dirigido si falla la comprobación y hay margen. |
+
+El presupuesto admite entre 3 y 10 llamadas, con 6 de inicio. El paralelismo admite de 1 a 4, con 2 de inicio. El coordinador puede proponer menos tareas de las permitidas. Si supera el límite, se rechaza el plan antes de enviar trabajo a los hijos. Las dependencias, escrituras sobre los mismos archivos y la reserva de la API local pueden serializar la ejecución.
+
+**Permisos y contexto.** Activar este modo autoriza el reparto sin confirmación previa dentro del equipo y alcance indicados. El ciclo fijo envía al ejecutor el contexto de lectura y las correcciones completas. En las ramas autónomas cada hijo recibe su parte. Para exigir confirmación del plan usa `--delegation propose`. Aplicar el parche sigue requiriendo aprobación humana.
+
+**Pausa y reinicio.** Las rutas autónomas conservan la recuperación y la detección de bucles de D-020.3. Si la ruta elegida es fija, rigen los puntos de pausa del ciclo fijo, incluido el [relevo de revisión](IPC.md#d-0196). Para exigir el recorrido autónomo usa `/goal` con `--delegation auto`. Para forzar el fijo usa `cycle run --delegation manual` sin opciones de reparto.
+
+**Prueba del reloj.** Con el mismo encargo y parche final, una corrección costó cinco llamadas en el autónomo y cuatro con un límite adaptativo de cuatro. Se evitó el diagnóstico del coordinador, pero el ejecutor recibió más texto. El selector usa el límite configurado y no consulta la cuota comercial restante. Para repetir los ensayos sin proveedores reales en macOS, ejecuta `cargo build --workspace --locked` y `cargo test --locked -p legion-cli --test cycle adaptive -- --ignored --nocapture --test-threads=1`.
