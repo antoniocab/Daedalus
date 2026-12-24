@@ -78,23 +78,104 @@ impl Store {
         )?;
         Ok(())
     }
+    /// The worker waits for the transaction to commit before contacting a provider.
+    pub fn goal_boundary(
+        &mut self,
+        id: i64,
+        step: &crate::cycle::GoalBoundary,
+        changed: bool,
+    ) -> Result<bool> {
+        use crate::cycle::GoalBoundary::*;
+        use rusqlite::OptionalExtension;
+        self.cycle_label(id, State::Running)?;
+        let tx = self.db.transaction()?;
+        let previous: Option<String> = tx
+            .query_row(
+                "SELECT phase FROM cycle_checkpoints WHERE goal=?",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let phase = previous.as_deref().unwrap_or("");
+        let ready = matches!(phase, "ready" | "ready_requested" | "working" | "requested");
+        let (next, msg) = match step {
+            Stalled if ready || phase == "goal_sent" => (
+                "blocked",
+                format!(
+                    "Objetivo sin progreso · propuesta o diagnóstico repetido · /goal clear {id}"
+                ),
+            ),
+            Wave(_) | Diagnose
+                if ready && (changed || matches!(phase, "requested" | "ready_requested")) =>
+            {
+                (
+                    "split",
+                    format!("Pausa antes del envío · /goal resume {id}"),
+                )
+            }
+            _ if changed => anyhow::bail!(CycleError::Conflict),
+            Plan if phase.is_empty() => ("planning", "Planificación autorizada".into()),
+            Plan if phase == "requested" => (
+                "planning_requested",
+                "Planificación autorizada · pausa tras el plan".into(),
+            ),
+            Wave(ids) if ready => ("executing", format!("Grupo autorizado {ids:?}")),
+            Diagnose if ready || phase == "goal_sent" => {
+                ("diagnosing", "Diagnóstico autorizado".into())
+            }
+            Repair(i) if phase == "diagnosing" => {
+                ("repairing", format!("Corrección autorizada · tarea {i}"))
+            }
+            Repair(i) if phase == "diagnosing_requested" => (
+                "repairing_requested",
+                format!("Corrección autorizada · tarea {i} · pausa pendiente"),
+            ),
+            _ => anyhow::bail!(CycleError::NotActive),
+        };
+        tx.execute("INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,?) ON CONFLICT(goal) DO UPDATE SET phase=excluded.phase",params![id,next])?;
+        let pause = matches!(next, "split" | "blocked");
+        if pause {
+            transitions::transition(&tx, &self.project, id, State::Running, State::Paused, &msg)?;
+        } else {
+            transitions::record(&tx, &self.project, id, State::Running, &msg)?;
+        }
+        tx.commit()?;
+        Ok(pause)
+    }
+    pub fn stage_goal(
+        &mut self,
+        id: i64,
+        point: &crate::subtasks::Stage,
+        hold: bool,
+    ) -> Result<bool> {
+        self.stage_inner(id, point, hold, "ready")
+    }
     pub fn stage_cycle(
         &mut self,
         id: i64,
         point: &crate::subtasks::Stage,
         hold: bool,
     ) -> Result<bool> {
+        self.stage_inner(id, point, hold, "working")
+    }
+    fn stage_inner(
+        &mut self,
+        id: i64,
+        point: &crate::subtasks::Stage,
+        hold: bool,
+        active: &str,
+    ) -> Result<bool> {
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
         let pause = hold
             || tx
-                .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='requested'")?
+                .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND (phase='requested' OR phase GLOB '*_requested')")?
                 .exists([id])?;
         tx.execute(
             "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase,payload) VALUES(?,?,?)",
             params![
                 id,
-                if pause { "split" } else { "working" },
+                if pause { "split" } else { active },
                 serde_json::to_string(point)?
             ],
         )?;
@@ -155,7 +236,7 @@ impl Store {
         let tx = self.db.transaction()?;
         ensure!(
             tx.execute(
-                "INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,'requested') ON CONFLICT(goal) DO UPDATE SET phase='requested' WHERE phase='working'",
+                "INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,'requested') ON CONFLICT(goal) DO UPDATE SET phase=CASE WHEN phase='working' THEN 'requested' ELSE phase||'_requested' END WHERE phase IN ('working','ready','planning','executing','diagnosing','repairing')",
                 [id]
             )? == 1,
             CycleError::NotActive
@@ -185,11 +266,14 @@ impl Store {
             |r| r.get(0),
         )?;
         ensure!(
-            matches!(phase.as_str(), "working" | "requested"),
+            matches!(
+                phase.as_str(),
+                "working" | "requested" | "ready" | "ready_requested"
+            ),
             CycleError::NotActive
         );
-        if !changed && phase == "working" {
-            return self.verified_cycle(id, point, false);
+        if !changed && matches!(phase.as_str(), "working" | "ready") {
+            return self.verified_inner(id, point, false, "goal_sent");
         }
         let tx = self.db.transaction()?;
         ensure!(
@@ -217,6 +301,15 @@ impl Store {
         point: &crate::cycle::Checkpoint,
         changed: bool,
     ) -> Result<bool> {
+        self.verified_inner(id, point, changed, "sent")
+    }
+    fn verified_inner(
+        &mut self,
+        id: i64,
+        point: &crate::cycle::Checkpoint,
+        changed: bool,
+        sent: &str,
+    ) -> Result<bool> {
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
         let pause = changed
@@ -227,7 +320,7 @@ impl Store {
             "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase,payload) VALUES(?,?,?)",
             params![
                 id,
-                if pause { "paused" } else { "sent" },
+                if pause { "paused" } else { sent },
                 serde_json::to_string(point)?
             ],
         )?;
@@ -299,7 +392,7 @@ impl Store {
     }
     pub fn cancel_host_cycle(&mut self, id: i64) -> Result<()> {
         let tx = self.db.transaction()?;
-        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split'))")?.exists(params![self.project,id])? {
+        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split','blocked'))")?.exists(params![self.project,id])? {
             transitions::transition(&tx,&self.project,id,State::Paused,State::Cancelled,"Cancelado por el usuario")?;
             tx.commit()?; return Ok(())
         }
@@ -425,11 +518,46 @@ impl Store {
         for (project, id, state) in rows {
             self.project = project;
             if state == "running" {
-                let sent = self
+                use rusqlite::OptionalExtension;
+                let phase: Option<String> = self
                     .db
-                    .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='sent'")?
-                    .exists([id])?;
-                let reason = if sent {
+                    .query_row(
+                        "SELECT phase FROM cycle_checkpoints WHERE goal=?",
+                        [id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let phase = phase.as_deref().unwrap_or("");
+                // Legacy 'working' has no pre-dispatch fence. Never replay it.
+                let recovery = match phase.strip_suffix("_requested").unwrap_or(phase) {
+                    "ready" => Some((
+                        "split",
+                        format!("Interrupción recuperada · /goal resume {id}"),
+                    )),
+                    "planning" | "executing" | "diagnosing" | "repairing" | "goal_sent" => Some((
+                        "blocked",
+                        format!("Envío incierto ({phase}) · no se repite · /goal clear {id}"),
+                    )),
+                    _ => None,
+                };
+                if let Some((next, detail)) = recovery {
+                    let tx = self.db.transaction()?;
+                    tx.execute(
+                        "UPDATE cycle_checkpoints SET phase=? WHERE goal=?",
+                        params![next, id],
+                    )?;
+                    transitions::transition(
+                        &tx,
+                        &self.project,
+                        id,
+                        State::Running,
+                        State::Paused,
+                        &detail,
+                    )?;
+                    tx.commit()?;
+                    continue;
+                }
+                let reason = if phase == "sent" {
                     "Revisión incierta tras interrupción. No se repite el envío"
                 } else {
                     "Host interrumpido. No se repite la ejecución"
@@ -531,6 +659,7 @@ mod tests {
             completed: vec![0],
             edits: vec![],
             rejections: vec![],
+            last_failure: Some("failure".into()),
             repairs: vec!["fingerprint".into()],
             plan: Plan {
                 reason: "test".into(),
@@ -542,7 +671,15 @@ mod tests {
                 }],
             },
         };
-        assert!(!store.stage_cycle(id, &stage, false)?);
+        assert!(!store.stage_goal(id, &stage, false)?);
+        drop(store);
+        drop(reopen(d.path())?);
+        let mut store = reopen(d.path())?;
+        let saved = store.staged_cycle(id)?;
+        assert_eq!(saved.completed, [0]);
+        assert_eq!(saved.last_failure.as_deref(), Some("failure"));
+        store.continue_cycle(id)?;
+        assert!(!store.stage_goal(id, &saved, false)?);
         store.pause_before_review(id)?;
         let point = crate::cycle::Checkpoint {
             worker: "codex".into(),

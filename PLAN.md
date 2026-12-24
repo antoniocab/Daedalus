@@ -325,7 +325,9 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **D-020.2 · Objetivos autónomos en el host.** [Flujo de /goal](piloto/CICLO.md#d-0202). Comando explícito en la CLI con objetivo, archivos y presupuesto. El coordinador puede encargar una corrección al ejecutor de una tarea existente si falla la comprobación conjunta o el revisor automático solicita cambios. El host conserva el plan, las ediciones y las huellas ya probadas. Al reanudar, valida la base y repite la verificación antes de solicitar revisión. Aplicar sigue requiriendo decisión humana.
 
-**Pendiente de D-020.** Conectar el menú de comandos del cliente al host, ampliar la detección de falta de progreso más allá de propuestas idénticas, medir el ahorro frente al ciclo fijo, gestionar tiempos acumulados entre reinicios y reconciliar ramas interrumpidas. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
+**D-020.3 · Recuperación y falta de progreso.** El host registra cada autorización de envío antes de liberar al ejecutor. Al reiniciar, una etapa segura queda pausada para reanudarla con permiso y la misma base. Un grupo interrumpido con envíos inciertos queda bloqueado entero. Legion corta también las reparaciones que repiten un diagnóstico reconocido. [Criterios y límites](piloto/CICLO.md#d-0203).
+
+**Pendiente de D-020.** D-020.4 comparará llamadas y tiempos frente al ciclo fijo. Quedan la gestión de tiempos acumulados entre reinicios y el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
 
 **Objetivo de producto.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
 

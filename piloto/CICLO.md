@@ -200,3 +200,18 @@ El presupuesto reserva una llamada para planificar, una por tarea y otra para re
 Una corrección vacía, repetida, fuera de alcance o sin presupuesto detiene el ciclo. Una revisión automática desfavorable también consume una llamada. Si quedan tres llamadas y otro intento, Legion puede diagnosticar, corregir y solicitar una nueva revisión. Un rechazo humano es definitivo. Una respuesta incierta o ilegible nunca inicia otra llamada. Las pausas confirmadas sobreviven a un reinicio. Si el host cae durante una llamada incierta, Legion bloquea la repetición automática. El estado `review` exige una decisión humana mediante los comandos de aprobación de [D-017](IPC.md). El objetivo nunca aplica, confirma en Git ni publica por sí mismo.
 
 Para reproducir la aceptación con proveedores simulados en macOS, ejecuta `cargo build --workspace --locked` y después `cargo test --locked -p legion-cli --test cycle slash_goal -- --ignored --test-threads=1`.
+
+<a id="d-0203"></a>
+### D-020.3 · Recuperar un objetivo tras una caída
+
+Consulta `/goal status ID` y el historial antes de decidir. El host registra el estado y el evento en una transacción SQLite antes de autorizar cada envío. Reiniciar el host por sí solo consume cero llamadas.
+
+| Último punto registrado | Qué hacer |
+| --- | --- |
+| Plan o grupo guardado en un punto seguro, incluida la verificación local | Usa `/goal resume ID` con un permiso nuevo. Legion comprueba la base y el equipo, conserva el gasto registrado y omite los grupos terminados. Las pruebas locales se repiten antes de revisar. |
+| Envío autorizado sin resultado confirmado | Inspecciona el historial. El proveedor pudo haber cobrado la llamada. Legion bloquea todo el grupo, incluso si algún hijo ya respondió. Usa `/goal clear ID` y crea otro objetivo con una clave nueva si procede. |
+| Propuesta repetida, diff ya rechazado o diagnóstico repetido tras corregir | Revisa la causa y cierra con `/goal clear ID`. Reformula el encargo antes de volver a intentarlo. |
+
+La detección compara conjuntos de nombres de pruebas fallidas en formatos reconocidos de Rust, pytest, Go y TAP, ciertos diagnósticos de Rust y rechazos del revisor con espacios normalizados. La huella sobrevive a una pausa. Un test puede seguir fallando por otro motivo y provocar una parada conservadora. Un resumen genérico por sí solo no activa esta regla. Los límites de intentos y llamadas siguen vigentes.
+
+Los ciclos antiguos sin registro previo de envío conservan el tratamiento de fallo tras una caída. El protocolo privado entre el host y el ejecutor requiere recompilar ambos.

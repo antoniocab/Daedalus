@@ -31,6 +31,9 @@ pub struct Stage {
     /// A rejected diff consumed a review turn. Never submit the same diff again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rejections: Vec<String>,
+    /// Last actionable diagnostic, never raw compiler or reviewer output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failure: Option<String>,
 }
 impl Plan {
     pub fn validate(&self, files: &Sources, slots: usize, budget: usize) -> Result<()> {

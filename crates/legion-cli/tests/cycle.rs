@@ -535,6 +535,9 @@ else:
 
     #[derive(PartialEq)]
     enum GoalCase {
+        Recover,
+        Stall,
+        Crash,
         Review,
         ReviewBudget,
         Repair,
@@ -557,8 +560,11 @@ else:
             include_str!("../../../piloto/ciclo/Cargo.lock"),
         )
         .unwrap();
-        let original =
-            "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 3); }\n";
+        let original = if case == GoalCase::Recover {
+            "pub fn value() -> u8 { 1 }\n#[test] fn check() { std::thread::sleep(std::time::Duration::from_secs(1)); assert_eq!(value(), 3); }\n"
+        } else {
+            "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 3); }\n"
+        };
         fs::write(root.join("src/lib.rs"), original).unwrap();
         fs::write(root.join("src/private.rs"), "// HIDDEN_CONTEXT").unwrap();
         for name in ["opencode", "codex"] {
@@ -596,6 +602,7 @@ else:
   a,b='{ 2 }','{ 3 }'
   if (root/'reject').exists():a,b='pub use value as extra;',''
   if (root/'repeat').exists():b='{ 2 }'
+  if (root/'stall').exists():b='{ 4 }'
   for _ in range(300):
    if not (root/'hold').exists():break
    time.sleep(.04)
@@ -635,7 +642,9 @@ else:
             "--context",
             "src/private.rs",
             "--call-budget",
-            if case == GoalCase::Budget {
+            if case == GoalCase::Stall {
+                "7"
+            } else if case == GoalCase::Budget {
                 "4"
             } else if case == GoalCase::Review {
                 "6"
@@ -652,7 +661,8 @@ else:
             }
             GoalCase::Scope => fs::write(root.join("scope"), "").unwrap(),
             GoalCase::Repeat => fs::write(root.join("repeat"), "").unwrap(),
-            GoalCase::Repair => fs::write(root.join("hold"), "").unwrap(),
+            GoalCase::Stall => fs::write(root.join("stall"), "").unwrap(),
+            GoalCase::Crash | GoalCase::Repair => fs::write(root.join("hold"), "").unwrap(),
             _ => {}
         }
         let h = host(root, &["run"; 4]);
@@ -670,7 +680,39 @@ else:
         call(root, "", &args, false);
         assert!(calls().is_empty());
         call(root, &h.1[0], &args, true);
-        if matches!(case, GoalCase::Repair | GoalCase::Clear) {
+        if case == GoalCase::Recover {
+            wait(|| history(root).to_string().contains("verificación 1/"));
+            drop(h);
+            let h = host(root, &["run"; 2]);
+            until("paused");
+            assert_eq!(calls(), "plan\nimplement\n");
+            call(root, "", &["/goal", "resume", "1"], false);
+            call(root, &h.1[0], &["/goal", "resume", "1"], true);
+            until("review");
+            assert_eq!(calls(), "plan\nimplement\ndiagnose\nrepair\nreview\n");
+        } else if matches!(case, GoalCase::Crash | GoalCase::Stall) {
+            if case == GoalCase::Crash {
+                wait(|| calls().ends_with("repair\n"));
+            } else {
+                until("paused");
+            }
+            drop(h);
+            let h = host(root, &["run"; 2]);
+            until("paused");
+            let ev = history(root).to_string();
+            assert!(
+                ev.contains(if case == GoalCase::Crash {
+                    "Envío incierto"
+                } else {
+                    "sin progreso"
+                }),
+                "{ev}"
+            );
+            call(root, &h.1[0], &["/goal", "resume", "1"], false);
+            call(root, &h.1[1], &["/goal", "clear", "1"], true);
+            until("cancelled");
+            assert_eq!(calls(), "plan\nimplement\ndiagnose\nrepair\n");
+        } else if matches!(case, GoalCase::Repair | GoalCase::Clear) {
             until("paused");
             assert_eq!(calls(), "plan\n");
             assert!(call(root, "", &["/goal", "status", "1"], true).contains("src/lib.rs"));
@@ -741,6 +783,21 @@ else:
             fs::read_to_string(root.join("src/lib.rs")).unwrap(),
             original
         );
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_recovers_local_check_without_replaying_children() {
+        autonomous_goal(GoalCase::Recover)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_crash_never_replays_repair() {
+        autonomous_goal(GoalCase::Crash)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn slash_goal_stalls_on_same_test_with_different_edits() {
+        autonomous_goal(GoalCase::Stall)
     }
     #[test]
     #[ignore = "Host y CLI simuladas en macOS"]

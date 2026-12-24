@@ -291,6 +291,21 @@ impl Workspace {
                             legion::cycle::Barrier::Verified(p) => {
                                 store.verified_cycle(id, p, changed)?
                             }
+                            legion::cycle::Barrier::Goal(step) if job.autonomous => {
+                                store.goal_boundary(id, step, changed)?
+                            }
+                            legion::cycle::Barrier::GoalStage(p) if job.autonomous => store
+                                .stage_goal(
+                                    id,
+                                    p,
+                                    changed
+                                        || (p.completed.is_empty()
+                                            && job.delegation.as_deref() == Some("propose")),
+                                )?,
+                            legion::cycle::Barrier::Goal(_)
+                            | legion::cycle::Barrier::GoalStage(_) => {
+                                anyhow::bail!("Objetivo no autorizado")
+                            }
                             legion::cycle::Barrier::Stage(p) => store.stage_cycle(
                                 id,
                                 p,

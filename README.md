@@ -109,6 +109,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-020.2 · Autonomous goals.** Use `legion /goal "objective"` with an active host, team, file scope and run grant. When checks fail or the automated reviewer requests changes, Legion can ask the original worker to fix one task within the remaining budget. Inspect progress with `/goal status ID` and the final patch with `/goal show ID`. Applying it still requires human approval. [Example and limits](piloto/CICLO.md#d-0202).
 
+**D-020.3 · Recovery and loop detection.** If the host stops during local checks, use `/goal resume ID` to verify the saved edits again. Completed groups stay complete. If a provider may have received a request or the same failure returns after a repair, Legion blocks retries. Inspect the history and use `/goal clear ID` to close the goal.
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.
@@ -253,7 +255,7 @@ The recovery guide covers key generation, encrypted packages, scheduled backups,
 ./target/release/legion goal list
 ```
 
-Use `goal pause ID`, `goal resume ID`, and `goal cancel ID` to manage manual goals. Legion records them locally. The autonomous `/goal` loop is planned.
+Use `goal pause ID`, `goal resume ID`, and `goal cancel ID` to manage manual goals locally. Use `/goal` for autonomous work with the host.
 
 Legion associates each project folder with a UUID. If you move a folder, use `backup list` to find its UUID and then `--project NEW_PATH backup move UUID` to update the location. History and patches are stored in readable form, so keep secrets out of goals. Use `--db /path/to/legion.sqlite3` to select another database.
 

@@ -198,8 +198,18 @@ pub struct Checkpoint {
 /// Private protocol over dedicated pipes. The worker never opens the catalog.
 #[derive(Serialize, Deserialize)]
 pub enum Barrier {
+    Goal(GoalBoundary),
+    GoalStage(Box<crate::subtasks::Stage>),
     Verified(Box<Checkpoint>),
     Stage(Box<crate::subtasks::Stage>),
+}
+#[derive(Serialize, Deserialize)]
+pub enum GoalBoundary {
+    Plan,
+    Wave(Vec<usize>),
+    Diagnose,
+    Repair(usize),
+    Stalled,
 }
 #[derive(Serialize, Deserialize)]
 pub enum WorkerEvent {
