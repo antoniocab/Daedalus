@@ -215,3 +215,39 @@ Consulta `/goal status ID` y el historial antes de decidir. El host registra el 
 La detección compara conjuntos de nombres de pruebas fallidas en formatos reconocidos de Rust, pytest, Go y TAP, ciertos diagnósticos de Rust y rechazos del revisor con espacios normalizados. La huella sobrevive a una pausa. Un test puede seguir fallando por otro motivo y provocar una parada conservadora. Un resumen genérico por sí solo no activa esta regla. Los límites de intentos y llamadas siguen vigentes.
 
 Los ciclos antiguos sin registro previo de envío conservan el tratamiento de fallo tras una caída. El protocolo privado entre el host y el ejecutor requiere recompilar ambos.
+
+<a id="d-0204"></a>
+### D-020.4 · Comparar el ciclo fijo y /goal
+
+En macOS, con Python 3, el entorno de pruebas de Legion y las dependencias de Cargo en caché, ejecuta desde la raíz del proyecto el siguiente comando.
+
+```sh
+python3 piloto/comparar_ciclos.py --rounds 4
+```
+
+Cada ronda compara cinco pares de ejecuciones en directorios nuevos. El orden de los modos se invierte entre rondas. Se usa el mismo reloj averiado, dos archivos editables, pruebas de solo lectura y el mismo límite de intentos en cada par. El ciclo fijo usa `cycle run --delegation manual`. El otro usa `/goal --delegation auto --call-budget 10` para que el presupuesto de llamadas no decida el resultado.
+
+El host, el socket, la cola, el aislamiento de las pruebas, el formato, Cargo y Clippy son reales. Dos programas locales imitan las CLI de OpenCode y Codex y entregan cambios predeterminados. La prueba compara la huella del diff enviado a revisión y exige que coincida en cada par resuelto. Nunca aplica el parche.
+
+- `clean` resuelve el reloj a la primera con un ejecutor.
+- `repair` introduce un error y lo corrige al segundo intento.
+- `stall` genera cambios distintos que fallan las mismas pruebas. El ciclo fijo agota los intentos y el autónomo se bloquea después del segundo fallo. Ninguno resuelve la tarea.
+- `split` reproduce la solución directa, con una tarea por archivo en paralelo para el modo autónomo.
+
+Los bytes de entrada corresponden al texto UTF-8 que recibe cada CLI. Los de salida cuentan la respuesta JSON útil. Los tiempos de verificación se estiman entre eventos consecutivos del host e incluyen comunicación local. El tiempo total se mide desde el envío del comando hasta observar el estado final, incluido el sondeo. Excluye la preparación del proyecto y el arranque del host. Los resultados dependen del equipo, de la caché y del tamaño de los diagnósticos. No incluyen latencia de inferencia, tokens internos, descuentos de caché ni reglas de facturación de proveedores.
+
+#### Resultados locales sobre D-020.3
+
+Medianas de cuatro rondas, 40 ejecuciones en total. En cada pareja aparece primero el ciclo fijo y después `/goal`. Las columnas de entrada suman los dos proveedores.
+
+| Caso | Llamadas | Entrada (bytes) | Verificación (ms) | Total (ms) |
+| --- | --- | --- | --- | --- |
+| Acierto directo | 3 → 3 | 5575 → 4475 | 983 → 942,5 | 1498,5 → 1404 |
+| Una corrección | 4 → 5 | 9526 → 7558 | 1677,5 → 1635 | 2188,5 → 2340,5 |
+| Bucle, límite 3 | 4 → 4 | 11213 → 5177 | 2152 → 1397,5 | 2708 → 2051 |
+| Bucle, límite 4 | 5 → 4 | 15167 → 5177 | 2796,5 → 1391 | 3493 → 2055 |
+| Dos archivos en paralelo en `/goal` | 3 → 4 | 5575 → 4787 | 952 → 991,5 | 1383,5 → 1515 |
+
+En los tres pares resueltos, dar el mismo peso a cada caso produce 10 llamadas frente a 12 y 20 676 frente a 16 820 bytes de entrada al sumar las medianas. En la corrección, el ejecutor recibe 990 bytes frente a 5799, pero el coordinador recibe 6568 frente a 3727 por el diagnóstico. El reparto de consumo entre cuentas importa.
+
+En el bucle de cuatro intentos, el ejecutor pasa de cuatro llamadas a dos y el coordinador de una a dos. La parada evita dos verificaciones y reduce el tiempo local un 41,2 %. Este ahorro corresponde a abandonar trabajo estancado. Las diferencias pequeñas de latencia no predicen el rendimiento con modelos reales.

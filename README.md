@@ -111,6 +111,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-020.3 · Recovery and loop detection.** If the host stops during local checks, use `/goal resume ID` to verify the saved edits again. Completed groups stay complete. If a provider may have received a request or the same failure returns after a repair, Legion blocks retries. Inspect the history and use `/goal clear ID` to close the goal.
 
+**D-020.4 · Measuring autonomous goals.** Run `python3 piloto/comparar_ciclos.py` on macOS with cached dependencies to compare the fixed cycle with `/goal`. The [clock benchmark](piloto/CICLO.md#d-0204) uses simulated providers and real Rust checks. It measures calls, payload sizes and local time. A targeted repair can add a coordinator call even when the worker receives less context.
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.

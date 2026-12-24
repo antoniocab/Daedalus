@@ -315,6 +315,7 @@ pub fn resumen(segundos: u64) -> String {
 }
 
 mod hosted {
+    mod comparison;
     use super::*;
     use std::{
         io::{BufRead, BufReader, Write},

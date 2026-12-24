@@ -327,7 +327,9 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **D-020.3 · Recuperación y falta de progreso.** El host registra cada autorización de envío antes de liberar al ejecutor. Al reiniciar, una etapa segura queda pausada para reanudarla con permiso y la misma base. Un grupo interrumpido con envíos inciertos queda bloqueado entero. Legion corta también las reparaciones que repiten un diagnóstico reconocido. [Criterios y límites](piloto/CICLO.md#d-0203).
 
-**Pendiente de D-020.** D-020.4 comparará llamadas y tiempos frente al ciclo fijo. Quedan la gestión de tiempos acumulados entre reinicios y el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
+**D-020.4 · Comparativa reproducible.** [Prueba del reloj](piloto/CICLO.md#d-0204) con agentes simulados y cinco escenarios. Se comparan llamadas por rol, bytes de entrada y salida, verificaciones y tiempos. Los dos ciclos deben llegar al mismo diff en los casos resueltos. La detección de bucles reduce comprobaciones y puede ahorrar llamadas. El diagnóstico dirigido y el reparto pueden añadir llamadas. Se mantienen los valores predeterminados.
+
+**Pendiente de D-020.** Quedan la gestión de tiempos acumulados entre reinicios y el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
 
 **Objetivo de producto.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
 
