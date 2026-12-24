@@ -6,7 +6,7 @@
 
 [Licencia MIT](LICENSE) · [Clonar y compilar](#clonar-y-compilar) · [Activar Gitleaks](#protección-de-secretos-con-gitleaks)
 
-**Un entorno de desarrollo nativo para macOS, Windows y Linux, con Legion como motor en Rust.**
+**Una aplicación de escritorio para macOS, Windows y Linux con una interfaz compartida y Legion como motor en Rust.**
 
 Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.
 
@@ -14,7 +14,13 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
-El chat persistente de Legion ya funciona desde la terminal. La interfaz nativa y los relevos entre equipos completos están en el [plan](PLAN.md). La [maqueta](Mapa.html) muestra el diseño anterior al modo directo.
+El chat persistente de Legion ya funciona desde la terminal. La aplicación de escritorio está en el [plan de desarrollo](PLAN.md).
+
+### Una interfaz para tres sistemas
+
+Abre [Mapa.html](Mapa.html) en local. Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo.
+
+El chat, las pestañas de proyecto, el explorador, el editor, Git y la terminal compartirán componentes. Una capa de plataforma adaptará la ventana, los menús, los selectores de archivo y los atajos. La propuesta inicial es Tauri 2 con React y TypeScript. Legion seguirá como proceso local independiente.
 
 ### Clonar y compilar
 
@@ -293,7 +299,7 @@ Si encuentras un fallo, puedes [abrir una incidencia en GitHub](https://github.c
 
 ## Tu equipo, tus reglas · Diseño previsto
 
-OpenCode, Codex, Claude Code y Antigravity podrán pasarse tareas mediante Legion. Habilita solo las conexiones que utilices. Una API compatible también puede coordinar o trabajar mediante las herramientas del motor.
+Codex, Claude Code y OpenCode ya pueden coordinar y revisar ciclos de equipo desde sus CLI. Si la herramienta tiene una sesión compatible, Legion no requiere una clave de API adicional. La conexión, el acceso y la cuota dependen del proveedor. El adaptador `api` es opcional. Consulta `legion providers --role cycle_coordinator` y `legion mode plan` sin invocar modelos.
 
 - **Solo coordinar.** El coordinador reparte la tarea y recoge los resultados de los demás.
 - **Coordinar y participar.** También puede encargarse de implementar, comprobar o revisar una parte del trabajo si dispone de las capacidades necesarias.
@@ -403,7 +409,7 @@ open target/DaedalusDiagnostic.app
 - [Plan de desarrollo](PLAN.md) · Arquitectura, memoria, adaptadores y criterios de entrega.
 - [Computer Use](COMPUTER_USE.md) · Permisos, pruebas visuales y ajustes reversibles.
 - [Piloto](piloto/README.md) · Fallo reproducible, memoria entre sesiones y cambio de proveedor.
-- [Interfaz de referencia](Interfaz-macOS.png) · Chat, explorador y Git en macOS.
+- [Maqueta de escritorio unificada](Mapa.html#demo) · macOS, Windows y Linux.
 
 ## Protección de secretos con Gitleaks
 

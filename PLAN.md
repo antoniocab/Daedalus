@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 32 · Relevos por capacidades y cierre de D-019**\
+**Revisión 33 · Interfaz unificada y ejecución adaptativa**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
 
@@ -22,7 +22,7 @@ Los informes de fallos serán voluntarios. El usuario decide si abre una inciden
 
 ## 1. La pantalla habitual
 
-![Maqueta de macOS con el explorador, el historial y una conversación sobre el formato del reloj](Interfaz-macOS.png)
+[Explorar la maqueta unificada en los tres sistemas](Mapa.html#demo)
 
 **La conversación ocupa el centro de la ventana.** El usuario puede hablar con el modelo elegido sin crear una tarea, elegir ejecutor ni conceder permisos de escritorio. Los pasos de los agentes aparecen en el mismo hilo, plegados por defecto. Un fallo o una solicitud de permiso se muestra de inmediato. La única vista que sustituye temporalmente al chat es el editor, al abrir de forma explícita un archivo de texto. Las operaciones de archivos, Git y equipo conservan la conversación, el borrador, los adjuntos y la posición de lectura.
 
@@ -39,7 +39,7 @@ Los informes de fallos serán voluntarios. El usuario decide si abre una inciden
 | Panel inferior | Terminal interactiva independiente y plegable. Se abre en el proyecto o en la copia de la tarea, con la ruta visible. |
 | Computer Use | Aparece en una tarjeta del hilo al pedir una prueba visual o un ajuste autorizado. Muestra destino, actividad, evidencias y **Detener**. Al terminar queda un resumen plegable. |
 
-**Cómo leer la maqueta.** [Mapa.html](Mapa.html) es documentación interactiva que se puede abrir sin conexión. Representa macOS con datos de ejemplo. En «Formato del reloj» se puede revisar un parche. En «Prueba en ventana» se puede ensayar el permiso, la ejecución y la parada. El selector del compositor permite probar los dos modos de participación con equipos distintos y consultar el contexto del grafo. La aplicación final tendrá ventanas y controles nativos, sin WebView ni navegador integrado. El editor utiliza un control nativo en cada sistema.
+**Cómo leer la maqueta.** Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo. En «Formato del reloj» puedes revisar un parche. En «Prueba en ventana» puedes ensayar permisos de Computer Use.
 
 ### Varias carpetas a la vez
 
@@ -49,7 +49,7 @@ Los informes de fallos serán voluntarios. El usuario decide si abre una inciden
 - **Trabajo simultáneo.** Legion identifica cada evento por proyecto, hilo, objetivo y tarea. Las pruebas o delegaciones pueden continuar en otra pestaña. Al recibir una respuesta, el cliente la coloca en su hilo de origen y señala actividad o espera de permiso. Cambiar de pestaña nunca redirige una acción ni autoriza el uso de otra ventana.
 - **Límites compartidos.** Presupuesto y concurrencia por proveedor, bloqueo por recurso real de Git y una única sesión de entrada de escritorio. Los cambios de foco que comprometan una prueba visual la pausan. Las aprobaciones indican siempre proyecto y destino.
 - **Cierre y recuperación.** Ofrecer guardar, descartar o cancelar ante una edición pendiente. Si hay actividad, ofrecer dejarla en segundo plano con acceso a Detener, detenerla o cancelar el cierre. Al reiniciar, recuperar pestañas e hilos sin repetir operaciones ni renovar permisos automáticamente.
-- **Atajos previstos en los clientes nativos.** ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.
+- **Atajos previstos en la interfaz compartida.** ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.
 
 ### Comandos del chat y objetivos persistentes
 
@@ -80,17 +80,21 @@ El menú de comandos pertenece a Daedalus y funciona con independencia del prove
 
 **Alcance de la maqueta.** Dos proyectos y un selector de demostración permiten cambiar de contexto, editar texto en memoria y manejar objetivos de ejemplo. La maqueta limita los objetivos a uno por proyecto y conserva el estado mientras la página siga abierta. Los comandos de agentes y sistema solo muestran su intención. No ejecutan herramientas reales. El contenido de la simulación se reinicia al recargar la página.
 
-## 2. Tres clientes nativos, un motor
+## 2. Una interfaz de escritorio, un motor
 
-Legion mantiene la lógica compartida. Cada cliente implementa ventanas, menús, accesibilidad, atajos, selectores de archivo y presentación de la terminal con las herramientas del sistema. La misma batería de pruebas valida los tres clientes.
+Una sola implementación de las pestañas, el chat, el explorador, el editor contextual, Git, la terminal y los permisos. Una función nueva se añade una vez y comparte estado y pruebas. Legion sigue en Rust como proceso independiente. El cliente se comunica con legion-host mediante legion-protocol y deja la cola, SQLite y las autorizaciones en el host.
 
-| Cliente | Interfaz y experiencia | Integración de escritorio | Entrega prevista |
+Propuesta técnica para validar en M0. Tauri 2 aloja una interfaz React y TypeScript empaquetada con la aplicación. El contenido se carga desde recursos locales en la vista web del sistema. El usuario abre una aplicación instalada sin arrancar un servidor web. El despliegue opcional de Legion Server es independiente de esta elección. [Arquitectura de Tauri](https://v2.tauri.app/concept/architecture/) · [Vistas web por sistema](https://v2.tauri.app/reference/webview-versions/).
+
+Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Los componentes consumen variables de estilo comunes para superficie, radio, margen de ventana y tipografía. El sistema gestiona menús, selectores de archivo, arrastre y controles de ventana siempre que sea posible. Las excepciones se resuelven en el adaptador de escritorio, sin bifurcar pantallas.
+
+| Plataforma | Interfaz y experiencia | Integración de escritorio | Entrega prevista |
 |---|---|---|---|
-| **macOS** | SwiftUI y AppKit. [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass) en barras, navegación y controles compatibles. Fondos legibles para texto, terminal y diferencias. Respetar reducción de transparencia, contraste y modo claro u oscuro. | [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace) para abrir y revelar en Finder. Terminal sobre PTY. | Aplicación .app para Apple Silicon en la primera validación. Preparar firma y notarización para distribución. |
-| **Windows** | C# y [WinUI 3](https://learn.microsoft.com/windows/apps/winui/winui3/) con Fluent, navegación por teclado y escalado del sistema. | Explorador de archivos, aplicaciones predeterminadas y terminal con [ConPTY](https://learn.microsoft.com/en-us/windows/console/pseudoconsoles). | Paquete MSIX. Probar instalación, actualización y detección de CLI en una cuenta nueva. |
-| **Linux** | Rust y [GTK 4](https://gtk-rs.org/gtk4-rs/). Tema, escala y atajos del entorno. | Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora. | Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado. |
+| **macOS** | Semáforo a la izquierda y atajos ⌘. Usar materiales de macOS cuando estén disponibles y validar la integración con Liquid Glass. | [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace) para abrir y revelar en Finder. Terminal sobre PTY. | Aplicación .app para Apple Silicon en la primera validación. Preparar firma y notarización para distribución. |
+| **Windows** | Controles a la derecha, atajos Ctrl y acción principal a la izquierda en confirmaciones. Evaluar Mica o Acrylic cuando estén disponibles. | Explorador de archivos, aplicaciones predeterminadas y terminal con [ConPTY](https://learn.microsoft.com/en-us/windows/console/pseudoconsoles). | Paquete MSIX. Probar instalación, actualización y detección de CLI en una cuenta nueva. |
+| **Linux** | Respetar las decoraciones, el tema y el escalado del escritorio. Ctrl para los atajos habituales. La maqueta toma GNOME como ejemplo. | Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora. | Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado. |
 
-**Orden propuesto.** Validar la experiencia completa primero en Mac. Desde M0 se comprueban compilación y comunicaciones en los tres sistemas. Las aplicaciones Windows y Linux forman parte del producto. La paridad se declara por función comprobada, especialmente en Computer Use. El coste de mantener tres interfaces se limita compartiendo los contratos y la lógica, con pruebas específicas para cada plataforma.
+**Validación.** Validar primero en Mac. En M0 abrir la misma vista y negociar capacidades en los tres sistemas. En producción, detectar el entorno automáticamente. El selector de simulación queda en desarrollo. Usar una superficie sólida con borde discreto sin foco, con transparencia reducida o sin soporte de materiales. Probar teclado, contraste, lectores de pantalla, escalado y restauración del borrador. Mantener pruebas específicas para instalación, terminal y Computer Use.
 
 ## 3. Qué hace cada pieza
 
@@ -194,17 +198,18 @@ daedalus/
 │   └── legion-computer-use/     Sesiones, observaciones y acciones
 │       └── src/                 common/, macos/, windows/, linux/ y fake/
 ├── apps/
-│   ├── macos/                   SwiftUI, AppKit y proyecto Xcode
-│   ├── windows/                 WinUI 3 y solución .NET
-│   └── linux/                   GTK 4 y Rust
+│   ├── desktop/                 Aplicación compartida
+│   │   ├── src/                 Vistas, estado y estilos comunes
+│   │   └── src-tauri/           Puente Rust y adaptadores del sistema
+│   └── macos/Diagnostic/        Herramienta AppKit existente para probar el protocolo
 ├── tests/
-│   ├── contracts/               Mismos mensajes y eventos para los tres clientes
+│   ├── contracts/               Mismos mensajes y eventos para las tres plataformas
 │   ├── integration/             Git, procesos y recuperación
 │   └── desktop/                 Aplicación de ensayo y pruebas por sistema
 └── piloto/                      D-001 reproducible con Node
 ```
 
-Este árbol describe el objetivo. La entrega actual incluye también los primeros módulos de legion y legion-cli, SQLite, pruebas y un piloto temporal sin worktrees. La aplicación nativa no requiere Node para representar su interfaz. El caso D-001 sí lo utiliza.
+Este árbol describe el objetivo. La entrega actual incluye también los primeros módulos de legion y legion-cli, SQLite, pruebas y un piloto temporal sin worktrees. El paquete de escritorio previsto incluirá los recursos compilados de la interfaz. Node puede intervenir en la compilación. El caso D-001 sí lo utiliza.
 
 ## 4. Archivos, Git y terminal
 
@@ -259,7 +264,7 @@ El usuario elige el intérprete instalado, la raíz del proyecto o la copia de u
 | `Coordinator` | Proponer un plan, encargar tareas y revisar resultados. Puede ser un agente externo o el ciclo de Legion sobre un modelo. | Cola, políticas, historial de operaciones y decisión de continuar. |
 | `AgentExecutor` | Ejecutar una tarea acotada y devolver eventos, cambios y evidencias. | Worktree, pruebas, verificación de alcance y aprobación. |
 
-Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar los clientes nativos, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.
+Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar la interfaz compartida, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.
 
 ### Detección de capacidades
 
@@ -271,7 +276,9 @@ Al configurar un destino, registrar por modelo el uso de herramientas, visión, 
 
 ### Quién coordina y quién trabaja
 
-**Modo por proyecto.** En Proyecto → Equipo se elegirá entre **Directo** y **Equipo**. En Directo solo se muestra un selector de agente. El proyecto puede usar exclusivamente Claude Code, Codex, Antigravity u OpenCode. No hace falta una API de coordinación. Legion no reparte tareas, no cambia de agente automáticamente ni copia la conversación a otro proveedor. La herramienta seleccionada conserva sus propios permisos. Si falta el ejecutable, se muestra cómo configurarlo. La CLI actual hereda la terminal. La integración nativa del chat queda pendiente.
+**Coordinación sin clave de API propia.** En ciclos de equipo pueden coordinar y revisar las CLI de Codex, Claude Code y OpenCode con su propia autenticación. El adaptador genérico `api` es opcional. Comprobar el rol con `legion providers --role cycle_coordinator` y la selección con `legion mode plan`. La conexión y la cuota dependen del proveedor configurado.
+
+**Modo por proyecto.** En Proyecto → Equipo se elegirá entre **Directo** y **Equipo**. En Directo solo se muestra un selector de agente. El proyecto puede usar exclusivamente Claude Code, Codex, Antigravity u OpenCode. No hace falta una API de coordinación. Legion no reparte tareas, no cambia de agente automáticamente ni copia la conversación a otro proveedor. La herramienta seleccionada conserva sus propios permisos. Si falta el ejecutable, se muestra cómo configurarlo. La CLI actual hereda la terminal. La integración del chat de escritorio queda pendiente.
 
 **Esfuerzo por proyecto.** El selector Manual / Automático conserva los ajustes de ambos modos. En automático, tres niveles de complejidad determinan el esfuerzo del modelo principal y, si existe, del ejecutor. La vista previa muestra el motivo y permite cambiar un nivel solo para ese encargo. El historial conserva la decisión en las rutas gestionadas por Legion. En el chat de terminal, el cálculo se realiza con el mensaje inicial de la sesión. La futura interfaz nativa podrá recalcularlo al enviar cada tarea. [Comandos y límites actuales](README.es.md#esfuerzo-por-proyecto).
 
@@ -511,7 +518,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** ya se ha validado una ruta real con tres proveedores. Se verificó la sustitución del coordinador antes de revisar el parche en D-019.7. D-017 ya incluye una ventana mínima de diagnóstico en macOS. Tras D-019 empezará el cliente SwiftUI/AppKit con Liquid Glass. D-020, D-021 y D-022 se desarrollarán junto al cliente y se probarán desde él antes de la primera alpha.
+**Antes de la interfaz principal** se validaron el relevo de tres proveedores en D-019.7 y la ejecución adaptativa en D-020.5. La ventana AppKit de D-017 se conserva para diagnóstico. El cliente compartido integrará los ciclos de D-020, las herramientas de D-021 y los presupuestos de D-022 antes de la primera alpha.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
@@ -554,7 +561,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 - **D-018.3** · [Streaming local](piloto/IPC.md#streaming-de-chat-local) con `thread watch ID --after SEQ`. Recuperación explícita desde la última secuencia procesada, cancelación independiente y notificación de espera sin avanzar el cursor. Los [contratos](tests/contracts/streaming.rs) prueban dos proyectos, dos lectores, desconexión y caída real del host con Cabra.
 - **D-018.4** · [Chat con proveedores](piloto/IPC.md#turnos-con-proveedores-externos) en Claude Code, OpenCode y Codex. Permiso de un turno, modelo y esfuerzo explícitos, historial opcional y acotado, cancelación del grupo de procesos, transmisión de eventos y recuperación en el mismo hilo. [Contratos con ejecutables simulados](tests/contracts/providers.rs). Falta validar con cuentas reales.
 - **D-018.5 · Aceptación local superada.** Los [contratos de aceptación](tests/contracts/acceptance.rs) recuperan dos proyectos desde un paquete cifrado D-015 tras retirar la instalación de origen. Verifican UUID, fuentes de una misma ruta con resultados distintos, archivo, borradores y continuación por cursor. Un hilo de 526 eventos se pagina con reinicio. El límite de 16 KiB de historial se aplica también en frío. La caída del host durante un turno externo simulado conserva el fragmento, detiene el proceso y evita repetir la petición.
-- **Alcance** · Chat persistente de la CLI en macOS. El cliente nativo, la interoperabilidad con cuentas reales y la validación en otros sistemas siguen pendientes.
+- **Alcance** · Chat persistente de la CLI en macOS. El cliente de escritorio, la interoperabilidad con cuentas reales y la validación en otros sistemas siguen pendientes.
 
 #### D-019 · Independencia del proveedor
 
@@ -593,18 +600,18 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 
 ### Hitos de producto
 
-Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue abierto hasta comprobar las ventanas nativas en las tres plataformas.
+Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue abierto hasta comprobar la ventana compartida en las tres plataformas.
 
 | Hito | Entrega | Criterio de aceptación |
 |---|---|---|
-| **M0 · Base** | Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma. | Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo. |
+| **M0 · Base** | Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma. | El cliente compartido abre una ventana de prueba en cada sistema, conecta con Legion y muestra sus capacidades sin invocar un modelo. |
 | **M1 · Motor** | SQLite, Git, grafo local, constructor de contexto y adaptadores simulados de agentes y escritorio. | D-001 pasa en una copia de ensayo. D-004 recupera fuentes entre hilos sin cruzar proyectos. Duplicar, cancelar o reiniciar no lanza dos veces el mismo encargo. Denegar Computer Use produce cero acciones. Probar objetivos persistentes y aislamiento entre proyectos con agentes simulados. |
 | **M1.1 · Portabilidad y recuperación** | UUID por proyecto, exportación selectiva, copias cifradas y restauración en una instalación limpia. | D-015 recupera memoria y código opcional en otra ruta, sin mezclar proyectos, repetir tareas ni reutilizar permisos. |
 | **M1.2 · Medición y presupuestos** | D-022, perfiles e instancias simultáneas, consumo por cuenta y reservas. | Dos sesiones comparten un límite sin duplicarlo y un perfil independiente mantiene su propio saldo. |
 | **M2 · Delegación** | Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable. | El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales. |
-| **M3 · macOS** | Chat, Liquid Glass, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
+| **M3 · Interfaz común en macOS** | Chat, adaptación visual de macOS, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
 | **M4 · Computer Use** | Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003. | Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat. |
-| **M5 · Windows y Linux** | Clientes completos WinUI 3 y GTK 4, permisos y adaptadores locales. Desarrollo en paralelo tras estabilizar el contrato. | Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita. |
+| **M5 · Windows y Linux** | Validar el mismo cliente con los adaptadores de Windows y Linux, permisos y paquetes propios. | Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita. |
 | **M6 · Ampliación** | Ollama opcional, visor de grafos, búsqueda semántica optativa y funciones avanzadas de Git. | Probar cada adaptador sin los otros, comprobar fallos de autenticación y validar que nunca se publica un commit sin la acción del usuario. |
 
 **Primera demostración.** Enviar desde el chat «Corrige el formato del reloj y pruébalo». El repositorio de ensayo contiene un fallo reproducible para 65 segundos. Legion muestra el paso de una a dos pruebas correctas. El usuario aplica el parche, prepara el archivo y crea un commit local. La prueba visual posterior utiliza otra aplicación de ensayo, descrita en [D-002](COMPUTER_USE.md).
@@ -615,4 +622,4 @@ Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue ab
 
 En el Mac de referencia se localizaron Git, Node, Codex CLI y la CLI de OpenCode 2.5.1 dentro de la aplicación. El detector debe permitir seleccionar una ruta manual si el ejecutable no figura en el PATH. En M0 se instaló Rust con Homebrew. El detector local encuentra también Claude Code en la extensión de VS Code.
 
-Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La CLI conserva evidencias y permite consultar la memoria entre objetivos. Quedan por validar la continuidad entre hilos locales, los relevos por capacidad, los clientes nativos y el control del escritorio.
+Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de la terminal compartida. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La CLI conserva evidencias y permite consultar la memoria entre objetivos. Quedan por validar la continuidad entre hilos locales, los relevos por capacidad, la interfaz compartida y el control del escritorio.

@@ -6,7 +6,7 @@
 
 [MIT license](LICENSE) · [Clone and build](#clone-and-build) · [Enable Gitleaks](#secret-scanning-with-gitleaks)
 
-**Daedalus is a native development environment in progress for macOS, Windows, and Linux. Legion is its Rust engine.**
+**One desktop interface for macOS, Windows, and Linux, powered by Legion in Rust.**
 
 The project starts with a conversation. Ask why a decision was made six months ago, hand a change to an agent, and review the result alongside the code and tests that support it.
 
@@ -14,7 +14,13 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
-Legion supports persistent chat in the terminal. The native interface and wider agent handoffs are on the roadmap. The interactive mockup predates direct agent mode. [Roadmap (Spanish)](PLAN.md) · [Interactive mockup (Spanish)](Mapa.html)
+Legion already supports persistent chat in the terminal. The desktop app is planned. [Roadmap in Spanish](PLAN.md)
+
+### One interface across three desktops
+
+Open [Mapa.html](Mapa.html) locally and switch between macOS, Windows, and Linux below the window. Try opening the terminal or typing a draft before switching. Window controls, shortcuts, and materials are simulated. The mockup runs offline with sample data.
+
+The same components will handle chat, project tabs, files, editing, Git, and the terminal. A small platform layer will adapt window controls, menus, file pickers, and shortcuts. Tauri 2 with React and TypeScript is the proposed starting point. Legion remains a separate local process.
 
 ### Clone and build
 
@@ -301,7 +307,7 @@ To report a bug, include the version, operating system, reproduction steps, and 
 
 ## Your team, your rules · Planned design
 
-Legion is designed to coordinate handoffs among OpenCode, Codex, Claude Code, and Antigravity. Enable the connections you use. A compatible API can also coordinate or take a task through Legion's tools.
+Codex, Claude Code, and OpenCode can each coordinate and review team cycles through their CLI. Legion does not require a separate API key when the CLI already has supported sign-in. Provider access, network requirements, and usage limits still apply. The generic `api` adapter is optional. Check `legion providers --role cycle_coordinator` and `legion mode plan` without calling a model.
 
 - **Coordinate only.** Assign tasks and collect results from other agents.
 - **Coordinate and participate.** Also implement, verify, or review part of the work when the coordinator has the necessary capabilities.
@@ -411,7 +417,7 @@ open target/DaedalusDiagnostic.app
 - [Roadmap and architecture (Spanish)](PLAN.md)
 - [Computer Use, permissions, and visual tests (Spanish)](COMPUTER_USE.md)
 - [Pilot and acceptance criteria (Spanish)](piloto/README.md)
-- [macOS design reference](Interfaz-macOS.png)
+- [Unified desktop mockup in Spanish](Mapa.html#demo) · macOS, Windows, Linux.
 
 ## Secret scanning with Gitleaks
 

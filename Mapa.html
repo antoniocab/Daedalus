@@ -1,16 +1,16 @@
 <!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:">
 <link rel="icon" type="image/jpeg" href="logo.jpeg">
-<title>Daedalus · Diseño de escritorio</title>
+<title>Daedalus · Escritorio unificado</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:light-dark(#eff1f5,#131417);color:light-dark(#1d2027,#efeff3);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1130px;margin:auto;padding:14px 22px 26px}header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 6px 18px;font-size:13px}header strong{font-size:13px;letter-spacing:1.75px}header span{opacity:.68}nav{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}nav a{padding:6px 13px;border-radius:20px;text-decoration:none;color:inherit}nav a[aria-current=page]{background:light-dark(#fff,#33353c);font-weight:550;box-shadow:0 2px 6px #00000014}nav a:hover{background:#88888820}
 [hidden]{display:none!important}.read{max-width:960px;margin:auto;background:light-dark(white,#1e2025);border:1px solid #88888830;border-radius:20px;padding:clamp(18px,4vw,48px);overflow-wrap:anywhere}h1,h2,h3{letter-spacing:-.03em;line-height:1.22}h1{font-size:clamp(25px,3vw,34px);margin-top:0}h2{font-size:23px;margin-top:1.6em}h3{font-size:18px}.read a{color:light-dark(#175fba,#9fcbff);text-underline-offset:3px}blockquote{margin:20px 0;padding:1px 18px;border-left:3px solid #c08055;background:#d39f6e12}pre{overflow:auto;background:#88888812;padding:18px;border-radius:12px;font:12px/1.65 Menlo,monospace}code{font-size:.91em}.overflow{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}td,th{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #84848a40}th{background:#88888814}td:first-child{min-width:120px}li{margin:8px 0}
 .legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:16px 9px;color:light-dark(#565b68,#b2b4c0);font-size:13px}.legend button{font:inherit;font-weight:550;background:none;color:light-dark(#1857ac,#91bdff);border:0;padding:5px 0}button,summary{cursor:pointer}button:disabled{cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #407fd9;outline-offset:1px}@media(max-width:720px){main{padding:8px}header{gap:7px;padding-bottom:10px}nav{margin-left:0}nav a{padding:5px 8px}header span{font-size:11px}}
 </style></head>
-<body><main><header><strong>DAEDALUS</strong><span>Plan local · Revisión 4</span><nav><a href="#demo">Interfaz</a><a href="#readme">README</a><a href="#plan">Plan</a><a href="#cu">Computer Use</a><a href="#qa">Piloto</a></nav></header>
-<div id="demo" data-panel><div id="dchat" aria-label="Daedalus · Vista de conversación en macOS">
+<body><main><header><strong>DAEDALUS</strong><span>Interfaz unificada</span><nav><a href="#demo">Interfaz</a><a href="#readme">README</a><a href="#plan">Plan</a><a href="#cu">Computer Use</a><a href="#qa">Piloto</a></nav></header>
+<div id="demo" data-panel><div id="dchat" data-os="mac" aria-label="Daedalus · Vista de conversación multiplataforma">
 <style>
 #dchat{--paper:light-dark(#fff,#1d1e20);--fg:light-dark(#1d2027,#f1f0ee);--sub:light-dark(#5c6170,#adaeb6);--hair:light-dark(#2e38481c,#e8ebfd1e);--blue:light-dark(#1763b9,#83bdff);--hot:light-dark(#a6541d,#f6b380);--good:light-dark(#167442,#94d5a5);--bad:light-dark(#b43639,#fea095);--soft:light-dark(#f4f4f6,#2b2c2f);--active:light-dark(#ffffffbb,#f1f2ff20);--glass:light-dark(#ffffff6b,#e4e6ff0b);--shine:light-dark(#ffffffed,#fcfcff29);--mono:ui-monospace,SFMono-Regular,Menlo,monospace;font:14px/1.53 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;letter-spacing:-.12px;color:var(--fg);container-type:inline-size}
 #dchat *{box-sizing:border-box}
@@ -207,8 +207,10 @@
 <div class="railfoot muted flex"><span class="dot"></span>Legion local<span class="end" id="dc-railname">Reloj</span></div>
 </aside>
 <section class="body"><div id="dc-projectbar" aria-label="Proyectos abiertos">
+<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
 <div id="dc-tabs"></div>
 <button data-action="plusProject" aria-label="Abrir proyecto" title="Abrir proyecto"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
+<div class="chrome" aria-hidden="true"><span><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></span><span><svg viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx=".5"/></svg></span><span><svg viewBox="0 0 12 12"><path d="M1 1l10 10M1 11L11 1"/></svg></span></div>
 </div>
 <section id="dc-editor" hidden>
 <div class="flex edtop"><button data-action="backChat" class="flat"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>Volver al chat</button><button class="tool end" data-action="findText" aria-label="Buscar en el archivo"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg></button><button class="primary" data-action="saveText" id="dc-saveText">Guardar</button></div>
@@ -265,12 +267,12 @@
 <div class="flex">
 <button class="tool" data-action="add" aria-label="Adjuntar archivo del proyecto"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button>
 <button class="flat" data-action="model" id="dc-model">OpenCode Go <svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-<span class="muted wideonly">Automático</span>
+<span class="muted wideonly">Adaptativo</span>
 <button class="send" aria-label="Simular envío" data-action="send" id="dc-send" disabled><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></svg></button>
 </div></div>
-<div class="foot flex"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg><span id="dc-projname">Reloj</span><span>·</span><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /></svg><span id="dc-branch">main</span><span class="end">Simulación · macOS</span></div>
+<div class="foot flex"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg><span id="dc-projname">Reloj</span><span>·</span><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /></svg><span id="dc-branch">main</span><span class="end" id="dc-keys">⌘ B · Panel</span></div>
 </div>
-<div class="term" id="dc-term" hidden><div class="flex">zsh <button class="end tool" data-action="terminal" aria-label="Cerrar terminal"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><span id="dc-shell"></span><br>Reloj % ▏</div>
+<div class="term" id="dc-term" hidden><div class="flex"><span id="dc-shname">zsh</span><button class="end tool" data-action="terminal" aria-label="Cerrar terminal"><svg class="symbol" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><span id="dc-shell"></span></div>
 </section></div>
 <dialog id="dc-exit" class="float">
 <strong id="dc-exittext"></strong>
@@ -296,10 +298,96 @@
 </div>
 <div class="flex"><button data-action="saveTeam" class="primary" id="dc-save">Usar para este encargo</button><button data-action="baseTeam" class="flat">Recuperar valores del proyecto</button></div>
 <div id="dc-current" class="note"></div>
-</dialog></div>
+</dialog>
+<style>
+#dchat{--osbar:light-dark(#edf1f6,#262930);--ink:light-dark(#404b60,#c1c6d1);--shellround:19px;--scene:light-dark(#eef1f6,#24262d);--shade:light-dark(#ffffff85,#ffffff0e);--pane:light-dark(#ffffff86,#babfff0c);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#dchat .window{overflow:hidden;position:relative;box-shadow:inset 0 0 0 1px var(--hair);border-radius:var(--shellround)}
+#dchat .rail{background:var(--pane)}
+#dchat .body,#dchat .rail{border-radius:calc(var(--shellround) - 5px)}
+#dchat .mark img{transform:scale(1.43)}
+#dchat .symbol{display:block;flex-shrink:0}
+#dchat #dc-projectbar{min-height:47px;flex-wrap:wrap;padding:6px 12px}
+#dchat .top{padding-block:11px}
+#dchat .work{padding-top:16px}
+#dchat .rail .project{font-size:16px;letter-spacing:-.4px}
+#dchat .composer{box-shadow:inset 0 1px 1px var(--shine),0 4px 14px #0000000a}
+#dchat #dc-keys{font:11px var(--mono);letter-spacing:0}
+#dchat .chrome{margin-left:auto;display:none;align-items:center;color:var(--ink);flex:none}
+#dchat .chrome span{display:grid;place-items:center;width:42px;height:40px}
+#dchat .chrome svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.15}
+#dchat .chrome span:hover{background:var(--hair)}
+#dchat .chrome span:last-child:hover{color:white;background:#c42b1c}
+
+#dchat:not([data-os=mac]) .lights{display:none}
+#dchat:not([data-os=mac]) .chrome{display:flex}
+#dchat:not([data-os=mac]) .window{padding:1px;background:var(--osbar)}
+#dchat:not([data-os=mac]) .body{margin-left:0;border-radius:0}
+#dchat:not([data-os=mac]) .rail{box-shadow:none;border-radius:0;border-right:1px solid var(--hair);padding-top:0}
+#dchat:not([data-os=mac]) .cap .project{margin:0;display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}
+#dchat:not([data-os=mac]) .cap .project .mark{width:25px;height:25px;border-radius:6px}
+
+#dchat:not([data-os=mac]) .cap{min-height:48px;margin:0 3px 6px}
+#dchat:not([data-os=mac]) #dc-projectbar{background:var(--osbar);padding:0 0 0 9px;min-height:44px}
+#dchat[data-os=win]{--shellround:9px;--osbar:light-dark(#e8edf5,#242830);--pane:light-dark(#ffffff26,#ffffff04)}
+#dchat[data-os=win] .rail{background:linear-gradient(145deg,light-dark(#eef5fca6,#35415399),transparent 54%),linear-gradient(to top,light-dark(#e1dff15c,#38324577),transparent),var(--pane)}
+#dchat[data-os=win] .chrome{align-self:flex-start}
+#dchat[data-os=win] .tabitem{border-radius:7px 7px 0 0;margin-top:5px;min-height:38px}
+#dchat[data-os=win] :is(button,.seg,.patch,.glass,.selected){border-radius:5px}
+#dchat[data-os=win] .composer{border-radius:11px}
+#dchat[data-os=win] :is(.thread.selected,.seg [aria-pressed=true]){box-shadow:inset 3px 0 var(--blue);background:var(--active)}
+#dchat[data-os=win] *{scrollbar-width:thin;scrollbar-color:var(--sub) transparent}
+#dchat[data-os=linux]{--shellround:13px;--osbar:light-dark(#ececee,#303034);--pane:light-dark(#f4f4f5,#252528)}
+#dchat[data-os=linux] .chrome{gap:7px;padding:0 11px}
+#dchat[data-os=linux] .chrome span{width:25px;height:25px;border-radius:50%;background:var(--hair)}
+#dchat[data-os=linux] .chrome span:hover{background:var(--active);color:var(--fg)}
+#dchat[data-os=linux] .chrome svg{stroke-width:1.65}
+#dchat[data-os=linux] .cap{border-bottom:1px solid var(--hair)}
+#dchat[data-os=linux] .composer{border-radius:14px}
+#dchat[data-os=linux] #dc-projectbar{min-height:49px;box-shadow:0 1px 4px #0001}
+#dchat[data-os=linux] .thread.selected{background:color-mix(in srgb,var(--blue) 15%,transparent);color:var(--blue)}
+#dchat[data-os=win] #dc-exit .flex,#dchat:not([data-os=win]) #dc-permission{flex-direction:row-reverse}
+#dchat .switcher{display:flex;gap:9px;align-items:center;justify-content:center;flex-wrap:wrap;padding:13px 0 4px;font-size:12px;color:var(--ink)}
+#dchat .platforms{display:flex;align-items:center;background:var(--scene);padding:3px;border-radius:11px;gap:2px;border:1px solid var(--hair)}
+#dchat .platforms button{justify-content:center;padding:6px 13px;border-radius:8px;gap:6px;font-size:13px;font-weight:500;line-height:20px;flex-wrap:nowrap}
+#dchat .platforms button[aria-pressed=true]{color:var(--fg);background:light-dark(#fff,#484b54);box-shadow:0 1px 4px #0002;font-weight:600}
+#dchat .platforms svg{width:15px;height:15px}
+#dchat .simtag{font-size:11px;color:var(--sub);margin-right:3px}
+#dchat[data-os] .window.inactive .rail{background:var(--soft);box-shadow:inset 0 0 0 1px var(--hair);backdrop-filter:none}
+#dchat .inactive :is(.lights i,.chrome span){filter:grayscale(1);opacity:.65}
+#dchat .inactive #dc-projectbar{color:var(--sub)}
+#dchat .switcher button[data-focus]{border:1px solid var(--hair);padding:7px 10px}
+#dchat .switcher button[data-focus][aria-pressed=true]{background:var(--scene)}
+#dchat .window.closed #dc-projectbar .lights{display:flex}
+#dchat:not([data-os=mac]) #dc-projectbar .lights{display:none}
+#dchat .window:not(.closed) #dc-projectbar .lights{display:none}
+@container(max-width:580px){
+#dchat #dc-projectbar{padding:5px;gap:3px}
+#dchat #dc-projectbar #dc-tabs{flex:1}
+#dchat .chrome span{width:27px}
+#dchat[data-os=linux] .chrome{padding:0 5px;gap:4px}
+#dchat .window:not(.closed) #dc-projectbar .lights{display:flex;padding-left:4px;gap:4px}
+#dchat #dc-projectbar .lights i{height:9px;width:9px}
+#dchat .simtag{display:none}
+#dchat .platforms button{padding:7px 8px}
+#dchat .window.draw .rail{border-bottom:1px solid var(--hair)}
+}
+@container(max-width:420px){#dchat .platforms button{font-size:12px}#dchat .chrome span{width:23px}#dchat .tabitem button:first-child{padding:3px}#dchat .window #dc-projectbar .lights{display:none}#dchat .switcher{gap:5px}}
+@media(prefers-reduced-transparency:reduce){#dchat[data-os] .window .rail{background:var(--soft);backdrop-filter:none}}
+@media(pointer:coarse){#dchat .platforms button,#dchat .switcher button{min-height:44px}}
+</style>
+<div class="switcher" aria-label="Vista previa del escritorio">
+<span class="simtag">Simulación</span>
+<div class="platforms" role="group" aria-label="Sistema operativo">
+<button data-platform="mac" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.2 12.6c0-2 1.1-3.5 2.8-4.5-1.1-1.5-2.7-2.3-4.3-2.3-1.7 0-3.2 1-4 1-1 0-2.4-1-3.9-1C4.8 5.8 2.3 8.6 2.3 13c0 3.2 2.6 9.7 5.5 9.7 1.3 0 2.1-.9 3.9-.9 1.8 0 2.5.9 3.9.9 2.4 0 4.5-3.9 5-5.8a4.6 4.6 0 0 1-3.4-4.3ZM15.9.6c-2.2.2-4.4 2.1-4.3 4.7 2.5.2 4.4-2.4 4.3-4.7Z"/></svg>macOS</button>
+<button data-platform="win" aria-pressed="false"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>Windows</button>
+<button data-platform="linux" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="m6 8 4 4-4 4m7 0h5"/></svg>Linux</button>
+</div>
+<button data-focus aria-pressed="false">Sin foco</button>
+</div>
+</div>
 <div class="legend"><span>Maqueta local · Los cambios se pierden al recargar.</span><button id="try-cmd">Comandos /</button><button id="try-team">Equipo y memoria →</button><button id="try-test">Probar Computer Use →</button><button id="restart">Reiniciar</button></div></div>
 <article class="read" id="readme" data-panel hidden><img src="logo.jpeg" alt="Logo de Daedalus" width="128" height="128" style="border-radius:24px"><h1>Daedalus</h1>
-<p><strong>Un entorno de desarrollo nativo para macOS, Windows y Linux, con Legion como motor en Rust.</strong></p>
+<p><strong>Una aplicación de escritorio para macOS, Windows y Linux con una interfaz compartida y Legion como motor en Rust.</strong></p><p>Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo.</p>
 <p>Daedalus parte de una conversación. Puedes preguntar por una decisión de hace seis meses, encargar un cambio a otro agente y revisar el resultado junto al código y las pruebas que lo justifican.</p>
 <p>Cada proyecto tiene su pestaña, sus conversaciones, su terminal y su memoria. El chat es la vista habitual. Pulsa un archivo de texto en <strong>Archivos</strong> para editarlo y vuelve al mismo hilo al terminar. Las diferencias solo aparecen en <strong>Git</strong>.</p>
 <h2>Probar el diseño</h2>
@@ -315,7 +403,7 @@
 <li><strong>La infraestructura es independiente del proveedor.</strong> Legion controla las tareas, Git, la memoria, los permisos y Computer Use. Cada proveedor se conecta mediante un adaptador.</li>
 </ol>
 <h2>Tu equipo, tus reglas</h2>
-<p>OpenCode, Codex, Claude Code y Antigravity pueden pasarse tareas mediante Legion. Habilita solo las conexiones que utilices. Una API compatible también puede coordinar o trabajar mediante las herramientas del motor.</p>
+<p>Codex, Claude Code y OpenCode pueden coordinar y revisar ciclos de equipo mediante su CLI. El adaptador de API es opcional. Los proveedores de esta maqueta son ejemplos.</p>
 <ul>
 <li><strong>Solo coordinar.</strong> El coordinador reparte la tarea y recoge los resultados de los demás.</li>
 <li><strong>Coordinar y participar.</strong> También puede encargarse de implementar, comprobar o revisar una parte del trabajo si dispone de las capacidades necesarias.</li>
@@ -330,16 +418,16 @@
 <h2>Qué recordará Legion</h2>
 <p>Si preguntas «¿Por qué cambiamos el formato del reloj?», el grafo enlazará la decisión con el fallo de los 65 segundos, el archivo afectado, la corrección y las pruebas. Podrás abrir las fuentes y ver para qué revisión se verificó el resultado. Si cambias de proveedor, Legion podrá reconstruir el contexto pertinente a partir de esos registros.</p>
 <h2>Estado del proyecto</h2>
-<p><strong>Fase de diseño y validación.</strong> El paquete contiene documentación, una maqueta y casos de prueba. La aplicación nativa y el motor de producción están pendientes de implementación.</p>
+<p>La CLI de Legion está disponible en macOS. El escritorio unificado está en diseño. Este mapa resume el proyecto y simula las interacciones.</p>
 <ul>
 <li><a href="#plan">Plan de desarrollo</a> · Arquitectura, memoria, adaptadores y criterios de entrega.</li>
 <li><a href="#cu">Computer Use</a> · Permisos, pruebas visuales y ajustes reversibles.</li>
 <li><a href="#qa">Piloto</a> · Fallo reproducible, memoria entre sesiones y cambio de proveedor.</li>
-<li><a href="#demo">Interfaz de referencia</a> · Chat, explorador y Git en macOS.</li>
+<li><a href="#demo">Interfaz de referencia</a> · Chat, explorador y Git en macOS, Windows y Linux.</li>
 </ul>
 </article>
 <article class="read" id="plan"  data-panel hidden><h1>Daedalus · Plan de desarrollo local</h1>
-<p><strong>Revisión 4 · 16 de diciembre de 2026</strong><br><strong>Producto</strong> · Aplicación de escritorio gratuita para macOS, Windows y Linux.<br><strong>Motor</strong> · Legion en Rust. <strong>Coordinación</strong> · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. <strong>Estado</strong> · Diseño aprobado, maqueta interactiva y caso de prueba. Implementación pendiente.</p>
+<p><strong>Interfaz unificada</strong> · Resumen de diseño. Consulta PLAN.md para el estado de cada entrega.</p>
 <p><a href="#readme">Principios y prueba de la cabra</a> · <a href="#demo">Explorar la interfaz</a> · <a href="#cu">Especificación de Computer Use</a> · <a href="#qa">Piloto y pruebas de aceptación</a></p>
 <blockquote>
 <p>Abro un proyecto y hablo con Daedalus. Puedo preguntar, encargar un cambio o pedir que lo pruebe en una ventana real. Reviso el resultado en el mismo hilo y decido qué llega a Git.</p>
@@ -396,7 +484,7 @@
 <td>Aparece en una tarjeta del hilo al pedir una prueba visual o un ajuste autorizado. Muestra destino, actividad, evidencias y <strong>Detener</strong>. Al terminar queda un resumen plegable.</td>
 </tr>
 </tbody></table></div>
-<p><strong>Cómo leer la maqueta.</strong> <a href="#demo">Mapa.html</a> es documentación interactiva que se puede abrir sin conexión. Representa macOS con datos de ejemplo. En «Formato del reloj» se puede revisar un parche. En «Prueba en ventana» se puede ensayar el permiso, la ejecución y la parada. El selector del compositor permite probar los dos modos de participación con equipos distintos y consultar el contexto del grafo. La aplicación final tendrá ventanas y controles nativos, sin WebView ni navegador integrado. El editor utiliza un control nativo en cada sistema.</p>
+<p><strong>Cómo leer la maqueta.</strong> Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo.</p>
 <h3>Varias carpetas a la vez</h3>
 <p><strong>Un proyecto por pestaña, varias conversaciones por proyecto.</strong> Las pestañas superiores identifican carpetas de trabajo. Los hilos permanecen en la barra lateral. Al pulsar <strong>+</strong>, el cliente abre el selector de carpeta del sistema. Si la misma raíz ya está abierta, se enfoca su pestaña. Dos worktrees diferentes del mismo repositorio pueden abrirse por separado. Mostrar la ruta y la rama cuando coincidan los nombres.</p>
 <ul>
@@ -404,7 +492,7 @@
 <li><strong>Trabajo simultáneo.</strong> Legion identifica cada evento por proyecto, hilo, objetivo y tarea. Las pruebas o delegaciones pueden continuar en otra pestaña. Al recibir una respuesta, el cliente la coloca en su hilo de origen y señala actividad o espera de permiso. Cambiar de pestaña nunca redirige una acción ni autoriza el uso de otra ventana.</li>
 <li><strong>Límites compartidos.</strong> Presupuesto y concurrencia por proveedor, bloqueo por recurso real de Git y una única sesión de entrada de escritorio. Los cambios de foco que comprometan una prueba visual la pausan. Las aprobaciones indican siempre proyecto y destino.</li>
 <li><strong>Cierre y recuperación.</strong> Ofrecer guardar, descartar o cancelar ante una edición pendiente. Si hay actividad, ofrecer dejarla en segundo plano con acceso a Detener, detenerla o cancelar el cierre. Al reiniciar, recuperar pestañas e hilos sin repetir operaciones ni renovar permisos automáticamente.</li>
-<li><strong>Atajos previstos en los clientes nativos.</strong> ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.</li>
+<li><strong>Atajos previstos en la interfaz compartida.</strong> ⌘/Ctrl+T abre una carpeta, Ctrl+Tab recorre proyectos y ⌘/Ctrl+W cierra primero el editor si está abierto. Sin editor, cierra la pestaña con las comprobaciones anteriores.</li>
 </ul>
 <h3>Comandos del chat y objetivos persistentes</h3>
 <p>El menú de comandos pertenece a Daedalus y funciona con independencia del proveedor. La interacción toma como referencia los <a target="_blank" rel="noopener noreferrer" href="https://learn.chatgpt.com/docs/reference/slash-commands">comandos de Codex</a>. La lista siguiente es el contrato propio de Daedalus. Los adaptadores pueden declarar extensiones bajo un prefijo sin reemplazar los comandos comunes.</p>
@@ -455,8 +543,10 @@
 </ol>
 <p><a href="#demo">Probar /goal en la maqueta</a></p>
 <p><strong>Alcance de la maqueta.</strong> Dos proyectos y un selector de demostración permiten cambiar de contexto, editar texto en memoria y manejar objetivos de ejemplo. La maqueta limita los objetivos a uno por proyecto y conserva el estado mientras la página siga abierta. Los comandos de agentes y sistema solo muestran su intención. No ejecutan herramientas reales. El contenido de la simulación se reinicia al recargar la página.</p>
-<h2>2. Tres clientes nativos, un motor</h2>
-<p>Legion mantiene la lógica compartida. Cada cliente implementa ventanas, menús, accesibilidad, atajos, selectores de archivo y presentación de la terminal con las herramientas del sistema. La misma batería de pruebas valida los tres clientes.</p>
+<h2>2. Una interfaz de escritorio, un motor</h2>
+<p>Una sola implementación de las pestañas, el chat, el explorador, el editor contextual, Git, la terminal y los permisos. Una función nueva se añade una vez y comparte estado y pruebas. Legion sigue en Rust como proceso independiente. El cliente se comunica con legion-host mediante legion-protocol y deja la cola, SQLite y las autorizaciones en el host.</p>
+<p>Propuesta técnica para validar en M0. Tauri 2 aloja una interfaz React y TypeScript empaquetada con la aplicación. El contenido se carga desde recursos locales en la vista web del sistema. El usuario abre una aplicación instalada sin arrancar un servidor web. El despliegue opcional de Legion Server es independiente de esta elección.</p>
+<p>Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Los componentes consumen variables de estilo comunes para superficie, radio, margen de ventana y tipografía. El sistema gestiona menús, selectores de archivo, arrastre y controles de ventana siempre que sea posible. Las excepciones se resuelven en el adaptador de escritorio, sin bifurcar pantallas.</p>
 <div class="overflow"><table>
 <thead>
 <tr>
@@ -468,24 +558,24 @@
 </thead>
 <tbody><tr>
 <td><strong>macOS</strong></td>
-<td>SwiftUI y AppKit. <a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/technologyoverviews/liquid-glass">Liquid Glass</a> en barras, navegación y controles compatibles. Fondos legibles para texto, terminal y diferencias. Respetar reducción de transparencia, contraste y modo claro u oscuro.</td>
+<td>Semáforo a la izquierda y atajos ⌘. Usar materiales de macOS cuando estén disponibles y validar la integración con Liquid Glass.</td>
 <td><a target="_blank" rel="noopener noreferrer" href="https://developer.apple.com/documentation/appkit/nsworkspace">NSWorkspace</a> para abrir y revelar en Finder. Terminal sobre PTY.</td>
 <td>Aplicación .app para Apple Silicon en la primera validación. Preparar firma y notarización para distribución.</td>
 </tr>
 <tr>
 <td><strong>Windows</strong></td>
-<td>C# y <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/windows/apps/winui/winui3/">WinUI 3</a> con Fluent, navegación por teclado y escalado del sistema.</td>
+<td>Controles a la derecha, atajos Ctrl y acción principal a la izquierda en confirmaciones. Evaluar Mica o Acrylic cuando estén disponibles.</td>
 <td>Explorador de archivos, aplicaciones predeterminadas y terminal con <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/windows/console/pseudoconsoles">ConPTY</a>.</td>
 <td>Paquete MSIX. Probar instalación, actualización y detección de CLI en una cuenta nueva.</td>
 </tr>
 <tr>
 <td><strong>Linux</strong></td>
-<td>Rust y <a target="_blank" rel="noopener noreferrer" href="https://gtk-rs.org/gtk4-rs/">GTK 4</a>. Tema, escala y atajos del entorno.</td>
+<td>Respetar las decoraciones, el tema y el escalado del escritorio. Ctrl para los atajos habituales. La maqueta toma GNOME como ejemplo.</td>
 <td>Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora.</td>
 <td>Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado.</td>
 </tr>
 </tbody></table></div>
-<p><strong>Orden propuesto.</strong> Validar la experiencia completa primero en Mac. Desde M0 se comprueban compilación y comunicaciones en los tres sistemas. Las aplicaciones Windows y Linux forman parte del producto. La paridad se declara por función comprobada, especialmente en Computer Use. El coste de mantener tres interfaces se limita compartiendo los contratos y la lógica, con pruebas específicas para cada plataforma.</p>
+<p><strong>Validación.</strong> Validar primero en Mac. En M0 abrir la misma vista y negociar capacidades en los tres sistemas. En producción, detectar el entorno automáticamente. El selector de simulación queda en desarrollo. Usar una superficie sólida con borde discreto sin foco, con transparencia reducida o sin soporte de materiales. Probar teclado, contraste, lectores de pantalla, escalado y restauración del borrador. Mantener pruebas específicas para instalación, terminal y Computer Use.</p>
 <h2>3. Qué hace cada pieza</h2>
 <div class="overflow"><table>
 <thead>
@@ -582,16 +672,17 @@
 │   └── legion-computer-use/     Sesiones, observaciones y acciones
 │       └── src/                 common/, macos/, windows/, linux/ y fake/
 ├── apps/
-│   ├── macos/                   SwiftUI, AppKit y proyecto Xcode
-│   ├── windows/                 WinUI 3 y solución .NET
-│   └── linux/                   GTK 4 y Rust
+│   ├── desktop/                 Aplicación compartida
+│   │   ├── src/                 Vistas, estado y estilos comunes
+│   │   └── src-tauri/           Puente Rust y adaptadores del sistema
+│   └── macos/Diagnostic/        Herramienta AppKit existente para probar el protocolo
 ├── tests/
-│   ├── contracts/               Mismos mensajes y eventos para los tres clientes
+│   ├── contracts/               Mismos mensajes y eventos para las tres plataformas
 │   ├── integration/             Git, procesos y recuperación
 │   └── desktop/                 Aplicación de ensayo y pruebas por sistema
 └── piloto/                      D-001 reproducible con Node
 </code></pre>
-<p>Este árbol describe el objetivo. La entrega actual contiene los documentos, la maqueta y el piloto. La aplicación nativa no requiere Node para representar su interfaz. El caso D-001 sí lo utiliza.</p>
+<p>Este árbol describe la estructura prevista. El diagnóstico AppKit es una herramienta independiente.</p>
 <h2>4. Archivos, Git y terminal</h2>
 <h3>Explorador</h3>
 <p><strong>Archivos</strong> abre un editor temporal al pulsar un archivo de texto del árbol. Un enlace del chat solo selecciona el archivo y ofrece <strong>Editar</strong>, <strong>Abrir con…</strong>, <strong>Mostrar en carpeta</strong> y <strong>Adjuntar al chat</strong>. En Git, pulsar un cambio abre exclusivamente su comparación. Nada de lo que haga un agente abre el editor automáticamente.</p>
@@ -673,7 +764,7 @@
 <td>Worktree, pruebas, verificación de alcance y aprobación.</td>
 </tr>
 </tbody></table></div>
-<p>Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar los clientes nativos, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.</p>
+<p>Un mismo producto puede desempeñar varios roles. Probarlos por separado. Un proveedor nuevo se añade con su configuración y pruebas de contrato, sin tocar la interfaz compartida, el esquema del grafo ni la cola. Con todos los modelos desconectados siguen disponibles el historial, el explorador, la búsqueda local, Git y la terminal.</p>
 <h3>Detección de capacidades</h3>
 <p>Al configurar un destino, registrar por modelo el uso de herramientas, visión, límite de contexto, salida estructurada, llamadas paralelas y respuesta progresiva. Cada capacidad tiene estado <strong>verificada</strong>, <strong>no disponible</strong> o <strong>desconocida</strong>. Combinar la declaración del adaptador con una prueba mínima autorizada sin información del proyecto. Revalidar si cambia el modelo o la versión.</p>
 <ul>
@@ -898,7 +989,7 @@
 <tbody><tr>
 <td><strong>M0 · Base</strong></td>
 <td>Workspace Rust, contratos de modelos, agentes y comandos, diagnóstico de capacidades y compilación por plataforma.</td>
-<td>Cada cliente abre una ventana nativa de prueba, conecta con Legion y muestra sus capacidades sin invocar un modelo.</td>
+<td>El cliente compartido abre una ventana de prueba en cada sistema, conecta con Legion y muestra sus capacidades sin invocar un modelo.</td>
 </tr>
 <tr>
 <td><strong>M1 · Motor</strong></td>
@@ -911,8 +1002,8 @@
 <td>El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales.</td>
 </tr>
 <tr>
-<td><strong>M3 · macOS</strong></td>
-<td>Chat, Liquid Glass, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git.</td>
+<td><strong>M3 · Interfaz común en macOS</strong></td>
+<td>Chat, adaptación visual de macOS, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git.</td>
 <td>D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador.</td>
 </tr>
 <tr>
@@ -922,7 +1013,7 @@
 </tr>
 <tr>
 <td><strong>M5 · Windows y Linux</strong></td>
-<td>Clientes completos WinUI 3 y GTK 4, permisos y adaptadores locales. Desarrollo en paralelo tras estabilizar el contrato.</td>
+<td>Validar el mismo cliente con los adaptadores de Windows y Linux, permisos y paquetes propios.</td>
 <td>Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita.</td>
 </tr>
 <tr>
@@ -935,11 +1026,11 @@
 <p><strong>Pruebas de independencia.</strong> Los recorridos <a href="#qa">D-004, D-005 y D-006</a> forman parte de la aceptación del motor. El cambio de proveedor se valida primero con adaptadores simulados y después con dos integraciones reales autorizadas.</p>
 <h2>9. Punto de partida y decisiones pendientes</h2>
 <p>En el Mac de referencia se localizaron Git, Node, Codex CLI y la CLI de OpenCode 2.5.1 dentro de la aplicación. El detector debe permitir seleccionar una ruta manual si el ejecutable no figura en el PATH. Cargo y rustc no aparecían en el PATH inspeccionado. M0 incluye comprobar la instalación real antes de instalar dependencias.</p>
-<p>Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de terminal nativos. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La documentación y la simulación no acreditan todavía el funcionamiento de agentes, cambio real de proveedor, memoria persistente, aplicaciones nativas ni control del escritorio.</p>
+<p>Quedan por decidir las versiones mínimas del sistema, el formato de distribución de Linux y los componentes de la terminal compartida. Se validarán con una prueba de instalación, accesibilidad, escalado, caracteres Unicode, interrupción y recuperación de sesión. La documentación y la simulación no acreditan todavía el funcionamiento de agentes, cambio real de proveedor, memoria persistente, aplicaciones nativas ni control del escritorio.</p>
 </article>
 <article class="read" id="cu" data-panel hidden><h1>Legion · Computer Use</h1>
 <p><a href="#plan">Volver al plan</a> · <a href="#demo">Simular una sesión en la maqueta</a></p>
-<p><strong>Objetivo</strong> · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. Su implementación está pendiente. Para ensayar el flujo en la maqueta, abre <strong>Prueba en ventana</strong> en la lista de conversaciones.</p>
+<p><strong>Objetivo</strong> · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y está disponible para la interfaz compartida. Su implementación está pendiente. Para ensayar el flujo en la maqueta, abre <strong>Prueba en ventana</strong> en la lista de conversaciones.</p>
 <h2>1. Cuándo se activa</h2>
 <div class="overflow"><table>
 <thead>
@@ -1163,7 +1254,7 @@
 </tbody></table></div>
 <h2>Resultado de control</h2>
 <p>Con Node 26.13.0 se reprodujo el fallo previsto. En una copia de control se aplicó <code>.padStart(2, &#39;0&#39;)</code> al texto de los segundos y pasaron las dos pruebas. El original conserva el defecto. La prueba de control solo valida el ejemplo. La integración con Legion se comprobará en M1 y M2.</p>
-<h2>Comprobación desde los clientes nativos</h2>
+<h2>Comprobación desde la interfaz compartida</h2>
 <p>Repetir este recorrido en macOS, Windows y Linux. Registrar sistema, versión, revisión de Legion, resultado y evidencia por paso.</p>
 <ol>
 <li>Abrir el proyecto y preguntar por el formato. Debe ser posible conversar sin delegar ni solicitar Computer Use.</li>
@@ -1227,7 +1318,7 @@
 <li>Dejar un borrador de chat con adjunto. Comprobar que un mensaje, un enlace, un diff y una respuesta del agente no abren el editor.</li>
 <li>Elegir un texto en Archivos. Editar y cerrar. Cancelar conserva el documento. Descartar deja el original. Guardar modifica solo la copia de trabajo y se vuelve al hilo con el borrador intacto.</li>
 <li>Preparar un cambio en Git, volver a editar y guardar. El índice debe conservar la versión preparada. Revisar ambas versiones exclusivamente en Git.</li>
-<li>En la aplicación nativa, modificar externamente el archivo mientras se edita. El guardado debe bloquearse hasta resolver el conflicto. Probar también un binario, una ruta fuera del proyecto y un archivo sin permisos.</li>
+<li>En la aplicación de escritorio, modificar externamente el archivo mientras se edita. El guardado debe bloquearse hasta resolver el conflicto. Probar también un binario, una ruta fuera del proyecto y un archivo sin permisos.</li>
 </ol>
 <h2>D-008 · Pestañas de proyectos</h2>
 <p>Abrir dos carpetas distintas con un README del mismo nombre. En A dejar una edición sin guardar y una tarea en curso. En B abrir una terminal, escribir otro borrador y consultar Git. Volver a A y verificar texto, selección, rama, objetivo, terminal y resultados independientes. No deben cruzarse recuerdos, permisos, mensajes ni tareas. Reabrir una raíz existente enfoca su pestaña. Cerrar A pide resolver su edición sin interrumpir B.</p>
@@ -1272,7 +1363,6 @@ const paint=()=>{
  show('show',s.closed||mobile());show('tree',!s.git);show('git',s.git)
  for(const [a,on] of [['files',!s.git],['git',s.git],['terminal',s.term]])root.querySelector('[data-action='+a+']').setAttribute('aria-pressed',String(on))
  show('term',s.term)
- text('shell','Reloj % git status --short\n'+(staged?'M  src/duracion.mjs\n':applied?' M src/duracion.mjs\n':'')+'Reloj % git branch --show-current\nmain')
  root.querySelectorAll('[data-chat]').forEach(b=>b.classList.toggle('selected',+b.dataset.chat===s.chat))
  const chat=true
  text('title',names[s.chat]);show('first',chat&&s.chat===0);show('other',chat&&s.chat>=2);show('run',chat&&s.chat===1)
@@ -1486,7 +1576,7 @@ function loadEditor(){
  text('filename',paths(ed.name))
  text('lang',({'md':'Markdown','json':'JSON','css':'CSS'})[ed.name.split('.').pop()]||'JavaScript')
  field.value=ed.val;field.setSelectionRange(ed.cursor,ed.end);show('findrow',false)
- text('savehint','Solo en memoria · Guarda con ⌘S o Ctrl+S')
+ text('savehint','Solo en memoria · Guarda con '+platform().mod+'S')
  field.scrollTop=ed.scroll;field.scrollLeft=ed.left;highlight();field.focus({preventScroll:true})
 }
 function highlight(){
@@ -1576,7 +1666,7 @@ function showGit(){
  if(canCommit)text('gitstatus','Solo se incluirá lo preparado.')
  text('count',String(keys.length+(agent&&s.state!=='committed'?1:0)))
  const state=Object.keys(p.files).filter(f=>p.files[f]!==p.head[f]||p.index[f]!==p.head[f]).map(f=>(p.head[f]===p.index[f]?' ':'M')+(p.index[f]===p.files[f]?' ':'M')+' '+paths(f))
- text('shell',[projects[p.id]+' % git status --short',...state,projects[p.id]+' % git branch --show-current',branches[p.id],projects[p.id]+' % ▏'].join('\n'))
+ text('shell',[promptFor()+'git status --short',...state,promptFor()+'git branch --show-current',branches[p.id],promptFor()+'▏'].join('\n'))
 }
 function gitAction(a,b){
  const f='duracion.mjs'
@@ -1717,9 +1807,9 @@ d.addEventListener('keydown',e=>{
   }
  }
 })
+
 window.addEventListener('beforeunload',e=>{if(records.some(dirty)){e.preventDefault();e.returnValue=''}})
 d.getElementById('try-cmd').onclick=()=>{if(p.editor){note('Vuelve al chat para usar los comandos.');leaveEditor(()=>{paint();d.getElementById('try-cmd').click()});return}input.focus();menu(true)}
-
 function talk(i){
  p.inspectGoal=false
  if(panel)openTeam(false);
@@ -1750,8 +1840,8 @@ root.addEventListener('click',e=>{
  if(a==='attach'){s.clip=s.file;s.view='chat';s.draw=false}
  if(a==='unclip')s.clip=''
  if(a==='default')text('filehint','Abrir con la aplicación predeterminada · Simulación')
- if(a==='open')text('filehint','Abrir con…  ›  Aplicación predeterminada de macOS · Simulación')
- if(a==='finder')text('filehint','Finder  ›  '+projects[p.id]+'  ›  '+paths(s.file).split('/').join('  ›  '))
+ if(a==='open')text('filehint','Abrir con…  ›  '+platform().name+' · Simulación')
+ if(a==='finder')text('filehint',platform().explorer+'  ›  '+projects[p.id]+'  ›  '+paths(s.file).split('/').join('  ›  '))
 
  if(a==='add'){s.view='chat';s.git=false;s.closed=false;s.draw=true;note('Usa el menú contextual de un archivo para adjuntarlo al chat.')}
  if(a==='send'){s.view='chat';text('sent',get('input').value);get('input').value='';show('sent',true);note('Simulación · '+labelTeam(current())+'. Sin envío real.');once=null;teamLabel();get('send').disabled=true}
@@ -1760,6 +1850,49 @@ root.addEventListener('click',e=>{
 
 
 get('msg').oninput=paint
+const platformMap={
+ mac:{name:'macOS',explorer:'Finder',mod:'⌘',shell:'zsh'},
+ win:{name:'Windows',explorer:'Explorador de archivos',mod:'Ctrl+',shell:'PowerShell'},
+ linux:{name:'Linux · GNOME',explorer:'Archivos',mod:'Ctrl+',shell:'bash'}
+}
+function platform(){return platformMap[root.dataset.os]}
+function promptFor(){
+ const dir=projects[p.id]
+ if(root.dataset.os==='win')return 'PS C:'+String.fromCharCode(92)+dir+'> '
+ return root.dataset.os==='linux'?'~/'+dir+' $ ':dir+' % '
+}
+const cap=root.querySelector('.cap')
+const brand=root.querySelector('.project')
+const focusButton=root.querySelector('[data-focus]')
+const options=root.querySelectorAll('[data-platform]')
+function platformView(os,inactive){
+ if(!Object.hasOwn(platformMap,os))os='mac'
+ root.dataset.os=os
+ if(os==='mac')cap.after(brand);else cap.prepend(brand)
+ box.classList.toggle('inactive',!!inactive)
+ focusButton.setAttribute('aria-pressed',String(!!inactive))
+ options.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.platform===os)))
+ const currentOS=platform()
+ text('keys',currentOS.mod+'B · Panel')
+ text('shname',currentOS.shell)
+ text('filehint','')
+ root.querySelector('[data-action=finder]').textContent='Mostrar en '+currentOS.explorer
+ paint()
+ if(p.editor)text('savehint','Solo en memoria · Guarda con '+currentOS.mod+'S')
+}
+root.querySelector('.switcher').addEventListener('click',e=>{
+ e.stopPropagation()
+ const b=e.target.closest('button')
+ if(!b)return
+ const inactive=box.classList.contains('inactive')
+ platformView(b.dataset.platform||root.dataset.os,b===focusButton?!inactive:inactive)
+})
+root.addEventListener('keydown',e=>{
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='b'&&!root.querySelector('dialog[open]')){
+  e.preventDefault()
+  root.querySelector('[data-action=rail]').click()
+ }
+})
 function navigate(){
  const name=['#demo','#readme','#plan','#cu','#qa'].includes(location.hash)?location.hash:'#demo'
  if(name!=='#demo'&&active())trial('stop')
@@ -1774,7 +1907,7 @@ d.getElementById('restart').onclick=()=>{if(records.some(dirty)&&!confirm('¿Des
 let previous=mobile()
 new ResizeObserver(()=>{if(previous!==mobile()){previous=mobile();if(!panel)paint()}}).observe(root)
 d.getElementById('try-team').onclick=()=>{if(active()){note('Detén la simulación antes de cambiar de equipo.');return}if(!panel)openTeam(true);get('team').scrollIntoView({block:'center'})}
-teamLabel();trial('again');navigate()
+teamLabel();trial('again');platformView('mac',false);navigate()
 })()
 </script>
 <!-- Lucide icons
