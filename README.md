@@ -133,6 +133,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-021.5 · [Desktop actions](COMPUTER_USE.md#d-0215).** The macOS CLI has separate grants for opening a document and revealing an item in Finder. Use `--dry-run` to validate the target without launching anything. Computer Use runs only against an in-memory clock simulator. It defaults to denial and never captures the screen or sends real input.
 
+**D-022.2 · [Instance registry](piloto/CUOTAS.md#registro).** Use `instances register`, `list` and `remove` with a project grant from the host. Instances retain their IDs across restarts. Codex configuration names share one quota reference. Registration checks local availability without signing in or starting a model.
+
 **D-022.1 · [Quota simulator](piloto/CUOTAS.md).** Run `legion quota-simulate` with a JSON scenario on stdin to test concurrent reservations across five-hour and weekly windows. It uses in-memory SQLite. Live agent calls are still independent of the simulator.
 
 **D-021.6 · [Engine acceptance](piloto/ACEPTACION.md).** A macOS test runs two projects side by side, interrupts a simulated reply and checks recovery without duplicate work. It checks project permissions, Git, terminal access and outbound IP activity without using provider credits.

@@ -19,6 +19,7 @@ pub enum EngineCapability {
     Tasks,
     Workspace,
     Providers,
+    Instances,
     RunCycles,
     Decisions,
     Terminal,

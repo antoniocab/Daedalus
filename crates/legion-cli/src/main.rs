@@ -7,6 +7,8 @@ mod delegate;
 mod desktop;
 mod effort;
 #[cfg(unix)]
+mod instances;
+#[cfg(unix)]
 mod live;
 mod native;
 mod pilot;
@@ -49,6 +51,10 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Desktop(desktop::Cmd),
+    /// Gestiona instancias usando un permiso de --issue-instances por stdin
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Instances(instances::Cmd),
     /// Consulta o modifica Git con el permiso correspondiente por stdin
     #[cfg(unix)]
     #[command(subcommand)]
@@ -463,7 +469,8 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     if matches!(
         cli.command,
-        Action::Desktop(_)
+        Action::Instances(_)
+            | Action::Desktop(_)
             | Action::Terminal { .. }
             | Action::Git(_)
             | Action::Files(_)
@@ -489,7 +496,8 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Desktop(_)
+        Action::Instances(_)
+        | Action::Desktop(_)
         | Action::Terminal { .. }
         | Action::Git(_)
         | Action::Files(_)

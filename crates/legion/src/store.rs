@@ -1,7 +1,9 @@
 pub mod chat;
 mod cycles;
 mod graph;
+mod instances;
 pub use cycles::CycleError;
+pub use instances::Binding;
 mod portable;
 mod relay;
 mod transitions;

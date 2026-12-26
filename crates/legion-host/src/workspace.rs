@@ -3,6 +3,7 @@ mod cycles;
 pub(crate) mod desktop;
 pub(crate) mod files;
 pub(crate) mod git;
+mod instances;
 mod project;
 pub(crate) mod terminal;
 mod worker;
@@ -45,6 +46,7 @@ impl Workspace {
             let mut store = Store::open_catalog(&self.path)?;
             store.recover_host_cycles()?;
             store.recover_chats()?;
+            store.recover_reservations()?;
             *guard = Some(store);
         }
         Ok(guard)

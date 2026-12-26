@@ -180,6 +180,9 @@ fn serve(
                     .into(),
                 );
             }
+            if granted.engine.contains(&EngineCapability::Instances) {
+                capabilities.push("instances.manage".into());
+            }
             if granted.engine.contains(&EngineCapability::Terminal) {
                 capabilities.extend(
                     [
@@ -333,6 +336,7 @@ fn serve(
         let required = match req.command {
             Command::Desktop { .. } => unreachable!(),
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
+            Command::Instances { .. } => EngineCapability::Instances,
             Command::Terminal { .. } => EngineCapability::Terminal,
             Command::GitChange { .. } | Command::Git { .. } => EngineCapability::Git,
             Command::Files { .. } => EngineCapability::Files,
@@ -384,6 +388,13 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::Instances { project, operation } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                reply(workspace.instances(root, project, operation))?
             }
             Command::Terminal { project, operation } => {
                 let Some(root) = file_root.as_ref() else {

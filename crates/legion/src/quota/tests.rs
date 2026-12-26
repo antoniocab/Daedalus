@@ -193,3 +193,33 @@ fn parallel_instances_share_one_balance() -> Result<()> {
     assert_eq!(status.available, Some(6000));
     Ok(())
 }
+
+#[test]
+fn compact_after_every_window_covers_charge_and_never_replay() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    let p = pool("team");
+    apply(&mut db, &p, 1, refresh("weekly", 1, 1000))?;
+    for t in 1..=128 {
+        apply(&mut db, &p, t, refresh("5h", t, 1000))?;
+        let key = t.to_string();
+        assert_eq!(
+            apply(&mut db, &p, t, reserve(&key, Priority::Important))?.decision,
+            Granted
+        );
+        apply(&mut db, &p, t, Action::Finish { key, actual: 1 })?;
+    }
+    assert_eq!(
+        apply(&mut db, &p, 129, reserve("new", Priority::Important))?.decision,
+        Busy
+    );
+    apply(&mut db, &p, 129, refresh("weekly", 129, 1000))?;
+    assert_eq!(
+        apply(&mut db, &p, 130, reserve("1", Priority::Important))?.decision,
+        Duplicate
+    );
+    assert_eq!(
+        apply(&mut db, &p, 130, reserve("new", Priority::Important))?.decision,
+        Granted
+    );
+    Ok(())
+}

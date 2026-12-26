@@ -26,4 +26,42 @@ La primera lectura deja un 15 % disponible. La instancia A reserva un 5 % y reci
 
 ## Alcance
 
-La prueba de carrera usa dos conexiones al mismo archivo SQLite y vuelve a abrirlo para verificar persistencia. El prototipo serializa el historial por grupo. Antes de conectarlo al host hay que limitar ese historial manteniendo la deduplicación, resolver reservas inciertas y validar la procedencia de las lecturas. El chat y los ciclos actuales aún no consultan este planificador.
+La prueba de carrera usa dos conexiones al mismo archivo SQLite y vuelve a abrirlo para verificar persistencia. El chat y los ciclos actuales aún no consultan este planificador.
+
+<a id="registro"></a>
+
+## D-022.2 · Registro de instancias del host
+
+Compila con `cargo build --workspace --locked`. En dos ventanas de zsh define el mismo `PERFIL` privado fuera del proyecto y la ruta absoluta de `PROYECTO`. Desde la raíz de Daedalus, arranca en la primera ventana un host nuevo con un permiso de un solo uso por operación de la CLI.
+
+```sh
+target/debug/legion-host --profile "$PERFIL" \
+  --issue-instances "$PROYECTO" --issue-instances "$PROYECTO" \
+  --issue-instances "$PROYECTO" --issue-instances "$PROYECTO"
+```
+
+En la segunda ventana define la función y pega un permiso diferente cada vez que lo solicite.
+
+```sh
+daedalus_instances() {
+  local permiso
+  read -rs 'permiso?Permiso de instancias ' || return
+  printf '%s\n' "$permiso" | target/debug/legion --host-profile "$PERFIL" \
+    --project "$PROYECTO" instances "$@"
+}
+daedalus_instances register Luna codex --role executor
+daedalus_instances register Sol codex --effort low
+daedalus_instances list
+# Para retirar una instancia, sustituye el UUID por el que devuelve list
+# daedalus_instances remove UUID
+```
+
+El permiso permite gestionar el registro de esa raíz. La ejecución de agentes requiere permisos propios. El host asigna el identificador de instancia y la referencia de perfil por adaptador en su catálogo. Dos proyectos que usan Codex en el mismo catálogo comparten esa referencia. Un alias repetido con idénticos parámetros devuelve el mismo registro. Para cambiar los parámetros hay que retirar la instancia y registrarla de nuevo. Se admiten hasta 12 instancias por proyecto para mantener acotada la respuesta del protocolo.
+
+- Cada instancia conserva rol, modelo y esfuerzo compatibles con el contrato del proveedor. El rol predeterminado es `chat`. Con `--thread UUID` se vincula un hilo del mismo proyecto. Si desaparece, la instancia queda en estado `detached`.
+- El host puede autorizar nombres concretos con `LEGION_CODEX_PROFILES=small,review` antes de arrancar. Para `--config-profile small` comprueba que existe el archivo regular `$CODEX_HOME/small.config.toml`, con `$HOME/.codex` como directorio predeterminado. No lee el contenido. Si se retira la autorización o el archivo, la instancia queda como `unavailable`. Los nombres de configuración comparten cuota.
+- `located` indica que se ha encontrado el ejecutable. El registro no verifica el inicio de sesión, la identidad de la cuenta, la validez del modelo ni el saldo. No cambia la cuenta activa ni inicia procesos de agentes. Dos catálogos independientes todavía no coordinan reservas.
+- Las reservas abiertas se marcan como inciertas al recuperar el catálogo. Se conserva el débito y se bloquea la retirada de la instancia hasta que el motor reciba un cierre fiable. No hay liberación por tiempo transcurrido.
+- Se conservan hasta 128 solicitudes detalladas por grupo. Si se llena, el planificador responde `busy` hasta que nuevas lecturas cubran los cargos terminados en todas las ventanas. Cada cargo compactado conserva una clave en SQLite para rechazar repeticiones. Esa tabla de claves puede crecer con el uso.
+
+Para repetir la prueba con dos proyectos temporales y un reinicio del host tras compilar, ejecuta `cargo test --locked -p legion-host --test contracts -- instances:: --ignored`.

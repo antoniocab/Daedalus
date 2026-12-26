@@ -105,6 +105,8 @@ pub struct Report {
 }
 #[derive(Serialize, Deserialize)]
 struct Charge {
+    #[serde(default)]
+    uncertain: bool,
     request: Request,
     finished: Option<(u64, u16)>,
 }
@@ -185,7 +187,8 @@ impl Ledger {
         } else {
             p.parallel
         };
-        if self.active() >= usize::from(limit)
+        if self.calls.len() >= 128
+            || self.active() >= usize::from(limit)
             || self
                 .calls
                 .values()
@@ -240,6 +243,7 @@ impl Ledger {
                         Charge {
                             request,
                             finished: None,
+                            uncertain: false,
                         },
                     );
                 }
@@ -291,7 +295,33 @@ pub fn apply(db: &mut Connection, pool: &Pool, now: u64, action: Action) -> Resu
         .map(serde_json::from_str)
         .transpose()?
         .unwrap_or_default();
-    let decision = ledger.update(now, action)?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS quota_seen(pool TEXT, request_key TEXT, PRIMARY KEY(pool,request_key)) WITHOUT ROWID")?;
+    let archived = if let Action::Reserve { request } = &action {
+        tx.prepare("SELECT 1 FROM quota_seen WHERE pool=? AND request_key=?")?
+            .exists(params![id, request.key])?
+    } else {
+        false
+    };
+    let decision = if archived {
+        Decision::Duplicate
+    } else {
+        ledger.update(now, action)?
+    };
+    // Keep only a replay marker once all balances cover the final charge.
+    let mut archive = tx.prepare("INSERT OR IGNORE INTO quota_seen VALUES(?,?)")?;
+    let mut covered = Vec::new();
+    for (key, charge) in &ledger.calls {
+        if let Some((at, _)) = charge.finished
+            && ledger.windows.values().all(|w| w.observed_at > at)
+        {
+            archive.execute(params![id, key])?;
+            covered.push(key.clone());
+        }
+    }
+    drop(archive);
+    for key in covered {
+        ledger.calls.remove(&key);
+    }
     tx.execute("INSERT INTO quota_pools VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET ledger=excluded.ledger",params![id,serde_json::to_string(&ledger)?])?;
     tx.commit()?;
     Ok(Report {
@@ -324,4 +354,64 @@ pub fn simulate(steps: Vec<Step>) -> Result<Vec<Report>> {
         .into_iter()
         .map(|s| apply(&mut db, &s.pool, s.now, s.action))
         .collect()
+}
+
+fn has_ledger(db: &Connection) -> Result<bool> {
+    Ok(db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='quota_pools'")?
+        .exists([])?)
+}
+
+pub(crate) fn pending(db: &Connection, pool: &Pool, id: uuid::Uuid) -> Result<Option<bool>> {
+    if !has_ledger(db)? {
+        return Ok(None);
+    }
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT ledger FROM quota_pools WHERE id=?",
+            [serde_json::to_string(pool)?],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(raw) = raw else { return Ok(None) };
+    let ledger: Ledger = serde_json::from_str(&raw)?;
+    let id = id.to_string();
+    Ok(ledger
+        .calls
+        .values()
+        .find(|c| c.finished.is_none() && c.request.instance.id == id)
+        .map(|c| c.uncertain))
+}
+
+// Called once when the host acquires its catalog. Retain the full debit until
+// the owner has evidence of completion. Never infer cancellation from a crash.
+pub(crate) fn recover(db: &mut Connection) -> Result<()> {
+    if !has_ledger(db)? {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let rows = tx
+        .prepare("SELECT id,ledger FROM quota_pools")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, raw) in rows {
+        let mut ledger: Ledger = serde_json::from_str(&raw)?;
+        let mut changed = false;
+        for c in ledger
+            .calls
+            .values_mut()
+            .filter(|c| c.finished.is_none() && !c.uncertain)
+        {
+            c.uncertain = true;
+            changed = true;
+        }
+        if changed {
+            tx.execute(
+                "UPDATE quota_pools SET ledger=? WHERE id=?",
+                params![serde_json::to_string(&ledger)?, id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }

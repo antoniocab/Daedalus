@@ -57,6 +57,9 @@ fn run() -> anyhow::Result<()> {
         /// One interactive shell as this user. The directory is not a sandbox.
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_terminal: Vec<std::path::PathBuf>,
+        /// Concede gestión del registro de instancias de una raíz, sin permiso de ejecución
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_instances: Vec<std::path::PathBuf>,
         /// Allow one external document open in this project.
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_open: Vec<std::path::PathBuf>,
@@ -119,6 +122,7 @@ fn run() -> anyhow::Result<()> {
         (&args.issue_edit, EngineCapability::FileWrite),
         (&args.issue_git, EngineCapability::Git),
         (&args.issue_terminal, EngineCapability::Terminal),
+        (&args.issue_instances, EngineCapability::Instances),
     ] {
         for path in paths {
             let root =

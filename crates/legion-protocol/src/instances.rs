@@ -1,0 +1,39 @@
+//! Project-scoped instance bindings. Only the host chooses a profile.
+use crate::providers::{Availability, Probe};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    Register {
+        alias: String,
+        target: Probe,
+        config_profile: Option<String>,
+        thread: Option<Uuid>,
+    },
+    List,
+    Remove {
+        id: Uuid,
+    },
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: Uuid,
+    pub alias: String,
+    pub profile: Uuid,
+    pub config_profile: Option<String>,
+    pub thread: Option<Uuid>,
+    pub target: Probe,
+    pub availability: Availability,
+    pub state: State,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Idle,
+    Unavailable,
+    Detached,
+    Reserved,
+    Uncertain,
+}

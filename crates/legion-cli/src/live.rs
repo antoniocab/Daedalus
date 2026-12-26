@@ -300,6 +300,28 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Instances(cmd) = action {
+        use std::io::{self, BufRead, IsTerminal, Read};
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y pasa el permiso de --issue-instances por stdin"
+        );
+        let operation = cmd.operation()?;
+        let mut proof = String::new();
+        io::stdin().lock().take(64).read_line(&mut proof)?;
+        requested.engine.insert(Cap::Instances);
+        let mut client =
+            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let project = client.project();
+        let reply = client.call(Command::Instances { project, operation })?;
+        return match &reply {
+            Reply::Instances {
+                project: p,
+                entries,
+            } if *p == project => show(entries),
+            _ => bail!("Respuesta inesperada del servidor"),
+        };
+    }
     if let Action::Desktop(cmd) = action {
         use std::io::{self, BufRead, IsTerminal, Read};
         ensure!(

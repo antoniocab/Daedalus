@@ -396,9 +396,9 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **D-022.1 · [Planificador local y simulación](piloto/CUOTAS.md).** Implementado en Rust con reservas atómicas en SQLite, reloj simulado, ventanas simultáneas y deduplicación. La CLI permite reproducir escenarios sin inferencias. Pendiente de conexión a los flujos reales.
 
-| Entrega prevista | Criterio |
+| Entrega | Estado y criterio |
 |---|---|
-| D-022.2 · Instancias y perfiles | Registro estable en el host, historial acotado y recuperación de reservas inciertas. Comprobar dos proyectos en una cuenta y otra cuenta aislada. |
+| D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
 | D-022.3 · Lecturas y uso | Adaptadores, procedencia, antigüedad y `/usage`. Distinguir estimación de consumo observado y cuota desconocida. |
 | D-022.4 · Ejecución | Consultar antes de cada llamada y reintento, gestionar 429, pausas, modos y reanudación única. Probar desconexión y reinicio sin duplicados. |
 

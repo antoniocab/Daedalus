@@ -17,6 +17,7 @@ mod desktop;
 mod files;
 mod git;
 mod handshake;
+mod instances;
 mod permissions;
 mod project;
 mod providers;

@@ -13,7 +13,8 @@ mod store;
 pub mod subtasks;
 pub use store::chat;
 pub use store::{
-    CycleError, Event, Fact, Goal, GoalError, MemoryInput, ProjectData, State, Store, Transition,
+    Binding, CycleError, Event, Fact, Goal, GoalError, MemoryInput, ProjectData, State, Store,
+    Transition,
 };
 
 use anyhow::{Result, ensure};

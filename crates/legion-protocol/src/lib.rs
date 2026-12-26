@@ -12,6 +12,7 @@ pub mod desktop;
 mod error;
 pub mod files;
 pub mod git;
+pub mod instances;
 pub mod project;
 pub mod providers;
 pub mod terminal;
@@ -50,6 +51,10 @@ pub enum GoalAction {
 pub enum Command {
     Hello,
     Providers {},
+    Instances {
+        project: Uuid,
+        operation: instances::Operation,
+    },
     ProviderCheck {
         query: providers::Probe,
     },
@@ -164,6 +169,10 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    Instances {
+        project: Uuid,
+        entries: Vec<instances::Entry>,
+    },
     DesktopTarget {
         project: Uuid,
         capability: capabilities::DesktopCapability,
