@@ -55,6 +55,13 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Instances(instances::Cmd),
+    /// Cuota por perfil. Por defecto lee solo la caché local
+    #[cfg(unix)]
+    #[command(name = "/usage", visible_alias = "usage")]
+    Usage {
+        #[arg(long,value_parser=["codex","opencode","claude"])]
+        refresh: Option<String>,
+    },
     /// Consulta o modifica Git con el permiso correspondiente por stdin
     #[cfg(unix)]
     #[command(subcommand)]
@@ -469,7 +476,8 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     if matches!(
         cli.command,
-        Action::Instances(_)
+        Action::Usage { .. }
+            | Action::Instances(_)
             | Action::Desktop(_)
             | Action::Terminal { .. }
             | Action::Git(_)
@@ -496,7 +504,8 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Instances(_)
+        Action::Usage { .. }
+        | Action::Instances(_)
         | Action::Desktop(_)
         | Action::Terminal { .. }
         | Action::Git(_)

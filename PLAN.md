@@ -399,14 +399,14 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 | Entrega | Estado y criterio |
 |---|---|
 | D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
-| D-022.3 · Lecturas y uso | Adaptadores, procedencia, antigüedad y `/usage`. Distinguir estimación de consumo observado y cuota desconocida. |
+| D-022.3 · [Lecturas y uso](piloto/CUOTAS.md#usage) | CLI y host con `/usage`, caché y actualización explícita por perfil. Codex verificado en vivo. Go y Claude probados con datos simulados. Las ventanas se separan de los turnos locales y los datos ausentes o caducados. |
 | D-022.4 · Ejecución | Consultar antes de cada llamada y reintento, gestionar 429, pausas, modos y reanudación única. Probar desconexión y reinicio sin duplicados. |
 
 **Objetivo.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
 
 Separar la instancia del perfil autenticado y del límite de uso. Permitir cuentas distintas cuando la herramienta admita perfiles aislados oficialmente. Si solo admite una sesión global, indicar esa limitación sin cambiar la cuenta activa de otra instancia. Guardar referencias y alias locales, sin copiar credenciales.
 
-**Panel de consumo y comando `/usage`.** Mostrar las siguientes vistas desde el chat y enlazarlas desde `/status`.
+**Panel de consumo y comando `/usage`.** La CLI ya incluye la consulta. En el futuro cliente, mostrar las siguientes vistas desde el chat y enlazarlas desde `/status`.
 
 - Por cuenta, presentar porcentaje gastado y restante por ventana o grupo de modelos, momento de reinicio, fuente y última actualización. Identificar con claridad las cuotas compartidas. Si dos instancias muestran el mismo 70 % gastado, la cuenta sigue al 70 %. No sumar porcentajes entre cuentas ni ventanas.
 - Por instancia, proyecto y tarea, registrar invocaciones, reintentos, tokens y coste cuando existan datos fiables. Separar consumo observado por Legion del uso externo incluido en la cuota total. No repartir una variación del saldo entre sesiones simultáneas sin evidencia. Marcar los datos estimados, caducados o ausentes. No confundir la ventana de contexto con la cuota del plan.

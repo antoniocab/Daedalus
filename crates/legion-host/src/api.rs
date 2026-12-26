@@ -203,7 +203,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
     Ok(m.content)
 }
 
-fn agent(timeout: u64) -> ureq::Agent {
+pub(crate) fn agent(timeout: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)

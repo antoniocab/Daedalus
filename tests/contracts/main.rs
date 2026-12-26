@@ -26,6 +26,7 @@ mod streaming;
 mod terminal;
 #[cfg(target_os = "macos")]
 mod tools_acceptance;
+mod usage;
 mod workspace;
 
 struct Host {

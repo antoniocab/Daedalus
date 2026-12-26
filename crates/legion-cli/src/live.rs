@@ -300,6 +300,36 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Usage { refresh } = action {
+        use legion_protocol::usage::Source;
+        use std::io::{self, BufRead, IsTerminal, Read};
+        let refresh = match refresh.as_deref() {
+            Some("codex") => Some(Source::Codex),
+            Some("opencode") => Some(Source::Opencode),
+            Some("claude") => Some(Source::Claude),
+            None => None,
+            _ => bail!("Proveedor no disponible"),
+        };
+        let (cap, flag) = if refresh.is_some() {
+            (Cap::RefreshUsage, "--issue-usage-refresh")
+        } else {
+            (Cap::Usage, "--issue-usage")
+        };
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y pasa el permiso de {flag} por stdin"
+        );
+        let mut proof = String::new();
+        io::stdin().lock().take(64).read_line(&mut proof)?;
+        requested.engine.insert(cap);
+        let mut client =
+            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let project = client.project();
+        return match client.call(Command::Usage { project, refresh })? {
+            Reply::Usage { project: p, report } if p == project => show(&report),
+            _ => bail!("Respuesta inesperada del servidor"),
+        };
+    }
     if let Action::Instances(cmd) = action {
         use std::io::{self, BufRead, IsTerminal, Read};
         ensure!(

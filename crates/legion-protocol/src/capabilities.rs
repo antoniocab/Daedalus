@@ -20,6 +20,8 @@ pub enum EngineCapability {
     Workspace,
     Providers,
     Instances,
+    Usage,
+    RefreshUsage,
     RunCycles,
     Decisions,
     Terminal,

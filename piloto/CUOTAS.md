@@ -65,3 +65,59 @@ El permiso permite gestionar el registro de esa raíz. La ejecución de agentes 
 - Se conservan hasta 128 solicitudes detalladas por grupo. Si se llena, el planificador responde `busy` hasta que nuevas lecturas cubran los cargos terminados en todas las ventanas. Cada cargo compactado conserva una clave en SQLite para rechazar repeticiones. Esa tabla de claves puede crecer con el uso.
 
 Para repetir la prueba con dos proyectos temporales y un reinicio del host tras compilar, ejecuta `cargo test --locked -p legion-host --test contracts -- instances:: --ignored`.
+
+<a id="usage"></a>
+
+## D-022.3 · Consultar la cuota con `/usage`
+
+La CLI devuelve JSON por proyecto. Agrupa los alias que comparten perfil y muestra por separado las ventanas que comunica el proveedor. El recuento local `project_chat_turns` agrupa los turnos de usuario conservados por adaptador. Puede incluir turnos interrumpidos y mensajes de Cabra. No permite inferir tokens, coste ni consumo externo por instancia.
+
+### Ejemplo con Codex
+
+Compila desde la raíz con `cargo build --workspace --locked`. Usa un perfil privado fuera del proyecto y las mismas rutas absolutas en dos terminales de zsh. En la primera, arranca un host nuevo.
+
+```sh
+target/debug/legion-host --profile "$PERFIL" \
+  --issue-instances "$PROYECTO" \
+  --issue-usage "$PROYECTO" \
+  --issue-usage-refresh "$PROYECTO"
+```
+
+El host imprime tres permisos privados en ese orden. En la segunda terminal, usa primero el de registro, luego el tercero para actualizar y por último el segundo para comprobar la caché.
+
+```sh
+daedalus_consulta() {
+  local permiso
+  read -rs 'permiso?Permiso del host ' || return
+  printf '%s\n' "$permiso" | target/debug/legion --host-profile "$PERFIL" \
+    --project "$PROYECTO" "$@"
+}
+daedalus_consulta instances register Luna codex
+daedalus_consulta /usage --refresh codex
+daedalus_consulta /usage
+```
+
+`usage` es un alias de `/usage`. El comando se interpreta en la posición de comando de la CLI. El contenido de un mensaje enviado con `thread send` sigue siendo texto. Cada invocación usa un permiso nuevo. Un permiso de actualización autoriza una sola consulta externa y devuelve también el estado del proyecto. El permiso de lectura accede únicamente a la caché. Los permisos de registro y de ejecución no conceden esos accesos.
+
+### Fuentes
+
+- **Codex.** `--refresh codex` inicia [Codex App Server](https://developers.openai.com/codex/app-server/) por entrada y salida estándar en una carpeta temporal. Usa `account/rateLimits/read` con la sesión predeterminada. Se respeta `ordinary_usage_allowed` cuando se recibe. Si falta, su valor es desconocido. Una configuración alternativa de modelo no identifica otra cuenta.
+- **OpenCode Go.** Registra una instancia con `--model opencode-go/ID`. Antes de arrancar el host, define `LEGION_GO_KEY_FILE` con la ruta absoluta de un archivo privado que contenga solo la clave de Go. `--refresh opencode` hace una petición GET al [endpoint oficial de uso](https://opencode.ai/docs/console/go#usage). No reutiliza la clave de la API genérica. Solo se muestra el saldo a instancias con modelo `opencode-go/`. Comprueba que la clave corresponda a la suscripción que quieres medir.
+- **Claude Code.** `--refresh claude` lee la última [línea de estado](https://code.claude.com/docs/en/statusline) guardada en `LEGION_CLAUDE_USAGE_FILE`. Para generar ese archivo, define la misma ruta absoluta de salida en los entornos del host y de Claude Code. Usa un archivo dedicado en una carpeta privada fuera del repositorio. Pasa el JSON de la línea de estado por stdin a `python3 /ruta/a/daedalus/piloto/claude_usage.py` desde tu script de estado. El filtro reemplaza el archivo de salida y solo guarda campos numéricos de `rate_limits`. Mantén la salida visual de tu script. Legion no modifica la configuración de Claude.
+- **Otros adaptadores.** Cabra muestra `not_metered`. Si no existe una lectura compatible, se muestra `unknown`. El catálogo indica capacidad de lectura con `reported`, sin garantizar disponibilidad ni una identidad verificada.
+
+Los dos archivos opcionales deben pertenecer al usuario y tener permisos privados como `0600`. No pases credenciales en argumentos ni las guardes en el proyecto. El host no envía al proveedor la conversación, nombres de instancias ni estadísticas locales para esta consulta.
+
+### Interpretación
+
+`observed_at`, `checked_at` y `reset_at` se expresan en segundos Unix UTC. En Claude se usa la fecha de modificación del archivo. Cada ventana conserva sus propios porcentajes y puede omitir duración o reinicio. El mes de Go se conserva como mes natural sin convertirlo en una duración fija. No se suman porcentajes. La lectura caduca a los cinco minutos, si llega un reinicio comunicado, si el reloj retrocede antes de la observación o si falla una actualización. La CLI devuelve `refresh_failed` con la fuente que falló y conserva la lectura anterior marcada como `stale`, si existía.
+
+SQLite guarda la última lectura normalizada por referencia de perfil. Una cuenta cambiada fuera de Legion puede tener una lectura anterior en caché. Actualiza tras cambiar de cuenta. El informe es informativo. La decisión de lanzar, pausar o reanudar llamadas corresponde a D-022.4.
+
+### Verificación sin proveedores
+
+```sh
+cargo build --workspace --locked
+cargo test --locked -p legion-host usage::
+cargo test --locked -p legion-host --test contracts -- usage:: --ignored
+```

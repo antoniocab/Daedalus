@@ -6,6 +6,7 @@ pub(crate) mod git;
 mod instances;
 mod project;
 pub(crate) mod terminal;
+mod usage;
 mod worker;
 use std::sync::{Arc, atomic::AtomicBool};
 type Active = std::collections::HashMap<(Uuid, i64), Arc<AtomicBool>>;
@@ -22,6 +23,7 @@ pub struct Workspace {
     store: Mutex<Option<Store>>,
     active: Mutex<Active>,
     saves: Mutex<()>,
+    refreshing: Mutex<()>,
     git_writes: Mutex<std::collections::HashSet<Uuid>>,
     chat_changed: std::sync::Condvar,
     cabra_delay: std::time::Duration,
@@ -34,6 +36,7 @@ impl Workspace {
             store: Mutex::new(None),
             active: Mutex::default(),
             saves: Mutex::default(),
+            refreshing: Mutex::default(),
             git_writes: Mutex::default(),
             chat_changed: std::sync::Condvar::new(),
             cabra_delay,

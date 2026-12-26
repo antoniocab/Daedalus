@@ -102,6 +102,7 @@ fn serve(
 ) -> Result<()> {
     let mut reader = BufReader::new(stream);
     let mut file_root = None;
+    let mut refreshed = false;
     let mut snapshot = None;
     let mut desktop = crate::workspace::desktop::Session::default();
     let mut terminal = crate::workspace::terminal::Session::default();
@@ -179,6 +180,12 @@ fn serve(
                     }
                     .into(),
                 );
+            }
+            if granted.engine.contains(&EngineCapability::Usage) {
+                capabilities.push("usage.read".into());
+            }
+            if granted.engine.contains(&EngineCapability::RefreshUsage) {
+                capabilities.push("usage.refresh".into());
             }
             if granted.engine.contains(&EngineCapability::Instances) {
                 capabilities.push("instances.manage".into());
@@ -336,6 +343,10 @@ fn serve(
         let required = match req.command {
             Command::Desktop { .. } => unreachable!(),
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
+            Command::Usage {
+                refresh: Some(_), ..
+            } => EngineCapability::RefreshUsage,
+            Command::Usage { .. } => EngineCapability::Usage,
             Command::Instances { .. } => EngineCapability::Instances,
             Command::Terminal { .. } => EngineCapability::Terminal,
             Command::GitChange { .. } | Command::Git { .. } => EngineCapability::Git,
@@ -388,6 +399,17 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::Usage { project, refresh } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                if refresh.is_some() && std::mem::replace(&mut refreshed, true) {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                }
+                reply(workspace.usage(root, project, refresh))?
             }
             Command::Instances { project, operation } => {
                 let Some(root) = file_root.as_ref() else {

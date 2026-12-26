@@ -1,0 +1,158 @@
+use super::{Workspace, failure, files::Root};
+use anyhow::{Result, ensure};
+use legion_host::usage::{now, read};
+use legion_protocol::{
+    ErrorCode as E, Reply,
+    usage::{Account, Report, Snapshot, Source, State},
+};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+const TTL: u64 = 300;
+fn age_state(s: &Snapshot, failed: bool, time: u64) -> State {
+    if failed
+        || time < s.observed_at
+        || time - s.observed_at >= TTL
+        || s.windows
+            .iter()
+            .any(|w| w.reset_at.is_some_and(|t| t <= time))
+    {
+        State::Stale
+    } else {
+        State::Observed
+    }
+}
+fn is_go(b: &legion::Binding) -> Result<bool> {
+    let (probe, _): (legion_protocol::providers::Probe, Option<String>) =
+        serde_json::from_str(&b.spec)?;
+    Ok(probe
+        .model
+        .as_deref()
+        .is_some_and(|m| m.starts_with("opencode-go/")))
+}
+fn eligible(b: &legion::Binding, source: Source) -> bool {
+    b.adapter == source.adapter() && (source != Source::Opencode || is_go(b).unwrap_or(false))
+}
+impl Workspace {
+    pub fn usage(&self, root: &Root, project: Uuid, refresh: Option<Source>) -> Reply {
+        let run = || -> Result<Reply> {
+            self.authorized_root(root, project)?;
+            let _guard = if refresh.is_some() {
+                Some(self.refreshing.try_lock().map_err(|_| E::ProfileBusy)?)
+            } else {
+                None
+            };
+            // Don't hold the catalog mutex while waiting for an external process or HTTPS.
+            let mut failed = None;
+            if let Some(source) = refresh {
+                let profile = self.with_store(|store| {
+                    ensure!(store.select_project(project)?, E::UnknownProject);
+                    store
+                        .bindings()?
+                        .into_iter()
+                        .find(|b| eligible(b, source))
+                        .map(|b| b.profile)
+                        .ok_or_else(|| E::UnsupportedRole.into())
+                })?;
+                let data = read(source)
+                    .ok()
+                    .map(|s| serde_json::to_string(&s))
+                    .transpose()?;
+                if data.is_none() {
+                    failed = Some(source);
+                }
+                self.authorized_root(root, project)?;
+                self.with_store(|store| {
+                    ensure!(
+                        store.select_project(project)?
+                            && store
+                                .bindings()?
+                                .iter()
+                                .any(|b| b.profile == profile && eligible(b, source)),
+                        E::PermissionDenied
+                    );
+                    store.record_usage(profile, data.as_deref())
+                })?;
+            }
+            self.with_store(|store| {
+                ensure!(store.select_project(project)?, E::UnknownProject);
+                let mut groups = BTreeMap::new();
+                for b in store.bindings()? {
+                    let metered = b.adapter != "opencode" || is_go(&b)?;
+                    groups
+                        .entry((b.adapter, b.profile, metered))
+                        .or_insert_with(Vec::new)
+                        .push(b.alias);
+                }
+                let checked_at = now()?;
+                let mut accounts = Vec::new();
+                for ((adapter, profile, metered), aliases) in groups {
+                    let mut state = if adapter == "cabra" {
+                        State::NotMetered
+                    } else {
+                        State::Unknown
+                    };
+                    let mut age_secs = None;
+                    let mut snapshot = None;
+                    if metered && let Some((raw, invalid)) = store.usage_cache(profile)? {
+                        let s: Snapshot = serde_json::from_str(&raw)?;
+                        ensure!(s.source.adapter() == adapter, E::StorageError);
+                        age_secs = checked_at.checked_sub(s.observed_at);
+                        state = age_state(&s, invalid, checked_at);
+                        snapshot = Some(s);
+                    }
+                    accounts.push(Account {
+                        adapter,
+                        profile,
+                        aliases,
+                        state,
+                        age_secs,
+                        snapshot,
+                    });
+                }
+                Ok(Reply::Usage {
+                    project,
+                    report: Report {
+                        checked_at,
+                        project_chat_turns: store.project_turns()?,
+                        accounts,
+                        refresh_failed: failed,
+                    },
+                })
+            })
+        };
+        run().unwrap_or_else(failure)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stale_at_reset_expiry_failure_or_clock_skew() {
+        let s = Snapshot {
+            source: Source::Codex,
+            observed_at: 20,
+            ordinary_usage_allowed: None,
+            windows: vec![],
+        };
+        assert!(matches!(age_state(&s, false, 319), State::Observed));
+        for time in [19, 320] {
+            assert!(matches!(age_state(&s, false, time), State::Stale));
+        }
+        assert!(matches!(age_state(&s, true, 21), State::Stale));
+        let s = Snapshot {
+            windows: vec![legion_protocol::usage::Window {
+                group: "test".into(),
+                name: "primary".into(),
+                minutes: Some(300),
+                used_percent: 50.,
+                remaining_percent: 50.,
+                reset_at: Some(21),
+                blocked: None,
+            }],
+            ..s
+        };
+        assert!(matches!(age_state(&s, false, 21), State::Stale));
+    }
+}

@@ -186,7 +186,8 @@ pub static BUILTIN: LazyLock<Catalog> = LazyLock::new(|| {
         evidence: Evidence::SimulatedCli,
         direct: true,
         chat_efforts: vec![Low, Medium, High],
-        usage: Usage::Unknown,
+        // Capability only. Actual readings require a source and an explicit grant.
+        usage: Usage::Reported,
         ..cabra.clone()
     };
     let profiles = BTreeMap::from([

@@ -60,6 +60,12 @@ fn run() -> anyhow::Result<()> {
         /// Concede gestión del registro de instancias de una raíz, sin permiso de ejecución
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_instances: Vec<std::path::PathBuf>,
+        /// Consulta la caché de cuotas del proyecto sin contactar proveedores
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_usage: Vec<std::path::PathBuf>,
+        /// Autoriza una actualización de cuota para un proveedor registrado
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_usage_refresh: Vec<std::path::PathBuf>,
         /// Allow one external document open in this project.
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_open: Vec<std::path::PathBuf>,
@@ -123,6 +129,8 @@ fn run() -> anyhow::Result<()> {
         (&args.issue_git, EngineCapability::Git),
         (&args.issue_terminal, EngineCapability::Terminal),
         (&args.issue_instances, EngineCapability::Instances),
+        (&args.issue_usage, EngineCapability::Usage),
+        (&args.issue_usage_refresh, EngineCapability::RefreshUsage),
     ] {
         for path in paths {
             let root =

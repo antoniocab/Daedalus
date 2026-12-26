@@ -508,6 +508,11 @@ impl Live {
     }
 
     pub fn call(&mut self, command: Command) -> Result<Reply> {
+        if matches!(command, Command::Usage { .. }) {
+            self.stream
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(25)))?;
+        }
         if matches!(command, Command::GitChange { .. } | Command::Git { .. }) {
             self.stream
                 .get_ref()

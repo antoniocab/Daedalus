@@ -54,7 +54,7 @@ fn delivery_effort_and_usage_are_independent() {
     ] {
         let p = BUILTIN.require(id, Role::Chat).unwrap();
         assert_eq!(p.delivery, delivery);
-        assert_eq!(p.usage, Usage::Unknown);
+        assert_eq!(p.usage, Usage::Reported);
         assert_eq!(p.evidence, Evidence::SimulatedCli);
         assert!(p.resume_from_log && p.cancel_turn);
         for effort in ["low", "medium", "high"] {
@@ -65,7 +65,10 @@ fn delivery_effort_and_usage_are_independent() {
     let cabra = BUILTIN.require("cabra", Role::Chat).unwrap();
     assert_eq!(cabra.usage, Usage::NotMetered);
     assert_eq!(cabra.check_chat(Some("low")), Err(E::InvalidRequest));
-    assert!(BUILTIN.require("antigravity", Role::Direct).is_ok());
+    assert_eq!(
+        BUILTIN.require("antigravity", Role::Direct).unwrap().usage,
+        Usage::Unknown
+    );
     for id in ["antigravity", "ollama"] {
         assert_eq!(BUILTIN.require(id, Role::Chat), Err(E::UnsupportedRole));
     }

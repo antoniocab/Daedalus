@@ -16,6 +16,7 @@ pub mod instances;
 pub mod project;
 pub mod providers;
 pub mod terminal;
+pub mod usage;
 use capabilities::Capabilities;
 pub use error::ErrorCode;
 pub const VERSION: u16 = 1;
@@ -51,6 +52,10 @@ pub enum GoalAction {
 pub enum Command {
     Hello,
     Providers {},
+    Usage {
+        project: Uuid,
+        refresh: Option<usage::Source>,
+    },
     Instances {
         project: Uuid,
         operation: instances::Operation,
@@ -169,6 +174,10 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    Usage {
+        project: Uuid,
+        report: usage::Report,
+    },
     Instances {
         project: Uuid,
         entries: Vec<instances::Entry>,

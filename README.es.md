@@ -128,6 +128,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-021.5 · [Acciones de escritorio](COMPUTER_USE.md#d-0215).** La CLI de macOS separa los permisos para abrir documentos y mostrarlos en Finder. Usa `--dry-run` para comprobar el destino sin lanzar aplicaciones. Computer Use solo actúa en un simulador de Reloj en memoria. Por defecto deniega la sesión. No captura la pantalla ni envía entradas reales.
 
+**D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Con un permiso de actualización y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.
+
 **D-022.2 · [Registro de instancias](piloto/CUOTAS.md#registro).** Usa `instances register`, `list` y `remove` con un permiso del host por proyecto. Los identificadores sobreviven al reinicio. Las configuraciones de Codex comparten una referencia de cuota. El registro comprueba la disponibilidad local sin iniciar sesión ni invocar modelos.
 
 **D-022.1 · [Simulador de cuotas](piloto/CUOTAS.md).** Ejecuta `legion quota-simulate` con un escenario JSON por entrada estándar para probar reservas entre instancias con ventanas de cinco horas y semanales. Usa SQLite en memoria. Las llamadas reales aún funcionan de forma independiente.
