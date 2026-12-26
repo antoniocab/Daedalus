@@ -24,7 +24,7 @@ pub(crate) struct Root {
 fn flags() -> OFlags {
     OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK
 }
-fn valid(name: &str) -> bool {
+pub(super) fn valid(name: &str) -> bool {
     !matches!(name, "" | "." | "..")
         && !name.eq_ignore_ascii_case(".git")
         && !name.contains(['/', '\\'])

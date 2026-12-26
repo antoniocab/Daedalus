@@ -15,6 +15,7 @@ uuid.workspace = true
 rusqlite.workspace = true
 clap.workspace = true
 legion-protocol = { path = "../legion-protocol" }
+legion-computer-use = { path = "../legion-computer-use" }
 
 [target.'cfg(unix)'.dependencies]
 sha2 = "0.10"

@@ -519,6 +519,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "legion-computer-use"
+version = "0.1.0-dev"
+dependencies = [
+ "legion-protocol",
+ "uuid",
+]
+
+[[package]]
 name = "legion-host"
 version = "0.1.0-dev"
 dependencies = [
@@ -527,6 +535,7 @@ dependencies = [
  "clap",
  "filedescriptor",
  "legion",
+ "legion-computer-use",
  "legion-protocol",
  "portable-pty",
  "rusqlite",

@@ -41,23 +41,23 @@ fn setup() -> (Host, Client, Client, Value, Value) {
 fn op(p: &Value, operation: Value) -> Value {
     json!({"op":"terminal","project":p,"operation":operation})
 }
-fn open(p: &Value) -> Value {
+pub(super) fn open(p: &Value) -> Value {
     op(
         p,
         json!({"action":"open","shell":"/bin/sh","rows":24,"cols":80}),
     )
 }
-fn action(p: &Value, id: &Value, name: &str) -> Value {
+pub(super) fn action(p: &Value, id: &Value, name: &str) -> Value {
     op(p, json!({"action":name,"id":id}))
 }
-fn send_input(c: &mut Client, p: &Value, id: &Value, s: &str) {
+pub(super) fn send_input(c: &mut Client, p: &Value, id: &Value, s: &str) {
     let reply = c.call(op(
         p,
         json!({"action":"write","id":id,"bytes":STANDARD.encode(s)}),
     ));
     assert_eq!(reply["type"], "terminal_ack", "{reply}");
 }
-fn until(c: &mut Client, p: &Value, id: &Value, needle: &str) -> String {
+pub(super) fn until(c: &mut Client, p: &Value, id: &Value, needle: &str) -> String {
     let start = Instant::now();
     let mut output = Vec::new();
     loop {

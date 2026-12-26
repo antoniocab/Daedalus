@@ -2,7 +2,50 @@
 
 [Volver al plan](PLAN.md) · [Simular una sesión en la maqueta](Mapa.html)
 
-**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. Su implementación está pendiente. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. D-021.5 implementa el simulador. El control de aplicaciones reales queda para M4. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+
+<a id="d-0215"></a>
+## D-021.5 · Pruebas locales del motor
+
+El host asigna un permiso de un uso a una raíz de proyecto. El cliente recibe un destino relativo autorizado o un informe de simulación. La CLI de macOS distingue tres operaciones.
+
+| Permiso del host | Comando tras `legion --host-profile "$PERFIL" --project "$PROYECTO" desktop` | Efecto |
+|---|---|---|
+| `--issue-open` | `open --dry-run README.md` | Comprueba un documento regular sin bits de ejecución. Al omitir `--dry-run`, pide a macOS que lo abra con la aplicación predeterminada. |
+| `--issue-reveal` | `reveal --dry-run README.md` | Valida un archivo o carpeta. Al omitir `--dry-run`, pide a Finder que lo seleccione. |
+| `--issue-simulation` | `simulate clock --allow` | Ejecuta Reloj en memoria. Sin `--allow` la CLI deniega la solicitud. |
+
+El host rechaza rutas absolutas, componentes `..`, `.git`, enlaces simbólicos y archivos con varios enlaces físicos. Antes de despachar, el cliente comprueba proyecto, ruta, permiso, dispositivo e inodo. Solo abre documentos de confianza. La aplicación asociada puede ejecutar acciones propias. La validación y la apertura por nombre son operaciones separadas. Quedan pendientes el selector de aplicación cuando falla la asociación y la validación visual de Finder.
+
+### Ejemplo en zsh
+
+Compila con `cargo build --workspace --locked`. En dos terminales, desde Daedalus, define la misma raíz absoluta en `PROYECTO` y una ruta privada nueva fuera de ella en `PERFIL`. En la primera terminal inicia el host.
+
+```sh
+target/debug/legion-host --profile "$PERFIL" --issue-simulation "$PROYECTO"
+```
+
+En la segunda terminal pega el permiso privado al solicitarlo. Cada nueva invocación necesita otro permiso.
+
+```sh
+read -rs 'permiso?Permiso de simulación '
+printf '%s\n' "$permiso" | target/debug/legion --host-profile "$PERFIL" \
+  --project "$PROYECTO" desktop simulate broken-clock --allow
+unset permiso
+```
+
+El informe incluye la sesión, el escenario, los pasos en orden, el resultado y si queda una restauración pendiente. `broken-clock` detecta `01:5` en lugar de `01:05`. `clock` pasa. `temporary24h` cambia una preferencia simulada, reabre el reloj, comprueba el valor y lo restaura. `lost-focus` y `credentials` interrumpen la prueba antes de escribir. `unreadable` termina sin una conclusión verificable.
+
+### Controles y límites
+
+El protocolo ofrece `request` y `control` con `allow`, `deny`, `next`, `pause`, `resume` y `stop`. Cada `next` ejecuta como máximo un paso. La CLI recorre automáticamente el escenario permitido. Los controles interactivos quedan para el cliente gráfico. Se permite un recorrido por conexión, sin reintentos. `--limit` admite de 1 a 20 pasos y `--seconds` de 1 a 120 segundos desde la solicitud. El presupuesto se comprueba antes de avanzar. Al desconectar se descarta la simulación.
+
+El motor no invoca proveedores, no captura pantallas y no toca preferencias reales. Los escenarios D-002 y D-003 descritos a continuación siguen requiriendo la aplicación de ensayo real en M4.
+
+```sh
+cargo test --locked -p legion-computer-use
+cargo test --locked -p legion-host --test contracts -- desktop:: --ignored --test-threads=1
+```
 
 ## 1. Cuándo se activa
 

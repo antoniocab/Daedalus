@@ -1,5 +1,6 @@
 mod chat;
 mod cycles;
+pub(crate) mod desktop;
 pub(crate) mod files;
 pub(crate) mod git;
 mod project;

@@ -13,10 +13,10 @@ fn client(h: &Host) -> Client {
     );
     c
 }
-fn chat(p: &Value, op: Value) -> Value {
+pub(super) fn chat(p: &Value, op: Value) -> Value {
     json!({"op":"chat","project":p,"operation":op})
 }
-fn watch(p: &Value, t: &Value, after: u64) -> Value {
+pub(super) fn watch(p: &Value, t: &Value, after: u64) -> Value {
     json!({"op":"chat_watch","project":p,"thread":t,"after":after})
 }
 fn start(h: &Host, text: &str) -> (Client, Value, Value, Value) {

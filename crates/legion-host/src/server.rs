@@ -103,6 +103,7 @@ fn serve(
     let mut reader = BufReader::new(stream);
     let mut file_root = None;
     let mut snapshot = None;
+    let mut desktop = crate::workspace::desktop::Session::default();
     let mut terminal = crate::workspace::terminal::Session::default();
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
@@ -160,6 +161,7 @@ fn serve(
                         };
                         file_root = root;
                         offered.engine.extend(grant.engine);
+                        offered.desktop.extend(grant.desktop);
                         offered.permissions = grant.permissions;
                     }
                     offered.negotiate(&requested)
@@ -167,6 +169,17 @@ fn serve(
                 _ => unreachable!(),
             };
             let mut capabilities = Vec::<String>::new();
+            for cap in &granted.desktop {
+                use legion_protocol::capabilities::DesktopCapability::*;
+                capabilities.push(
+                    match cap {
+                        OpenExternal => "desktop.open_external",
+                        Reveal => "desktop.reveal",
+                        ComputerUse => "desktop.simulate_clock",
+                    }
+                    .into(),
+                );
+            }
             if granted.engine.contains(&EngineCapability::Terminal) {
                 capabilities.extend(
                     [
@@ -306,7 +319,19 @@ fn serve(
             reply(Reply::error(ErrorCode::PermissionDenied))?;
             continue;
         }
+        if let Command::Desktop { project, operation } = req.command {
+            let Some(root) = file_root
+                .as_ref()
+                .filter(|_| scope.is_none() && granted.desktop.contains(&operation.capability()))
+            else {
+                reply(Reply::error(ErrorCode::PermissionDenied))?;
+                continue;
+            };
+            reply(desktop.handle(&workspace, root, project, operation))?;
+            continue;
+        }
         let required = match req.command {
+            Command::Desktop { .. } => unreachable!(),
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
             Command::Terminal { .. } => EngineCapability::Terminal,
             Command::GitChange { .. } | Command::Git { .. } => EngineCapability::Git,
@@ -336,6 +361,7 @@ fn serve(
             continue;
         }
         match req.command {
+            Command::Desktop { .. } => unreachable!(),
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::ProviderCheck { query } => {
                 reply(match legion_host::adapters::inspect(&query) {
@@ -482,7 +508,10 @@ pub fn run(
 ) -> Result<()> {
     let workspace = Arc::new(Workspace::new(database, cabra_delay));
     // Give the launching client time to review a proposal and redeem its tickets.
-    let idle = if proof.values().any(|(grant, _)| !grant.engine.is_empty()) {
+    let idle = if proof
+        .values()
+        .any(|(grant, _)| !grant.engine.is_empty() || !grant.desktop.is_empty())
+    {
         Duration::from_secs(120)
     } else {
         IDLE

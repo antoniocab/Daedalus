@@ -39,10 +39,10 @@ fn setup() -> (Host, Client, Value, Client, Value) {
 fn op(project: &Value, operation: Value) -> Value {
     json!({"op":"files","project":project,"operation":operation})
 }
-fn read(project: &Value, path: &str) -> Value {
+pub(super) fn read(project: &Value, path: &str) -> Value {
     op(project, json!({"action":"read","path":path}))
 }
-fn save(project: &Value, revision: &Value) -> Value {
+pub(super) fn save(project: &Value, revision: &Value) -> Value {
     op(
         project,
         json!({"action":"save","path":"README","revision":revision,"text":"edited"}),

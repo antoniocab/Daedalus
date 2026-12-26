@@ -3,6 +3,8 @@ mod adapters;
 mod backup;
 mod cycle;
 mod delegate;
+#[cfg(unix)]
+mod desktop;
 mod effort;
 #[cfg(unix)]
 mod live;
@@ -43,6 +45,10 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Files(live::Files),
+    /// Abre o revela un archivo local y prueba Computer Use en un simulador
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Desktop(desktop::Cmd),
     /// Consulta o modifica Git con el permiso correspondiente por stdin
     #[cfg(unix)]
     #[command(subcommand)]
@@ -448,7 +454,8 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     if matches!(
         cli.command,
-        Action::Terminal { .. }
+        Action::Desktop(_)
+            | Action::Terminal { .. }
             | Action::Git(_)
             | Action::Files(_)
             | Action::Thread(thread::Cmd::Watch { .. })
@@ -473,7 +480,8 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Terminal { .. }
+        Action::Desktop(_)
+        | Action::Terminal { .. }
         | Action::Git(_)
         | Action::Files(_)
         | Action::Ipc { .. }

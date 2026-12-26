@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/legion", "crates/legion-cli", "crates/legion-protocol", "crates/legion-host"]
+members = ["crates/legion", "crates/legion-cli", "crates/legion-protocol", "crates/legion-host", "crates/legion-computer-use"]
 resolver = "3"
 
 [workspace.package]

@@ -1,7 +1,7 @@
 use super::*;
 use std::{fs, os::unix::fs::PermissionsExt};
 
-fn git(root: &Path, args: &[&str]) {
+pub(super) fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -59,10 +59,10 @@ fn setup() -> (Host, Client, Value, std::path::PathBuf) {
 fn op(p: &Value, operation: Value) -> Value {
     json!({"op":"git","project":p,"operation":operation})
 }
-fn status(p: &Value) -> Value {
+pub(super) fn status(p: &Value) -> Value {
     op(p, json!({"action":"status"}))
 }
-fn diff(p: &Value, path: &str, side: &str) -> Value {
+pub(super) fn diff(p: &Value, path: &str, side: &str) -> Value {
     op(p, json!({"action":"diff","path":path,"side":side}))
 }
 

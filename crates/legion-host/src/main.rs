@@ -57,6 +57,15 @@ fn run() -> anyhow::Result<()> {
         /// One interactive shell as this user. The directory is not a sandbox.
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_terminal: Vec<std::path::PathBuf>,
+        /// Allow one external document open in this project.
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_open: Vec<std::path::PathBuf>,
+        /// Allow one reveal in the local file manager.
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_reveal: Vec<std::path::PathBuf>,
+        /// Allow one simulated clock session. No real desktop input.
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_simulation: Vec<std::path::PathBuf>,
         /// One attempt to stage a single path.
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_stage: Vec<std::path::PathBuf>,
@@ -119,6 +128,22 @@ fn run() -> anyhow::Result<()> {
             if cap == EngineCapability::FileWrite {
                 grant.engine.insert(EngineCapability::Files);
             }
+            let key = uuid::Uuid::new_v4();
+            tickets.insert(key, (grant, Some(root)));
+            println!("{key}");
+        }
+    }
+    use legion_protocol::capabilities::DesktopCapability as Desktop;
+    for (paths, cap) in [
+        (&args.issue_open, Desktop::OpenExternal),
+        (&args.issue_reveal, Desktop::Reveal),
+        (&args.issue_simulation, Desktop::ComputerUse),
+    ] {
+        for path in paths {
+            let root =
+                workspace::files::Root::open(path, &args.profile, transport.database_path())?;
+            let mut grant = Capabilities::default();
+            grant.desktop.insert(cap);
             let key = uuid::Uuid::new_v4();
             tickets.insert(key, (grant, Some(root)));
             println!("{key}");

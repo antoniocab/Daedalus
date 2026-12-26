@@ -13,6 +13,7 @@ use uuid::Uuid;
 mod acceptance;
 mod capabilities;
 mod cli;
+mod desktop;
 mod files;
 mod git;
 mod handshake;
@@ -22,6 +23,8 @@ mod providers;
 mod recovery;
 mod streaming;
 mod terminal;
+#[cfg(target_os = "macos")]
+mod tools_acceptance;
 mod workspace;
 
 struct Host {

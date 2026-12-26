@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub mod capabilities;
 pub mod chat;
 pub mod cycle;
+pub mod desktop;
 mod error;
 pub mod files;
 pub mod git;
@@ -56,6 +57,10 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    Desktop {
+        project: Uuid,
+        operation: desktop::DesktopOp,
     },
     Terminal {
         project: Uuid,
@@ -159,6 +164,17 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    DesktopTarget {
+        project: Uuid,
+        capability: capabilities::DesktopCapability,
+        path: String,
+        device: u64,
+        inode: u64,
+    },
+    SimulatedDesktop {
+        project: Uuid,
+        report: desktop::Report,
+    },
     TerminalOpened {
         project: Uuid,
         id: Uuid,
