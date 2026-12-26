@@ -10,6 +10,7 @@ pub mod chat;
 pub mod cycle;
 mod error;
 pub mod files;
+pub mod git;
 pub mod project;
 pub mod providers;
 use capabilities::Capabilities;
@@ -54,6 +55,10 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    Git {
+        project: Uuid,
+        operation: git::GitOp,
     },
     Files {
         project: Uuid,
@@ -144,6 +149,20 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    GitStatus {
+        project: Uuid,
+        branch: Option<String>,
+        head: Option<String>,
+        changes: Vec<git::Change>,
+        next: Option<git::Cursor>,
+    },
+    GitDiff {
+        project: Uuid,
+        side: git::Side,
+        binary: bool,
+        patch: String,
+        next: Option<git::Cursor>,
+    },
     Directory {
         project: Uuid,
         entries: Vec<files::Entry>,

@@ -1,6 +1,7 @@
 mod chat;
 mod cycles;
 pub(crate) mod files;
+pub(crate) mod git;
 mod project;
 mod worker;
 use std::sync::{Arc, atomic::AtomicBool};

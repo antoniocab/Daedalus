@@ -120,6 +120,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-021.1 · [Archivos locales](piloto/ARCHIVOS.md).** El host y la CLI en macOS permiten listar carpetas por páginas y leer textos UTF-8 pequeños. Cada sesión necesita un permiso para una raíz. Guardar exige permiso de edición y una revisión vigente. El índice de Git queda intacto.
 
+**D-021.2 · [Git de lectura](piloto/GIT.md).** En macOS, `--issue-git` otorga acceso a un repositorio durante una sesión. En Legion, `git status` muestra la rama, HEAD y los cambios de cada lista. Usa `git diff RUTA` para comparar la copia de trabajo con el índice y `git diff --staged RUTA` para comparar el índice con HEAD. El host identifica los binarios por separado.
+
 **D-020.1 · Delegación automática.** Los ciclos de equipo del host empiezan en modo manual. Usa `cycle policy propose` para examinar las subtareas en `history ID` y autorizarlas con `cycle continue ID`. Para un encargo automático usa `--delegation auto`. Legion ejecuta en paralelo las ediciones independientes, ordena las que comparten archivo y verifica un único parche antes de la aprobación humana. El presupuesto inicial es de seis llamadas, incluidas planificación y revisión. [Comandos del host y pruebas sin red](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Reintentos acotados.** El equipo conserva el plan confirmado cuando el ejecutor necesita corregir un parche. Si el JSON del plan o de las ediciones es inválido, se puede reintentar dentro de `--attempts`. El ciclo se detiene por cuota, contexto agotado, tiempo de espera agotado, salida truncada o revisión ilegible. [Relevo real](piloto/CICLO.md#d-0197) de OpenCode Go a Qwen4 tras la implementación de Codex y el reinicio del host.

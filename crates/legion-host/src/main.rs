@@ -51,6 +51,9 @@ fn run() -> anyhow::Result<()> {
         /// One single-session ticket to read and save existing text in a root.
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_edit: Vec<std::path::PathBuf>,
+        /// One single-session read-only Git ticket per repository root.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_git: Vec<std::path::PathBuf>,
     }
     let args = Args::parse();
     let Some(transport) = legion_host::unix::Local::bind(
@@ -87,14 +90,18 @@ fn run() -> anyhow::Result<()> {
         tickets.insert(key, (grant, None));
         println!("{key}");
     }
-    for (paths, write) in [(&args.issue_files, false), (&args.issue_edit, true)] {
+    for (paths, cap) in [
+        (&args.issue_files, EngineCapability::Files),
+        (&args.issue_edit, EngineCapability::FileWrite),
+        (&args.issue_git, EngineCapability::Git),
+    ] {
         for path in paths {
             let root =
                 workspace::files::Root::open(path, &args.profile, transport.database_path())?;
             let mut grant = Capabilities::default();
-            grant.engine.insert(EngineCapability::Files);
-            if write {
-                grant.engine.insert(EngineCapability::FileWrite);
+            grant.engine.insert(cap);
+            if cap == EngineCapability::FileWrite {
+                grant.engine.insert(EngineCapability::Files);
             }
             let key = uuid::Uuid::new_v4();
             tickets.insert(key, (grant, Some(root)));

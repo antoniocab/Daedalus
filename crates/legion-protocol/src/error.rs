@@ -21,6 +21,9 @@ macro_rules! error_codes {
 }
 
 error_codes! {
+    NotRepository => "not_repository",
+    GitUnavailable => "git_unavailable",
+    GitLimit => "git_limit",
     InvalidRequest => "invalid_request",
     IncompatibleVersion => "incompatible_version",
     AlreadyNegotiated => "already_negotiated",

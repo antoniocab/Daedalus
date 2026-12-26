@@ -603,7 +603,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | Entrega | Estado y criterio |
 |---|---|
 | D-021.1 · [Archivos locales](piloto/ARCHIVOS.md) | Motor y CLI en macOS. Listado paginado, lectura y guardado de textos pequeños. Permisos por raíz y sesión. Se comprueba la revisión antes de sustituir el archivo. Pruebas parciales de D-007 y D-008 con dos proyectos y un índice Git real. |
-| D-021.2 · Git de lectura | Pendiente. Estado, rama y diferencias del índice y de la copia de trabajo por separado, sin modificar el repositorio. |
+| D-021.2 · [Git de lectura](piloto/GIT.md) | Host y CLI en macOS. Permiso por raíz, rama y HEAD, estado y diferencias paginadas. Se separan HEAD → índice e índice → copia de trabajo. Verificado en repositorios temporales y en Daedalus sin modificar el índice. |
 | D-021.3 · Operaciones Git | Pendiente. Preparar, retirar, confirmar y publicar con permisos independientes y confirmación de la revisión elegida. |
 | D-021.4 · Terminal y procesos | Pendiente. PTY o ConPTY por proyecto, salida acotada, cancelación y cierre de procesos hijos. |
 | D-021.5 · Acciones de escritorio | Pendiente. Abrir externamente, revelar y simular Computer Use. Denegar debe producir cero acciones. |

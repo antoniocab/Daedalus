@@ -300,6 +300,19 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Git(cmd) = action {
+        use std::io::{self, BufRead, IsTerminal, Read};
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y pasa el permiso de --issue-git por stdin"
+        );
+        let mut proof = String::new();
+        io::stdin().lock().take(64).read_line(&mut proof)?;
+        requested.engine.insert(Cap::Git);
+        let client =
+            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        return git(client, cmd);
+    }
     if let Action::Files(cmd) = action {
         use legion_protocol::files::FileOp;
         use std::io::{self, BufRead, IsTerminal, Read};
@@ -416,4 +429,69 @@ pub enum Files {
         #[arg(long)]
         revision: String,
     },
+}
+
+#[derive(clap::Subcommand)]
+pub enum Git {
+    Status,
+    Diff {
+        #[arg(long)]
+        staged: bool,
+        path: String,
+    },
+}
+
+fn git(mut client: Live, cmd: Git) -> Result<()> {
+    use legion_protocol::git::{GitOp, Side};
+    let project = client.project();
+    let mut cursor = None;
+    let mut entries = Vec::new();
+    let mut text = String::new();
+    loop {
+        let operation = match &cmd {
+            Git::Status => GitOp::Status { cursor },
+            Git::Diff { staged, path } => GitOp::Diff {
+                path: path.clone(),
+                side: if *staged {
+                    Side::Staged
+                } else {
+                    Side::Worktree
+                },
+                cursor,
+            },
+        };
+        match client.call(Command::Git { project, operation })? {
+            Reply::GitStatus {
+                project: p,
+                branch,
+                head,
+                changes,
+                next,
+            } if p == project && matches!(cmd, Git::Status) => {
+                entries.extend(changes);
+                if next.is_none() {
+                    return show(
+                        &json!({"project":project,"branch":branch,"head":head,"changes":entries}),
+                    );
+                }
+                cursor = next;
+            }
+            Reply::GitDiff {
+                project: p,
+                side,
+                binary,
+                patch,
+                next,
+            } if p == project && matches!(cmd, Git::Diff { .. }) => {
+                text.push_str(&patch);
+                if next.is_none() {
+                    return show(
+                        &json!({"project":project,"side":side,"binary":binary,"patch":text}),
+                    );
+                }
+                cursor = next;
+            }
+            _ => bail!("Respuesta Git incompatible"),
+        }
+    }
 }

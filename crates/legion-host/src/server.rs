@@ -102,6 +102,7 @@ fn serve(
 ) -> Result<()> {
     let mut reader = BufReader::new(stream);
     let mut file_root = None;
+    let mut snapshot = None;
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
         let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
@@ -165,6 +166,9 @@ fn serve(
                 _ => unreachable!(),
             };
             let mut capabilities = Vec::<String>::new();
+            if granted.engine.contains(&EngineCapability::Git) {
+                capabilities.extend(["git.status", "git.diff"].map(String::from));
+            }
             if granted.engine.contains(&EngineCapability::Files) {
                 capabilities.extend(["files.list", "files.read"].map(String::from));
                 if granted.engine.contains(&EngineCapability::FileWrite) {
@@ -277,6 +281,7 @@ fn serve(
         }
         let required = match req.command {
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
+            Command::Git { .. } => EngineCapability::Git,
             Command::Files { .. } => EngineCapability::Files,
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
@@ -325,6 +330,13 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::Git { project, operation } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                reply(workspace.git(root, project, operation, &mut snapshot))?
             }
             Command::Files { project, operation } => {
                 let Some(root) = file_root.as_ref() else {

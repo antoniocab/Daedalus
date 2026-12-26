@@ -41,6 +41,10 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Files(live::Files),
+    /// Estado y diferencias de Git con un permiso de lectura por stdin
+    #[cfg(unix)]
+    #[command(subcommand)]
+    Git(live::Git),
     /// Hilos persistentes de Legion con historial local
     #[command(subcommand)]
     Thread(thread::Cmd),
@@ -436,7 +440,7 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     if matches!(
         cli.command,
-        Action::Files(_) | Action::Thread(thread::Cmd::Watch { .. })
+        Action::Git(_) | Action::Files(_) | Action::Thread(thread::Cmd::Watch { .. })
     ) {
         // A subscriber has no reason to create a database or run migrations.
         return live::dispatch(&path, None, &cli.project, cli.command);
@@ -458,7 +462,11 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Files(_) | Action::Ipc { .. } | Action::CycleWorker | Action::ChatWorker => {
+        Action::Git(_)
+        | Action::Files(_)
+        | Action::Ipc { .. }
+        | Action::CycleWorker
+        | Action::ChatWorker => {
             unreachable!()
         }
         Action::Backup(_)

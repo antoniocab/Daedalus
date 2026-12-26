@@ -45,7 +45,7 @@ impl Root {
         let dir = fs::open(&path, flags() | OFlags::DIRECTORY, Mode::empty())?.into();
         Ok(Self { path, dir })
     }
-    fn directory(&self, path: &str) -> Result<File> {
+    pub(super) fn directory(&self, path: &str) -> Result<File> {
         let mut dir = self.dir.try_clone()?;
         if !path.is_empty() {
             for name in path.split('/') {
@@ -58,19 +58,24 @@ impl Root {
 }
 
 impl Workspace {
+    pub(super) fn authorized_root(&self, root: &Root, project: Uuid) -> Result<PathBuf> {
+        let path = self.with_store(|store| {
+            ensure!(store.select_project(project)?, UnknownProject);
+            store.cycle_root()
+        })?;
+        ensure!(
+            path == root.path && same(&root.dir, &File::open(&path)?)?,
+            PermissionDenied
+        );
+        Ok(path)
+    }
+
     pub fn files(&self, root: &Root, project: Uuid, op: FileOp, write: bool) -> Reply {
         let result = (|| -> Result<Reply> {
             if matches!(op, FileOp::Save { .. }) {
                 ensure!(write, PermissionDenied);
             }
-            let path = self.with_store(|store| {
-                ensure!(store.select_project(project)?, UnknownProject);
-                store.cycle_root()
-            })?;
-            ensure!(
-                path == root.path && same(&root.dir, &File::open(&path)?)?,
-                PermissionDenied
-            );
+            self.authorized_root(root, project)?;
             match op {
                 FileOp::List { path, after } => list(project, &root.directory(&path)?, after),
                 FileOp::Read { path } => document(root, project, &path, None),

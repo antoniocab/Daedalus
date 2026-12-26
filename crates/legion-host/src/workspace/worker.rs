@@ -19,7 +19,7 @@ const MAX_RUNTIME: Duration = Duration::from_secs(60 * 60);
 
 // Keep the leader unreaped until termination or successful completion. This
 // prevents a reused PID from ever being targeted by cancellation.
-struct Guard(Option<Child>);
+pub(super) struct Guard(pub(super) Option<Child>);
 impl Drop for Guard {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {

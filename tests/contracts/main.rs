@@ -14,6 +14,7 @@ mod acceptance;
 mod capabilities;
 mod cli;
 mod files;
+mod git;
 mod handshake;
 mod permissions;
 mod project;
