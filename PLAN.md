@@ -344,7 +344,7 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **D-020.6 · [Tiempo activo acumulado](piloto/CICLO.md#d-0206).** El host guarda el gasto por ciclo en SQLite y conserva el saldo al reanudar o cambiar de coordinador. El límite opcional por grupo de subagentes o reparación cabe dentro del presupuesto global. Las pruebas cubren el reinicio en pausa, la reserva ante caída y el cierre de dos procesos bloqueados.
 
-**Pendiente de D-020.** Queda el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
+**Pendiente de D-020.** Queda el menú de comandos del cliente. D-022.4 gestiona reservas compartidas para objetivos autónomos. El aprendizaje local sigue desactivado.
 
 **Objetivo de producto.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
 
@@ -401,6 +401,7 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 | D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
 | D-022.3 · [Lecturas y uso](piloto/CUOTAS.md#usage) | CLI y host con `/usage`, caché y actualización explícita por perfil. Codex verificado en vivo. Go y Claude probados con datos simulados. Las ventanas se separan de los turnos locales y los datos ausentes o caducados. |
 | D-022.4 · [Ejecución](piloto/CUOTAS.md#automatic) | Implementada para `/goal` con autorización por proyecto. Reservas por perfil, tres modos, pausa persistente y un reintento ante 429 con plazo explícito. Reinicio, cancelación y corrección probados con proveedor simulado. Chat y ciclos fijos conservan su comportamiento. |
+| D-022.5 · [Aceptación de cuotas](#aceptacion-cuotas) | Pendiente. Validar el flujo automático con proveedores reales, el consumo externo y el aislamiento de las reservas al cambiar de cuenta. |
 
 **Objetivo.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
 
@@ -532,7 +533,9 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Punto de partida · D-010 a D-016.** La CLI en macOS ya permite configurar el esfuerzo, ejecutar ciclos con revisión humana, verificar proyectos mixtos con Project Discovery y usar memoria de grafos y copias cifradas. Se probaron Claude Code con dos roles y OpenCode con Claude Code o Codex. El modo directo abre la CLI elegida. El historial de ese chat todavía pertenece al proveedor. Antigravity sigue pendiente como miembro de un equipo.
 
-**Antes de la interfaz principal** se validaron el relevo de tres proveedores en D-019.7 y la ejecución adaptativa en D-020.5. La ventana AppKit de D-017 se conserva para diagnóstico. El cliente compartido integrará los ciclos de D-020, las herramientas de D-021 y los presupuestos de D-022 antes de la primera alpha.
+**Antes de la interfaz principal** se validaron el relevo de tres proveedores en D-019.7 y la ejecución adaptativa en D-020.5. La ventana AppKit de D-017 se conserva para diagnóstico. El cliente compartido integrará los ciclos de D-020, las herramientas de D-021 y los presupuestos de D-022 antes de la primera alpha de escritorio.
+
+**Próximas entregas del motor en macOS.** Completar [D-022.5](#aceptacion-cuotas), [D-023](#cliente-legion) y [D-024](#aceptacion-legion), en ese orden. Durante este tramo se priorizan las pruebas y las correcciones necesarias para conectar el cliente compartido.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
@@ -620,6 +623,38 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | D-021.4 · [Terminal y procesos](piloto/TERMINAL.md) | PTY del host y cliente de diagnóstico en macOS. Entrada y salida acotadas, tamaño, interrupción, procesos por sesión y cierre al desconectar. Pendientes el panel común, el selector de copias de tareas, la validación en Linux y ConPTY en Windows. |
 | D-021.5 · [Acciones de escritorio](COMPUTER_USE.md#d-0215) | Host y CLI en macOS. Permisos separados para abrir y revelar, verificados con `--dry-run`. Simulador de Reloj en memoria con pausa, parada, límites y comprobación de resultados. Denegar produce cero pasos y mantiene disponible el chat. Quedan la validación visual, el selector de aplicaciones y los adaptadores de Windows y Linux. |
 | D-021.6 · [Aceptación](piloto/ACEPTACION.md) | Motor y CLI verificados en macOS con dos proyectos, permisos, Git, PTY y caída durante el chat. Sin salidas IP observadas con Cabra. Pendientes los destinos de proveedores reales y la parte visual de D-007 y D-008 en el cliente común. |
+
+<a id="aceptacion-cuotas"></a>
+#### D-022.5 · Aceptación de cuotas
+
+D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta validar la gestión automática de `/goal` con cuentas reales. Registrar por proveedor qué se observó en vivo, qué se simuló y qué capacidades siguen sin poder verificarse.
+
+- [ ] Consultar `/usage` sin invocar un modelo. Ejecutar un objetivo con presupuesto acotado y comprobar la pausa y la reanudación sin forzar el agotamiento de la cuenta.
+- [ ] Hacer competir dos instancias de una cuenta por la última reserva disponible. Solo una puede obtenerla. Comprobar que un perfil autenticado independiente conserva su saldo.
+- [ ] Generar consumo fuera de Legion y actualizar la lectura. Al cambiar de cuenta, invalidar los datos anteriores. Si el proveedor impide identificar la cuenta, indicar la limitación y suspender la ejecución automática hasta confirmar el perfil.
+- [ ] Repetir con reloj simulado el reinicio de la ventana corta mientras la larga sigue agotada. Verificar que la tarea espera y se reanuda una sola vez cuando ambas lo permiten.
+
+<a id="cliente-legion"></a>
+#### D-023 · Preparación de Legion para el cliente de escritorio
+
+Usar el cliente de diagnóstico para validar el protocolo antes de construir la interfaz compartida. El host conserva la propiedad de SQLite y de la cola.
+
+- [ ] Arrancar el auxiliar desde el cliente o conectar con el proceso existente. Probar el cierre junto con la app y la continuidad en segundo plano cuando el usuario la habilite.
+- [ ] Solicitar y revocar permisos durante la sesión sin reiniciar el host. Restringirlos por proyecto y operación. Comprobar que un cliente sin autorización no puede concederse permisos, aprobar, aplicar, confirmar ni publicar.
+- [ ] Exponer por el protocolo las capacidades disponibles, los estados de tareas, los motivos de espera y los errores tipados que necesita la interfaz.
+- [ ] Desconectar el cliente durante una tarea y recuperar el hilo y los eventos desde `last_seq`. Verificar que el trabajo continúa sin duplicar llamadas ni recuperar permisos caducados.
+
+<a id="aceptacion-legion"></a>
+#### D-024 · Aceptación integral del motor
+
+Ejecutar en macOS un ensayo reproducible con dos proyectos simultáneos y proveedores distintos. Guardar los resultados y las limitaciones sin credenciales ni contenido privado.
+
+- [ ] Recorrer planificación, delegación, ejecución, pruebas, revisión y aprobación humana. Confirmar que cada parche se aplica una sola vez al proyecto correcto y que rechazarlo deja intactos los archivos.
+- [ ] Interrumpir el host durante una espera por cuota y durante una tarea activa. Recuperar los pasos seguros, detener los de resultado incierto y comprobar que cancelar un proyecto deja operativo el otro.
+- [ ] Auditar conexiones y registros. Con agentes simulados, verificar cero tráfico externo. Con proveedores reales, justificar los destinos observados y comprobar que Legion no envía telemetría.
+- [ ] Medir memoria, CPU, procesos y descriptores durante ejecuciones repetidas. Documentar la duración, comparar con el reposo inicial e investigar cualquier crecimiento sostenido o proceso huérfano.
+
+**Cierre propuesto.** Mantener Legion en `0.1.0-dev` hasta revisar las evidencias de las tres entregas. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para el motor y comenzar M3 con la interfaz unificada en macOS. La primera alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
