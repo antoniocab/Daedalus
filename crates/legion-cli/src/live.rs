@@ -300,6 +300,19 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Terminal { shell } = action {
+        use std::io::{self, BufRead, IsTerminal, Read};
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y pasa el permiso de --issue-terminal por stdin"
+        );
+        let mut proof = String::new();
+        io::stdin().lock().take(64).read_line(&mut proof)?;
+        requested.engine.insert(Cap::Terminal);
+        let client =
+            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        return crate::terminal::run(client, shell);
+    }
     if let Action::Git(cmd) = action {
         use std::io::{self, BufRead, IsTerminal, Read};
         ensure!(

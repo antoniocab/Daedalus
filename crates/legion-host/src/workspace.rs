@@ -3,6 +3,7 @@ mod cycles;
 pub(crate) mod files;
 pub(crate) mod git;
 mod project;
+pub(crate) mod terminal;
 mod worker;
 use std::sync::{Arc, atomic::AtomicBool};
 type Active = std::collections::HashMap<(Uuid, i64), Arc<AtomicBool>>;

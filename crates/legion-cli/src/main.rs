@@ -10,6 +10,8 @@ mod native;
 mod pilot;
 mod relay_demo;
 mod settings;
+#[cfg(unix)]
+mod terminal;
 mod thread;
 mod tools;
 mod versions;
@@ -45,6 +47,12 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Git(live::Git),
+    /// Abre una shell interactiva del proyecto con --issue-terminal por stdin
+    #[cfg(unix)]
+    Terminal {
+        #[arg(long)]
+        shell: Option<String>,
+    },
     /// Hilos persistentes de Legion con historial local
     #[command(subcommand)]
     Thread(thread::Cmd),
@@ -440,7 +448,10 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     if matches!(
         cli.command,
-        Action::Git(_) | Action::Files(_) | Action::Thread(thread::Cmd::Watch { .. })
+        Action::Terminal { .. }
+            | Action::Git(_)
+            | Action::Files(_)
+            | Action::Thread(thread::Cmd::Watch { .. })
     ) {
         // A subscriber has no reason to create a database or run migrations.
         return live::dispatch(&path, None, &cli.project, cli.command);
@@ -462,7 +473,8 @@ fn main() -> Result<()> {
     let mut store = Store::open(lease.path(), &cli.project)?;
     match cli.command {
         #[cfg(unix)]
-        Action::Git(_)
+        Action::Terminal { .. }
+        | Action::Git(_)
         | Action::Files(_)
         | Action::Ipc { .. }
         | Action::CycleWorker

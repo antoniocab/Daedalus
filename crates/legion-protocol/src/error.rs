@@ -21,6 +21,8 @@ macro_rules! error_codes {
 }
 
 error_codes! {
+    TerminalUnavailable => "terminal_unavailable",
+    TerminalBusy => "terminal_busy",
     NotRepository => "not_repository",
     GitUnavailable => "git_unavailable",
     GitRejected => "git_rejected",

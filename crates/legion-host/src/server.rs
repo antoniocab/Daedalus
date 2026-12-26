@@ -103,6 +103,7 @@ fn serve(
     let mut reader = BufReader::new(stream);
     let mut file_root = None;
     let mut snapshot = None;
+    let mut terminal = crate::workspace::terminal::Session::default();
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
         let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
@@ -166,6 +167,21 @@ fn serve(
                 _ => unreachable!(),
             };
             let mut capabilities = Vec::<String>::new();
+            if granted.engine.contains(&EngineCapability::Terminal) {
+                capabilities.extend(
+                    [
+                        "terminal.open",
+                        "terminal.read",
+                        "terminal.write",
+                        "terminal.resize",
+                        "terminal.interrupt",
+                        "terminal.processes",
+                        "terminal.stop_job",
+                        "terminal.close",
+                    ]
+                    .map(String::from),
+                );
+            }
             if granted.engine.contains(&EngineCapability::Git) {
                 capabilities.extend(["git.status", "git.diff", "git.review"].map(String::from));
                 use legion_protocol::git::MutationKind::*;
@@ -292,6 +308,7 @@ fn serve(
         }
         let required = match req.command {
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
+            Command::Terminal { .. } => EngineCapability::Terminal,
             Command::GitChange { .. } | Command::Git { .. } => EngineCapability::Git,
             Command::Files { .. } => EngineCapability::Files,
             Command::Memory { .. } => EngineCapability::Memory,
@@ -341,6 +358,13 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::Terminal { project, operation } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                reply(terminal.handle(&workspace, root, project, operation))?
             }
             Command::GitChange {
                 project,

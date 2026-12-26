@@ -21,6 +21,7 @@ mod project;
 mod providers;
 mod recovery;
 mod streaming;
+mod terminal;
 mod workspace;
 
 struct Host {

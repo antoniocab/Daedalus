@@ -18,7 +18,10 @@ legion-protocol = { path = "../legion-protocol" }
 
 [target.'cfg(unix)'.dependencies]
 sha2 = "0.10"
-rustix = { version = "1", features = ["process", "fs"] }
+portable-pty = "0.9"
+filedescriptor = "0.8"
+base64 = "0.22"
+rustix = { version = "1", features = ["process", "fs", "termios"] }
 
 tempfile.workspace = true
 

@@ -54,6 +54,9 @@ fn run() -> anyhow::Result<()> {
         /// One single-session read-only Git ticket per repository root.
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_git: Vec<std::path::PathBuf>,
+        /// One interactive shell as this user. The directory is not a sandbox.
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_terminal: Vec<std::path::PathBuf>,
         /// One attempt to stage a single path.
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_stage: Vec<std::path::PathBuf>,
@@ -106,6 +109,7 @@ fn run() -> anyhow::Result<()> {
         (&args.issue_files, EngineCapability::Files),
         (&args.issue_edit, EngineCapability::FileWrite),
         (&args.issue_git, EngineCapability::Git),
+        (&args.issue_terminal, EngineCapability::Terminal),
     ] {
         for path in paths {
             let root =

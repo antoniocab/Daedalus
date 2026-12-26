@@ -23,3 +23,6 @@ base64 = "0.22"
 zeroize = "1"
 legion-protocol = { path = "../legion-protocol" }
 legion-host = { path = "../legion-host" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["termios", "fs"] }

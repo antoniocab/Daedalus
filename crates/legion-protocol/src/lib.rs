@@ -13,6 +13,7 @@ pub mod files;
 pub mod git;
 pub mod project;
 pub mod providers;
+pub mod terminal;
 use capabilities::Capabilities;
 pub use error::ErrorCode;
 pub const VERSION: u16 = 1;
@@ -55,6 +56,10 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    Terminal {
+        project: Uuid,
+        operation: terminal::TerminalOp,
     },
     GitChange {
         project: Uuid,
@@ -154,6 +159,30 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    TerminalOpened {
+        project: Uuid,
+        id: Uuid,
+        pid: u32,
+        cwd: String,
+        branch: Option<String>,
+        shell: String,
+    },
+    TerminalData {
+        project: Uuid,
+        id: Uuid,
+        bytes: String,
+        exit: Option<u32>,
+    },
+    TerminalProcesses {
+        project: Uuid,
+        id: Uuid,
+        processes: Vec<terminal::Process>,
+        truncated: bool,
+    },
+    TerminalAck {
+        project: Uuid,
+        id: Uuid,
+    },
     GitReview {
         project: Uuid,
         review: Box<git::Review>,

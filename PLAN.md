@@ -252,6 +252,10 @@ El primer cliente debe permitir el flujo completo hasta **commit local**. Despu�
 
 El usuario elige el intérprete instalado, la raíz del proyecto o la copia de una tarea. Mostrar siempre la ruta y rama. Admitir entrada interactiva, redimensionado, interrupción y cierre de sesión. Separar el terminal del usuario de los procesos y registros de los agentes. Los mensajes de IA nunca se pegan ni ejecutan automáticamente en su sesión.
 
+**D-021.4 en macOS.** Una conexión autorizada inicia una shell en la raíz concedida. Cada pestaña conserva su propia conexión. Ocultar el panel mantiene la conexión y cerrarla termina la sesión. La terminal tiene los permisos del usuario. La raíz inicial no limita el acceso a otras carpetas. El permiso de terminal se reserva al usuario y se mantiene separado de las herramientas de los agentes.
+
+**Modo TUI de Daedalus · idea aplazada.** Explorar más adelante un cliente de texto de pantalla completa para trabajar desde una terminal sin abrir la ventana gráfica. Reutilizar el protocolo de Legion para chat, proyectos, objetivos, revisiones y Git. Mantener la lógica de negocio en el motor y compartir las reglas de permisos. Sin fecha ni dependencia para la primera versión de escritorio.
+
 ## 5. Independencia del proveedor
 
 **Decisión de arquitectura.** La identidad de un proyecto, un hilo, una tarea o una prueba la crea Legion. El identificador remoto es opcional, se guarda por adaptador y puede caducar sin invalidar el trabajo. Las credenciales y los formatos privados permanecen en la integración que los necesita.
@@ -605,7 +609,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | D-021.1 · [Archivos locales](piloto/ARCHIVOS.md) | Motor y CLI en macOS. Listado paginado, lectura y guardado de textos pequeños. Permisos por raíz y sesión. Se comprueba la revisión antes de sustituir el archivo. Pruebas parciales de D-007 y D-008 con dos proyectos y un índice Git real. |
 | D-021.2 · [Git de lectura](piloto/GIT.md) | Host y CLI en macOS. Permiso por raíz, rama y HEAD, estado y diferencias paginadas. Se separan HEAD → índice e índice → copia de trabajo. Verificado en repositorios temporales y en Daedalus sin modificar el índice. |
 | D-021.3 · [Operaciones Git](piloto/GIT.md#d-0213) | Host y CLI en macOS. Preparar, retirar, confirmar el índice y publicar en origin requieren permisos distintos de un intento y revisión previa. Validado con un remoto local, rechazo de historiales divergentes y hooks. Queda probar autenticación de red y la pestaña del cliente. |
-| D-021.4 · Terminal y procesos | Pendiente. PTY o ConPTY por proyecto, salida acotada, cancelación y cierre de procesos hijos. |
+| D-021.4 · [Terminal y procesos](piloto/TERMINAL.md) | PTY del host y cliente de diagnóstico en macOS. Entrada y salida acotadas, tamaño, interrupción, procesos por sesión y cierre al desconectar. Pendientes el panel común, el selector de copias de tareas, la validación en Linux y ConPTY en Windows. |
 | D-021.5 · Acciones de escritorio | Pendiente. Abrir externamente, revelar y simular Computer Use. Denegar debe producir cero acciones. |
 | D-021.6 · Aceptación | Pendiente. Validar aislamiento y ausencia de telemetría en el motor. Completar D-007 y D-008 con el cliente común, incluidos borradores y pestañas. |
 
