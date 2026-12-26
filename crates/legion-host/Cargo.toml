@@ -20,7 +20,6 @@ legion-protocol = { path = "../legion-protocol" }
 sha2 = "0.10"
 rustix = { version = "1", features = ["process", "fs"] }
 
-[dev-dependencies]
 tempfile.workspace = true
 
 [[test]]

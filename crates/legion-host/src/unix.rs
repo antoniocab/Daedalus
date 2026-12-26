@@ -508,7 +508,23 @@ impl Live {
     }
 
     pub fn call(&mut self, command: Command) -> Result<Reply> {
-        match call(&mut self.stream, command)?.result {
+        if matches!(command, Command::GitChange { .. } | Command::Git { .. }) {
+            self.stream
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(180)))?;
+        }
+        let write = matches!(
+            command,
+            Command::GitChange {
+                confirm: Some(_),
+                ..
+            }
+        );
+        let response = match call(&mut self.stream, command) {
+            Err(_) if write => return Err(legion_protocol::ErrorCode::OperationUncertain.into()),
+            other => other?,
+        };
+        match response.result {
             Reply::Error { code } => Err(code.into()),
             reply => Ok(reply),
         }

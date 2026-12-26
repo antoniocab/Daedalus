@@ -549,7 +549,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | B3 · Proyectos y objetivos | Hecho | Dos clientes pueden abrir proyectos, crear objetivos con claves de idempotencia, pausarlos, reanudarlos, cancelarlos y leer eventos por secuencia. |
 | B4 · Memoria y configuración | Hecho | El host negocia por separado el acceso al grafo y a los ajustes de equipo y esfuerzo. Los datos se aíslan por proyecto. |
 | B5 · CLI conectada | Hecho | La CLI usa el socket del host activo, verifica la base elegida y conserva las claves de texto al volver al modo en frío. Detecta ediciones concurrentes de la política de esfuerzo. |
-| C · Permisos reales | Hecho en macOS | La sesión necesita permisos separados para aprobar y aplicar la propuesta exacta. Los permisos de diagnóstico no conceden acceso a los parches. Commit y publicación permanecen denegados hasta D-021. |
+| C · Permisos reales | Hecho en macOS | La sesión necesita permisos separados para aprobar y aplicar la propuesta exacta. Los permisos de diagnóstico no conceden acceso a los parches. Commit y publicación requieren sus propios permisos de D-021.3. |
 | D · Recuperación con agentes simulados | Hecho en macOS | El [ciclo de dos archivos](crates/legion-cli/tests/cycle.rs) resiste desconexión, cancelación y caída del host. La reconexión lee los eventos posteriores al cursor guardado. Repetir la clave no lanza otro agente. |
 
 **Recuperación.** Antes de aplicar, Legion simula el parche en una copia y guarda la huella del resultado esperado. Al abrir el catálogo bajo el bloqueo exclusivo, el host comprueba las operaciones pendientes. Si la huella coincide, confirma la aplicación. En caso de duda registra `operation_uncertain` y bloquea nuevas aplicaciones en ese proyecto. Un ciclo interrumpido queda como fallido. No se repiten llamadas ni escrituras automáticamente. Véase el [contrato de ciclos](piloto/IPC.md#ciclos-de-proyecto).
@@ -604,7 +604,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 |---|---|
 | D-021.1 · [Archivos locales](piloto/ARCHIVOS.md) | Motor y CLI en macOS. Listado paginado, lectura y guardado de textos pequeños. Permisos por raíz y sesión. Se comprueba la revisión antes de sustituir el archivo. Pruebas parciales de D-007 y D-008 con dos proyectos y un índice Git real. |
 | D-021.2 · [Git de lectura](piloto/GIT.md) | Host y CLI en macOS. Permiso por raíz, rama y HEAD, estado y diferencias paginadas. Se separan HEAD → índice e índice → copia de trabajo. Verificado en repositorios temporales y en Daedalus sin modificar el índice. |
-| D-021.3 · Operaciones Git | Pendiente. Preparar, retirar, confirmar y publicar con permisos independientes y confirmación de la revisión elegida. |
+| D-021.3 · [Operaciones Git](piloto/GIT.md#d-0213) | Host y CLI en macOS. Preparar, retirar, confirmar el índice y publicar en origin requieren permisos distintos de un intento y revisión previa. Validado con un remoto local, rechazo de historiales divergentes y hooks. Queda probar autenticación de red y la pestaña del cliente. |
 | D-021.4 · Terminal y procesos | Pendiente. PTY o ConPTY por proyecto, salida acotada, cancelación y cierre de procesos hijos. |
 | D-021.5 · Acciones de escritorio | Pendiente. Abrir externamente, revelar y simular Computer Use. Denegar debe producir cero acciones. |
 | D-021.6 · Aceptación | Pendiente. Validar aislamiento y ausencia de telemetría en el motor. Completar D-007 y D-008 con el cliente común, incluidos borradores y pestañas. |

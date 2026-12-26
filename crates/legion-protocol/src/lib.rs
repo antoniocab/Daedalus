@@ -56,6 +56,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
     },
+    GitChange {
+        project: Uuid,
+        change: git::Mutation,
+        confirm: Option<String>,
+    },
     Git {
         project: Uuid,
         operation: git::GitOp,
@@ -149,6 +154,14 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    GitReview {
+        project: Uuid,
+        review: Box<git::Review>,
+    },
+    GitChanged {
+        project: Uuid,
+        head: Option<String>,
+    },
     GitStatus {
         project: Uuid,
         branch: Option<String>,

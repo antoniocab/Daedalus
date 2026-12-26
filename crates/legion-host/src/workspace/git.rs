@@ -1,4 +1,5 @@
-//! Read-only Git views. Each connection owns at most one bounded snapshot.
+//! Each connection owns at most one bounded Git snapshot.
+mod change;
 use super::{Workspace, failure, files::Root, worker::Guard};
 use anyhow::{Result, bail, ensure};
 use legion_protocol::{
@@ -21,8 +22,8 @@ use uuid::Uuid;
 const LIMIT: usize = 2 * 1024 * 1024;
 
 fn run(root: &Path, args: &[&str], no_index: bool) -> Result<Vec<u8>> {
-    let child = Command::new("/usr/bin/git")
-        .current_dir(root)
+    let mut cmd = Command::new("/usr/bin/git");
+    cmd.current_dir(root)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("LC_ALL", "C")
@@ -50,7 +51,12 @@ fn run(root: &Path, args: &[&str], no_index: bool) -> Result<Vec<u8>> {
             "-c",
             "color.ui=false",
         ])
-        .args(args)
+        .args(args);
+    capture(cmd, no_index)
+}
+
+fn capture(mut cmd: Command, no_index: bool) -> Result<Vec<u8>> {
+    let child = cmd
         .process_group(0)
         .stdin(Stdio::null())
         .stderr(Stdio::null())

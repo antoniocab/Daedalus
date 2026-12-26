@@ -54,6 +54,18 @@ fn run() -> anyhow::Result<()> {
         /// One single-session read-only Git ticket per repository root.
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_git: Vec<std::path::PathBuf>,
+        /// One attempt to stage a single path.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_stage: Vec<std::path::PathBuf>,
+        /// One attempt to unstage a single change.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_unstage: Vec<std::path::PathBuf>,
+        /// One attempt to commit the reviewed index.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_commit: Vec<std::path::PathBuf>,
+        /// One attempt to publish the reviewed HEAD.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_publish: Vec<std::path::PathBuf>,
     }
     let args = Args::parse();
     let Some(transport) = legion_host::unix::Local::bind(
@@ -103,6 +115,24 @@ fn run() -> anyhow::Result<()> {
             if cap == EngineCapability::FileWrite {
                 grant.engine.insert(EngineCapability::Files);
             }
+            let key = uuid::Uuid::new_v4();
+            tickets.insert(key, (grant, Some(root)));
+            println!("{key}");
+        }
+    }
+    use legion_protocol::git::MutationKind;
+    for (paths, kind) in [
+        (&args.issue_stage, MutationKind::Stage),
+        (&args.issue_unstage, MutationKind::Unstage),
+        (&args.issue_commit, MutationKind::Commit),
+        (&args.issue_publish, MutationKind::Publish),
+    ] {
+        for path in paths {
+            let root =
+                workspace::files::Root::open(path, &args.profile, transport.database_path())?;
+            let mut grant = Capabilities::default();
+            grant.engine.insert(EngineCapability::Git);
+            kind.request(&mut grant);
             let key = uuid::Uuid::new_v4();
             tickets.insert(key, (grant, Some(root)));
             println!("{key}");

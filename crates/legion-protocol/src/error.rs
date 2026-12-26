@@ -23,6 +23,9 @@ macro_rules! error_codes {
 error_codes! {
     NotRepository => "not_repository",
     GitUnavailable => "git_unavailable",
+    GitRejected => "git_rejected",
+    GitSigningFailed => "git_signing_failed",
+    GitIdentityMissing => "git_identity_missing",
     GitLimit => "git_limit",
     InvalidRequest => "invalid_request",
     IncompatibleVersion => "incompatible_version",

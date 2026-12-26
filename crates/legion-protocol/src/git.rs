@@ -1,4 +1,4 @@
-//! Read-only operations. Clients cannot supply Git flags or revision expressions.
+//! Typed Git operations. Clients cannot supply Git flags or revision expressions.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -43,4 +43,75 @@ pub enum Kind {
     TypeChanged,
     Untracked,
     Conflict,
+}
+
+use crate::capabilities::{Capabilities, EngineCapability as Cap};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Mutation {
+    Stage { path: String },
+    Unstage { path: String },
+    Commit { message: String },
+    Publish,
+}
+#[derive(Clone, Copy)]
+pub enum MutationKind {
+    Stage,
+    Unstage,
+    Commit,
+    Publish,
+}
+
+impl Mutation {
+    pub fn kind(&self) -> MutationKind {
+        match self {
+            Self::Stage { .. } => MutationKind::Stage,
+            Self::Unstage { .. } => MutationKind::Unstage,
+            Self::Commit { .. } => MutationKind::Commit,
+            Self::Publish => MutationKind::Publish,
+        }
+    }
+}
+
+impl MutationKind {
+    pub fn request(self, c: &mut Capabilities) {
+        match self {
+            Self::Stage => {
+                c.engine.insert(Cap::GitStage);
+            }
+            Self::Unstage => {
+                c.engine.insert(Cap::GitUnstage);
+            }
+            Self::Commit => c.permissions.commit = true,
+            Self::Publish => c.permissions.publish = true,
+        }
+    }
+    pub fn allowed(self, c: &Capabilities) -> bool {
+        match self {
+            Self::Stage => c.engine.contains(&Cap::GitStage),
+            Self::Unstage => c.engine.contains(&Cap::GitUnstage),
+            Self::Commit => c.permissions.commit,
+            Self::Publish => c.permissions.publish,
+        }
+    }
+    pub fn consume(self, c: &mut Capabilities) -> bool {
+        match self {
+            Self::Stage => c.engine.remove(&Cap::GitStage),
+            Self::Unstage => c.engine.remove(&Cap::GitUnstage),
+            Self::Commit => std::mem::take(&mut c.permissions.commit),
+            Self::Publish => std::mem::take(&mut c.permissions.publish),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Review {
+    pub change: Mutation,
+    pub branch: String,
+    pub head: Option<String>,
+    pub target: Option<String>,
+    pub paths: Vec<String>,
+    pub index_digest: String,
+    pub confirmation: String,
 }

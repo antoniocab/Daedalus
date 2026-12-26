@@ -127,6 +127,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-021.2 · [Read-only Git](piloto/GIT.md).** On macOS, a separate `--issue-git` ticket grants one session access to one repository. Use `git status` in Legion to inspect the branch, HEAD and both change lists. Compare the working tree with the index using `git diff PATH`, or the index with HEAD using `git diff --staged PATH`. The host reports binary changes separately.
 
+**D-021.3 · [Git actions](piloto/GIT.md#d-0213).** Review `git stage PATH`, `git unstage PATH`, `git commit -m MESSAGE` or `git publish` with a read ticket. Repeat the command with `--confirm HASH` and the matching single-use permission. Changes to the reviewed state invalidate the confirmation. Publishing targets the current branch on origin without force. Tested against a local remote.
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.

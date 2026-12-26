@@ -41,7 +41,7 @@ enum Action {
     #[cfg(unix)]
     #[command(subcommand)]
     Files(live::Files),
-    /// Estado y diferencias de Git con un permiso de lectura por stdin
+    /// Consulta o modifica Git con el permiso correspondiente por stdin
     #[cfg(unix)]
     #[command(subcommand)]
     Git(live::Git),

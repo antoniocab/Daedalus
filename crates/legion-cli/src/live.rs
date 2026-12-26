@@ -304,13 +304,33 @@ pub(super) fn dispatch(
         use std::io::{self, BufRead, IsTerminal, Read};
         ensure!(
             profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de --issue-git por stdin"
+            "Usa --host-profile y pasa el permiso de Git correspondiente por stdin"
         );
         let mut proof = String::new();
         io::stdin().lock().take(64).read_line(&mut proof)?;
         requested.engine.insert(Cap::Git);
-        let client =
+        let mutation = cmd.mutation();
+        if let Some((change, Some(_))) = &mutation {
+            change.kind().request(&mut requested);
+        }
+        let mut client =
             Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        if let Some((change, confirm)) = mutation {
+            let project = client.project();
+            let reply = client.call(Command::GitChange {
+                project,
+                change,
+                confirm,
+            })?;
+            return match &reply {
+                Reply::GitReview { project: p, .. } | Reply::GitChanged { project: p, .. }
+                    if *p == project =>
+                {
+                    show(&reply)
+                }
+                _ => bail!("Respuesta Git incompatible"),
+            };
+        }
         return git(client, cmd);
     }
     if let Action::Files(cmd) = action {
@@ -433,6 +453,30 @@ pub enum Files {
 
 #[derive(clap::Subcommand)]
 pub enum Git {
+    /// Prepara un archivo de la copia de trabajo
+    Stage {
+        path: String,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    /// Retira un cambio del índice sin tocar el archivo
+    Unstage {
+        path: String,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    /// Confirma exclusivamente el índice revisado
+    Commit {
+        #[arg(short, long)]
+        message: String,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    /// Publica HEAD en la misma rama de origin sin forzar
+    Publish {
+        #[arg(long)]
+        confirm: Option<String>,
+    },
     Status,
     Diff {
         #[arg(long)]
@@ -441,6 +485,23 @@ pub enum Git {
     },
 }
 
+impl Git {
+    fn mutation(&self) -> Option<(legion_protocol::git::Mutation, Option<String>)> {
+        use legion_protocol::git::Mutation as M;
+        Some(match self {
+            Git::Stage { path, confirm } => (M::Stage { path: path.clone() }, confirm.clone()),
+            Git::Unstage { path, confirm } => (M::Unstage { path: path.clone() }, confirm.clone()),
+            Git::Commit { message, confirm } => (
+                M::Commit {
+                    message: message.clone(),
+                },
+                confirm.clone(),
+            ),
+            Git::Publish { confirm } => (M::Publish, confirm.clone()),
+            _ => return None,
+        })
+    }
+}
 fn git(mut client: Live, cmd: Git) -> Result<()> {
     use legion_protocol::git::{GitOp, Side};
     let project = client.project();
@@ -449,6 +510,9 @@ fn git(mut client: Live, cmd: Git) -> Result<()> {
     let mut text = String::new();
     loop {
         let operation = match &cmd {
+            Git::Stage { .. } | Git::Unstage { .. } | Git::Commit { .. } | Git::Publish { .. } => {
+                unreachable!()
+            }
             Git::Status => GitOp::Status { cursor },
             Git::Diff { staged, path } => GitOp::Diff {
                 path: path.clone(),

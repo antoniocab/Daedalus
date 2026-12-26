@@ -208,3 +208,4 @@ fn git_distinguishes_removed_and_recreated_path_and_disables_external_diff() {
         "{d}"
     );
 }
+mod writes;

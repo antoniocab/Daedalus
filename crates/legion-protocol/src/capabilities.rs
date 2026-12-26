@@ -10,6 +10,8 @@ pub enum EngineCapability {
     Files,
     FileWrite,
     Git,
+    GitStage,
+    GitUnstage,
     Memory,
     Settings,
     Chat,

@@ -167,7 +167,18 @@ fn serve(
             };
             let mut capabilities = Vec::<String>::new();
             if granted.engine.contains(&EngineCapability::Git) {
-                capabilities.extend(["git.status", "git.diff"].map(String::from));
+                capabilities.extend(["git.status", "git.diff", "git.review"].map(String::from));
+                use legion_protocol::git::MutationKind::*;
+                for (kind, name) in [
+                    (Stage, "git.stage"),
+                    (Unstage, "git.unstage"),
+                    (Commit, "git.commit"),
+                    (Publish, "git.publish"),
+                ] {
+                    if kind.allowed(&granted) {
+                        capabilities.push(name.into());
+                    }
+                }
             }
             if granted.engine.contains(&EngineCapability::Files) {
                 capabilities.extend(["files.list", "files.read"].map(String::from));
@@ -281,7 +292,7 @@ fn serve(
         }
         let required = match req.command {
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
-            Command::Git { .. } => EngineCapability::Git,
+            Command::GitChange { .. } | Command::Git { .. } => EngineCapability::Git,
             Command::Files { .. } => EngineCapability::Files,
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
@@ -330,6 +341,23 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::GitChange {
+                project,
+                change,
+                confirm,
+            } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                if confirm.is_some() && !session.as_mut().is_some_and(|s| change.kind().consume(s))
+                {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                }
+                snapshot = None;
+                reply(workspace.git_change(root, project, change, confirm))?
             }
             Command::Git { project, operation } => {
                 let Some(root) = file_root.as_ref() else {
