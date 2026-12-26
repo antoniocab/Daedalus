@@ -179,6 +179,10 @@ impl Store {
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
             mode TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS cycle_time(
+            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+            charged_ms INTEGER NOT NULL CHECK(charged_ms BETWEEN 0 AND 3600000)
+        );
         CREATE TABLE IF NOT EXISTS cycle_checkpoints(
             goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
             phase TEXT NOT NULL, payload TEXT

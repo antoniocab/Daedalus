@@ -74,6 +74,14 @@ pub struct Job {
     #[arg(long)]
     call_budget: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Segundos activos acumulados del ciclo con host, incluidas las reanudaciones (1–3600)
+    #[arg(long,value_parser=clap::value_parser!(u64).range(1..=3600))]
+    time_budget: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Segundos máximos por grupo de subagentes o corrección (1–3600)
+    #[arg(long,value_parser=clap::value_parser!(u64).range(1..=3600))]
+    subtask_timeout: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Máximo simultáneo de 1 a 4 (2 por defecto)
     #[arg(long)]
     parallel: Option<usize>,
@@ -476,8 +484,8 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
         None => vec![],
     };
     ensure!(
-        !job.autonomous,
-        "/goal requiere un host activo y --host-profile"
+        !job.autonomous && job.time_budget.is_none() && job.subtask_timeout.is_none(),
+        "/goal y los límites de tiempo requieren un host activo y --host-profile"
     );
     let (label, work) = prepare(
         root,

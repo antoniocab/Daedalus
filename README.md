@@ -121,6 +121,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-020.5 · Adaptive execution.** Opt in with `--delegation adaptive` on a hosted team run or `/goal`, or set `cycle policy adaptive` for the project. Legion uses a local heuristic to choose the fixed cycle, one autonomous task or a bounded parallel plan. The decision and call limit appear in `history ID`. Use `--delegation propose` to approve the plan before execution. [Routing and limits](piloto/CICLO.md#d-0205).
 
+**D-020.6 · [Active time budget](piloto/CICLO.md#d-0206).** Hosted cycles and `/goal` share one active clock across restarts and coordinator changes. Pauses cost nothing. Set `--time-budget 600` for ten minutes in total and optionally `--subtask-timeout 90` for each parallel group or targeted repair. Parallel workers count once. A crash can charge up to one extra second.
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.
@@ -347,7 +349,7 @@ The base URL includes the version path. Legion appends `/chat/completions`. HTTP
 
 **Output budget.** Set `LEGION_API_MAX_TOKENS` to request 1–131072 output tokens per call (default 2048). This changes the Chat Completions budget for chat and all fixed-cycle roles. The server may enforce a smaller limit. The context window must also accommodate the prompt. Set `LEGION_API_REPORT_USAGE=1` to print the input and output counts returned by the provider on stderr in standalone CLI mode.
 
-**Local resource limits.** For loopback endpoints, `LEGION_LOCAL_TIMEOUT_SECS` sets the timeout per request (1–3600 seconds, default 600). The host still limits each worker to one hour. A user can run one local API turn or cycle at a time across Legion processes. A second request fails immediately. Other applications and remote APIs are independent.
+**Local resource limits.** For loopback endpoints, `LEGION_LOCAL_TIMEOUT_SECS` sets the timeout per request (1–3600 seconds, default 600). Each worker has a one-hour ceiling and hosted cycles also enforce the remaining active budget. A user can run one local API turn or cycle at a time across Legion processes. A second request fails immediately. Other applications and remote APIs are independent.
 
 For Ollama on port 11434 under `/v1`, Legion sends [the unload request](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately) when a turn or cycle finishes, including ordinary failures, and before switching models. Set `LEGION_OLLAMA_UNLOAD=0` to keep models warm or `1` for another local Ollama port. This affects the model shared with other clients. Forced process termination or an unreachable server can prevent cleanup. Check with `ollama ps`.
 

@@ -374,6 +374,27 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// Includes the unexpired slice of a crashed worker. Older checkpoints
+    /// start at zero because they did not journal time.
+    pub fn cycle_charge(&self, id: i64) -> Result<u64> {
+        Ok(self.db.query_row(
+            "SELECT COALESCE(t.charged_ms,0) FROM goals g LEFT JOIN cycle_time t ON g.id=t.goal
+            WHERE g.id=? AND g.project=? AND g.kind='cycle' AND g.state='running'",
+            params![id, self.project],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The caller holds the profile lease and the active worker identity.
+    /// A clean stop may return the unused part of the latest reservation.
+    pub fn set_cycle_charge(&mut self, id: i64, ms: u64) -> Result<()> {
+        ensure!(self.db.execute("INSERT INTO cycle_time(goal,charged_ms)
+            SELECT id,? FROM goals WHERE id=? AND project=? AND kind='cycle' AND state IN ('running','paused')
+            ON CONFLICT(goal) DO UPDATE SET charged_ms=excluded.charged_ms",
+            params![ms,id,self.project])?==1, CycleError::NotActive);
+        Ok(())
+    }
+
     pub fn cycle_progress(&mut self, id: i64, detail: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         transitions::record(&tx, &self.project, id, State::Running, detail)?;

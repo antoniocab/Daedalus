@@ -281,3 +281,21 @@ El presupuesto admite entre 3 y 10 llamadas, con 6 de inicio. El paralelismo adm
 **Pausa y reinicio.** Las rutas autónomas conservan la recuperación y la detección de bucles de D-020.3. Si la ruta elegida es fija, rigen los puntos de pausa del ciclo fijo, incluido el [relevo de revisión](IPC.md#d-0196). Para exigir el recorrido autónomo usa `/goal` con `--delegation auto`. Para forzar el fijo usa `cycle run --delegation manual` sin opciones de reparto.
 
 **Prueba del reloj.** Con el mismo encargo y parche final, una corrección costó cinco llamadas en el autónomo y cuatro con un límite adaptativo de cuatro. Se evitó el diagnóstico del coordinador, pero el ejecutor recibió más texto. El selector usa el límite configurado y no consulta la cuota comercial restante. Para repetir los ensayos sin proveedores reales en macOS, ejecuta `cargo build --workspace --locked` y `cargo test --locked -p legion-cli --test cycle adaptive -- --ignored --nocapture --test-threads=1`.
+
+<a id="d-0206"></a>
+### D-020.6 · Presupuesto de tiempo activo
+
+Añade `--time-budget 600 --subtask-timeout 90` a un `cycle run` con host y reparto automático o a un `/goal` con reparto. El ciclo dispone de diez minutos activos. Cada grupo paralelo y cada reparación dirigida dispone de hasta 90 segundos dentro de ese saldo. Dos hijos que trabajan durante 30 segundos a la vez gastan 30 segundos del ciclo.
+
+- `--time-budget` acepta de 1 a 3600 segundos. Por defecto el ciclo tiene 3600. El reloj incluye planificación, ejecución, verificaciones y revisión automática. Las pausas y la espera de aprobación humana quedan fuera.
+- `--subtask-timeout` es opcional, de 1 segundo hasta el presupuesto total. Se aplica al grupo completo hasta guardar su resultado. Si el modo adaptativo elige la ruta fija, solo rige el reloj global. Los límites de cada proveedor siguen vigentes.
+- El host conserva la configuración y el gasto al reanudar o sustituir al coordinador. En `history ID` o `/goal status ID` figura el gasto acumulado al inicio de cada tramo. Los ciclos anteriores sin registro de tiempo parten de cero.
+- El reloj monotónico reserva por adelantado hasta un segundo en SQLite. Una pausa normal devuelve la fracción sobrante. Una caída brusca puede descontar hasta un segundo extra. Si vence un límite, el host detiene el grupo de procesos y registra el fallo. Repetir la clave no lanza otra ejecución.
+- Estas opciones requieren el host. El chat ordinario conserva sus límites. El tiempo activo no mide la cuota del proveedor.
+
+Para reproducir el reinicio y el cierre de dos hijos bloqueados con agentes simulados, ejecuta desde la raíz del proyecto en macOS
+
+```sh
+cargo build --workspace --locked
+cargo test -p legion-cli --test cycle --locked -- --ignored --test-threads=1 branches_timeout slash_goal_time
+```

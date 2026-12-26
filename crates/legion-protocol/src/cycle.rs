@@ -13,6 +13,10 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_budget: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_budget: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask_timeout: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parallel: Option<usize>,
 
     pub task: String,

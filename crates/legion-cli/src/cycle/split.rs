@@ -132,7 +132,7 @@ pub(super) fn execute(
                 scoped,
             ));
         }
-        if job.autonomous {
+        if job.autonomous || job.subtask_timeout.is_some() {
             goal::boundary(cycle::GoalBoundary::Wave(wave.clone()), rx)?;
         }
         let responses = if jobs[0].0.id() == "api" {

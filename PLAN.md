@@ -338,7 +338,9 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **D-020.5 · [Ejecución adaptativa](piloto/CICLO.md#d-0205).** Optativa por proyecto o encargo de equipo. El host combina la complejidad estimada, los archivos editables, los intentos, el límite de llamadas y el paralelismo. Guarda el modo elegido y registra el motivo. El ciclo fijo reserva la revisión y reutiliza el plan. El autónomo limita el número de tareas para conservar margen de corrección. La elección no consulta proveedores ni modifica la política de esfuerzo.
 
-**Pendiente de D-020.** Quedan la gestión de tiempos acumulados entre reinicios y el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
+**D-020.6 · [Tiempo activo acumulado](piloto/CICLO.md#d-0206).** El host guarda el gasto por ciclo en SQLite y conserva el saldo al reanudar o cambiar de coordinador. El límite opcional por grupo de subagentes o reparación cabe dentro del presupuesto global. Las pruebas cubren el reinicio en pausa, la reserva ante caída y el cierre de dos procesos bloqueados.
+
+**Pendiente de D-020.** Queda el menú de comandos del cliente. D-022 aportará las cuotas compartidas. El aprendizaje local sigue desactivado.
 
 **Objetivo de producto.** En Proyecto → Equipo y en cada encargo se podrá elegir entre **Manual** (valor inicial), **Proponer reparto** y **Automático**. En manual el agente trabaja solo salvo delegación explícita. En propuesta explica el reparto y espera confirmación. En automático, un agente habilitado para coordinar puede delegar subtareas en subagentes del mismo proveedor o de otras conexiones aprobadas. La capacidad de delegar es independiente de que el coordinador también implemente. Una conversación normal nunca dispara esta política por sí sola.
 

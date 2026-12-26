@@ -326,12 +326,15 @@ mod hosted {
 
     #[derive(PartialEq)]
     enum Scenario {
+        ChildTimeout,
+        GoalTimeout,
         Cancel,
         Resume,
         Auto,
         Budget,
     }
     fn branching(case: Scenario) {
+        let timed = matches!(case, Scenario::ChildTimeout | Scenario::GoalTimeout);
         let cancel = case == Scenario::Cancel;
         let resume = case == Scenario::Resume;
         let dir = tempfile::tempdir_in("/tmp").unwrap();
@@ -362,6 +365,7 @@ def record(label):
 if exe.name=='opencode':
  if 'Planifica sin herramientas' in msg:
   record('plan')
+  if (root/'slow-plan').exists():time.sleep(1.3)
   reply=dict(reason='independientes',tasks=[
    dict(task='one',files=['src/lib.rs'],after=[],slot=0),
    dict(task='two',files=['src/b.rs'],after=[],slot=1),
@@ -407,8 +411,12 @@ else:
             ],
             true,
         );
-        let args = [
-            "run",
+        let mut args = vec![
+            if case == Scenario::GoalTimeout {
+                "/goal"
+            } else {
+                "run"
+            },
             "Corrige ambas funciones",
             "--file",
             "src/lib.rs",
@@ -427,13 +435,29 @@ else:
             "--call-budget",
             if case == Scenario::Budget { "4" } else { "5" },
         ];
+        if case == Scenario::ChildTimeout {
+            args.extend(["--time-budget", "15", "--subtask-timeout", "1"]);
+        }
+        if case == Scenario::GoalTimeout {
+            fs::write(root.join("slow-plan"), "").unwrap();
+            args.extend(["--time-budget", "4"]);
+        }
         let h = host(root, &["run"; 7]);
-        call(root, &h.1[0], &args, false);
+        if case != Scenario::GoalTimeout {
+            call(root, &h.1[0], &args, false);
+        }
         assert!(!root.join("calls").exists());
         call(
             root,
             &h.1[1],
-            &["policy", if resume { "propose" } else { "auto" }],
+            &[
+                "policy",
+                if resume || case == Scenario::GoalTimeout {
+                    "propose"
+                } else {
+                    "auto"
+                },
+            ],
             true,
         );
         call(root, &h.1[2], &args, true);
@@ -451,6 +475,18 @@ else:
                 state == "paused"
             })
         };
+        let h = if case == Scenario::GoalTimeout {
+            paused();
+            drop(h);
+            // More than the entire budget passes offline. Only the running
+            // segment must count on restart.
+            thread::sleep(Duration::from_millis(4100));
+            let h = host(root, &["run"; 7]);
+            call(root, &h.1[0], &["/goal", "resume", "1"], true);
+            h
+        } else {
+            h
+        };
         if resume {
             paused();
             assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "plan\n");
@@ -465,8 +501,42 @@ else:
             );
             root.join("one").exists() && root.join("two").exists()
         });
-        if cancel {
-            call(root, &h.1[4], &["cancel", "1"], true);
+        if cancel || timed {
+            if timed {
+                wait(|| history(root).as_array().unwrap().last().unwrap()["state"] == "failed");
+                let ev = history(root);
+                let reason = ev.as_array().unwrap().last().unwrap()["detail"]
+                    .as_str()
+                    .unwrap();
+                if case == Scenario::GoalTimeout {
+                    assert!(reason.contains("Presupuesto de tiempo agotado"), "{ev}");
+                    let starts: Vec<_> = ev
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|e| e["detail"].as_str()?.strip_prefix("Tiempo activo · "))
+                        .collect();
+                    assert_eq!(starts.len(), 2);
+                    let used = starts[1]
+                        .split_whitespace()
+                        .next()
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap();
+                    assert!((1300..4000).contains(&used), "{ev}");
+                } else {
+                    assert!(reason.contains("Tiempo de subagentes agotado"), "{ev}");
+                }
+                assert!(call(root, &h.1[6], &args, true).contains("true"));
+                let calls = fs::read_to_string(root.join("calls")).unwrap();
+                assert_eq!(calls.lines().count(), 3, "{calls}");
+                assert_eq!(
+                    fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+                    original
+                );
+            } else {
+                call(root, &h.1[4], &["cancel", "1"], true);
+            }
             for name in ["one", "two"] {
                 let pid = fs::read_to_string(root.join(name)).unwrap();
                 wait(|| {
@@ -480,7 +550,7 @@ else:
             }
             assert_eq!(
                 history(root).as_array().unwrap().last().unwrap()["state"],
-                "cancelled"
+                if timed { "failed" } else { "cancelled" }
             );
             return;
         }
@@ -512,6 +582,16 @@ else:
             fs::read_to_string(root.join("src/lib.rs")).unwrap(),
             original
         );
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn branches_timeout_stops_both_children() {
+        branching(Scenario::ChildTimeout)
+    }
+    #[test]
+    #[ignore = "Host, reloj y agentes simulados en macOS"]
+    fn slash_goal_time_survives_restart_without_billing_pause() {
+        branching(Scenario::GoalTimeout)
     }
     #[test]
     #[ignore = "Host y tres proveedores simulados en macOS"]

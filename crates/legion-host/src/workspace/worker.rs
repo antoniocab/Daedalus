@@ -46,6 +46,7 @@ fn read_event(reader: &mut impl BufRead) -> anyhow::Result<WorkerEvent> {
 pub(super) fn run(
     input: &[u8],
     cancel: &AtomicBool,
+    tick: impl FnMut() -> anyhow::Result<()>,
     verified: impl FnMut(&legion::cycle::Barrier) -> anyhow::Result<()>,
     progress: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<(String, Vec<legion::Edge>)> {
@@ -53,6 +54,7 @@ pub(super) fn run(
         "cycle-worker",
         input,
         || cancel.load(Ordering::Acquire),
+        tick,
         verified,
         progress,
     )
@@ -67,6 +69,7 @@ pub(super) fn chat(
         "chat-worker",
         input,
         cancelled,
+        || Ok(()),
         |_| anyhow::bail!("Evento de ciclo inesperado"),
         progress,
     )
@@ -77,6 +80,7 @@ fn supervise(
     mode: &str,
     input: &[u8],
     cancelled: impl Fn() -> bool,
+    mut tick: impl FnMut() -> anyhow::Result<()>,
     mut verified: impl FnMut(&legion::cycle::Barrier) -> anyhow::Result<()>,
     mut progress: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<(String, Vec<legion::Edge>)> {
@@ -85,6 +89,7 @@ fn supervise(
         return Err(anyhow!("Cancelado"));
     }
 
+    tick()?;
     let exe = std::env::current_exe()
         .map_err(|_| anyhow!("No se pudo localizar el ejecutable actual"))?;
     let mut command = Command::new(exe.with_file_name("legion"));
@@ -124,11 +129,13 @@ fn supervise(
     });
     // The sibling immediately reads a single bounded request. Keep the writer
     // alive after the newline so EOF signals loss of the host.
+    tick()?;
     stdin.write_all(input)?;
     stdin.write_all(b"\n")?;
     let mut completed = None;
     loop {
         anyhow::ensure!(!cancelled(), "Cancelado");
+        tick()?;
         anyhow::ensure!(started.elapsed() < MAX_RUNTIME, "Tiempo agotado");
         if completed.is_some() {
             if let Some(status) = child.try_wait()? {
@@ -139,10 +146,13 @@ fn supervise(
             thread::sleep(POLL_INTERVAL);
             continue;
         }
-        match rx.recv_timeout(POLL_INTERVAL) {
+        let event = rx.recv_timeout(POLL_INTERVAL);
+        tick()?;
+        match event {
             Ok(event) => match event? {
                 WorkerEvent::Barrier(point) => {
                     verified(&point)?;
+                    tick()?;
                     stdin.write_all(&[1])?;
                 }
                 WorkerEvent::Progress(line) => progress(&line)?,

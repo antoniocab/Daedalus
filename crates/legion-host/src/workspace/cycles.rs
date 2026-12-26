@@ -1,3 +1,4 @@
+mod clock;
 use super::{Workspace, failure, goal_reply, worker};
 use anyhow::{Result, ensure};
 use legion::{Mode, State, Store};
@@ -117,7 +118,7 @@ impl Workspace {
                         stage,
                     ))?;
                     store.continue_cycle(goal)?;
-                    self.launch(store, project, goal, input)?;
+                    self.launch(store, project, goal, input, &job)?;
                 }
                 CycleOp::Run { job } => return self.start(store, project, *job),
                 CycleOp::Pause { goal } => {
@@ -154,7 +155,7 @@ impl Workspace {
                     legion::patch::expected(&store.cycle_root()?, r)?;
                     let input = serde_json::to_vec(&(point, mode, &coordinator))?;
                     store.resume_review(goal, &coordinator)?;
-                    self.launch(store, project, goal, input)?;
+                    self.launch(store, project, goal, input, &job)?;
                 }
                 CycleOp::Cancel { goal } => {
                     let active = self.active.lock().map_err(|_| ErrorCode::StorageError)?;
@@ -198,6 +199,10 @@ impl Workspace {
                 && job.task.len() <= 8000
                 && !job.files.is_empty()
                 && (1..=4).contains(&job.attempts)
+                && (1..=3600).contains(&job.time_budget.unwrap_or(3600))
+                && job
+                    .subtask_timeout
+                    .is_none_or(|n| (1..=job.time_budget.unwrap_or(3600)).contains(&n))
                 && job.coordinator_model.is_some() == job.worker_model.is_some()
                 && (job.worker.is_none() || job.worker_model.is_some())
                 && matches!(
@@ -239,7 +244,8 @@ impl Workspace {
                 matches!(job.delegation.as_deref(), None | Some("manual"))
                     && job.agents.is_empty()
                     && job.call_budget.is_none()
-                    && job.parallel.is_none(),
+                    && job.parallel.is_none()
+                    && job.subtask_timeout.is_none(),
                 ErrorCode::InvalidRequest
             );
         }
@@ -309,7 +315,7 @@ impl Workspace {
             if let Some(detail) = routing {
                 store.cycle_progress(goal.id, &detail)?;
             }
-            self.launch(store, project, goal.id, input)?;
+            self.launch(store, project, goal.id, input, &job)?;
         }
         Ok(goal_reply(project, goal, !created))
     }
@@ -319,7 +325,20 @@ impl Workspace {
         project: Uuid,
         id: i64,
         input: Vec<u8>,
+        job: &Job,
     ) -> Result<()> {
+        let clock = match clock::Clock::start(
+            store,
+            id,
+            job.time_budget.unwrap_or(3600),
+            job.subtask_timeout,
+        ) {
+            Ok(clock) => clock,
+            Err(e) => {
+                store.finish_host_cycle(id, Err(e))?;
+                return Ok(());
+            }
+        };
         let flag = Arc::new(AtomicBool::new(false));
         self.active
             .lock()
@@ -330,17 +349,35 @@ impl Workspace {
             let result = worker::run(
                 &input,
                 &flag,
+                || {
+                    clock.check()?;
+                    if clock.needs_slice() {
+                        owner.with_store(|store| {
+                            select(store, project)?;
+                            ensure!(!flag.load(Ordering::Acquire), "Cancelado");
+                            clock.reserve(store, id)
+                        })?;
+                    }
+                    clock.check()
+                },
                 |point| {
                     owner.with_store(|store| {
                         select(store, project)?;
                         let (job, mode) = team_job(store, id, State::Running)?;
                         let changed = !unchanged(store, &job, &mode)?;
+                        clock.check()?;
                         let pause = match point {
                             legion::cycle::Barrier::Verified(p) if job.autonomous => {
                                 store.verified_goal(id, p, changed)?
                             }
                             legion::cycle::Barrier::Verified(p) => {
                                 store.verified_cycle(id, p, changed)?
+                            }
+                            legion::cycle::Barrier::Goal(legion::cycle::GoalBoundary::Wave(_))
+                                if !job.autonomous && job.subtask_timeout.is_some() =>
+                            {
+                                ensure!(!changed, ErrorCode::InvalidRequest);
+                                false
                             }
                             legion::cycle::Barrier::Goal(step) if job.autonomous => {
                                 store.goal_boundary(id, step, changed)?
@@ -374,8 +411,11 @@ impl Workspace {
                                 .lock()
                                 .map_err(|_| ErrorCode::StorageError)?
                                 .remove(&(project, id));
+                            clock.settle(store, id)?;
                             anyhow::bail!("Ciclo pausado")
                         }
+                        clock.check()?;
+                        clock.boundary(point);
                         Ok(())
                     })
                 },
@@ -401,6 +441,7 @@ impl Workspace {
                         active.remove(&(project, id));
                     }
                     if !flag.load(Ordering::Acquire) {
+                        clock.settle(store, id)?;
                         store.finish_host_cycle(id, result)?;
                     }
                     Ok(())
