@@ -1,0 +1,219 @@
+use super::*;
+use serde_json::Value;
+
+const CODEX: &str = r###"#!/usr/bin/python3
+import pathlib,sys,json,time
+p=pathlib.Path(__file__).parent
+def record(event):
+ with (p/'calls').open('a') as f:print(event,file=f)
+if sys.argv[1]=='app-server':
+ for line in sys.stdin:
+  r=json.loads(line)
+  if r['method']=='initialize':print(json.dumps(dict(id=1,result={})),flush=True)
+  elif r['method']=='account/rateLimits/read':
+   weekly=(p/'blocked').exists()
+   record('blocked' if weekly else 'read')
+   t=int(time.time())
+   a=dict(usedPercent=20,resetsAt=t+2 if weekly else t+18000,windowDurationMins=300)
+   b=dict(usedPercent=100 if weekly else 10,resetsAt=t+604800,windowDurationMins=10080)
+   print(json.dumps(dict(id=2,result=dict(ordinaryUsageAllowed=True,rateLimits=dict(primary=a,secondary=b)))),flush=True)
+ sys.exit(0)
+msg=sys.stdin.read()
+if msg.startswith('Planifica'):
+ record('plan')
+ reply=dict(reason='clock',tasks=[dict(slot=0,task='Fix',files=['src/lib.rs'],after=[])])
+elif msg.startswith('Diagnostica'):
+ record('diagnose')
+ reply=dict(task_id=0,instruction='Correct value')
+elif msg.startswith('Implementa') and (p/'repair').exists():
+ record('implement')
+ reply=[dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]
+elif msg.startswith('Implementa') or msg.startswith('Corrige'):
+ if not (p/'limited').exists():
+  record('429')
+  (p/'limited').touch()
+  (p/'blocked').touch()
+  print('HTTP 429\nRetry-After: 2',file=sys.stderr)
+  sys.exit(1)
+ repair=msg.startswith('Corrige')
+ record('repair' if repair else 'implement')
+ reply=[dict(file='src/lib.rs',before='{ 3 }' if repair else '{ 1 }',after='{ 2 }')]
+else:
+ record('review')
+ reply=dict(approved=True,review='verified')
+pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(reply))
+"###;
+
+fn boot(root: &Path) -> Host {
+    let mut child =
+        Command::new(Path::new(env!("CARGO_BIN_EXE_legion")).with_file_name("legion-host"))
+            .env("PATH", root)
+            .arg("--profile")
+            .arg(root.join("ipc"))
+            .arg("--quota-root")
+            .arg(root.join("demo"))
+            .args([
+                "--issue-cycle",
+                "run",
+                "--issue-cycle",
+                "run",
+                "--issue-instances",
+            ])
+            .arg(root.join("demo"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+    let proofs = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .take(3)
+        .map(Result::unwrap)
+        .collect();
+    Host(child, proofs)
+}
+fn run(root: &Path, proof: &str, args: &[&str]) -> String {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_legion"))
+        .env("PATH", root)
+        .arg("--project")
+        .arg(root.join("demo"))
+        .arg("--host-profile")
+        .arg(root.join("ipc"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if !proof.is_empty() {
+        writeln!(c.stdin.take().unwrap(), "{proof}").unwrap();
+    }
+    let out = c.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+fn trial(case: &str) {
+    let cancel = case == "cancel";
+    let repair = case == "repair";
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    let root = temp.path();
+    let demo = root.join("demo");
+    fs::create_dir_all(demo.join("src")).unwrap();
+    fs::write(
+        demo.join("Cargo.toml"),
+        include_str!("../../../../piloto/ciclo/Cargo.toml"),
+    )
+    .unwrap();
+    fs::write(
+        demo.join("Cargo.lock"),
+        include_str!("../../../../piloto/ciclo/Cargo.lock"),
+    )
+    .unwrap();
+    let original = "pub fn value()->u8 { 1 }\n#[test] fn check(){ assert_eq!(value(),2); }\n";
+    fs::write(demo.join("src/lib.rs"), original).unwrap();
+    fs::write(root.join("codex"), CODEX).unwrap();
+    fs::set_permissions(root.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
+    if repair {
+        fs::write(root.join("repair"), "").unwrap();
+    }
+    let h = boot(root);
+    run(
+        root,
+        "",
+        &[
+            "mode",
+            "team",
+            "--coordinator",
+            "codex",
+            "--worker",
+            "codex",
+            "--participate",
+        ],
+    );
+    run(root, &h.1[2], &["instances", "register", "agent", "codex"]);
+    run(
+        root,
+        &h.1[0],
+        &[
+            "/goal",
+            "Fix value",
+            "--key",
+            "qa",
+            "--coordinator-model",
+            "test",
+            "--worker",
+            "codex",
+            "--worker-model",
+            "test",
+            "--file",
+            "src/lib.rs",
+            "--delegation",
+            "auto",
+            "--quota",
+            "balanced",
+        ],
+    );
+    let calls = || fs::read_to_string(root.join("calls")).unwrap_or_default();
+    let state = || {
+        let history: Value = serde_json::from_str(&run(root, "", &["history", "1"])).unwrap();
+        let last = history.as_array().unwrap().last().unwrap();
+        assert_ne!(last["state"], "failed", "{history}");
+        last.clone()
+    };
+    wait(|| state().to_string().contains("Retry-After"));
+    if repair {
+        assert_eq!(calls(), "read\nplan\nimplement\ndiagnose\n429\n");
+    } else {
+        assert_eq!(calls(), "read\nplan\n429\n");
+    }
+    drop(h);
+    let h = boot(root);
+    wait(|| {
+        state();
+        calls().contains("blocked")
+    });
+    assert_eq!(state()["state"], "paused");
+    assert!(!calls().contains(if repair { "repair" } else { "implement" }));
+    if cancel {
+        run(root, &h.1[0], &["/goal", "clear", "1"]);
+    }
+    fs::remove_file(root.join("blocked")).unwrap();
+    if cancel {
+        thread::sleep(Duration::from_secs(3));
+        assert_eq!(state()["state"], "cancelled");
+        assert!(!calls().contains(if repair { "repair" } else { "implement" }));
+    } else {
+        wait(|| state()["state"] == "review");
+        let trace = calls();
+        if repair {
+            for n in ["diagnose", "repair"] {
+                assert_eq!(trace.lines().filter(|l| *l == n).count(), 1, "{trace}");
+            }
+        }
+        for name in ["plan", "implement", "review", "429"] {
+            assert_eq!(trace.lines().filter(|l| *l == name).count(), 1, "{trace}");
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(demo.join("src/lib.rs")).unwrap(),
+        original
+    );
+}
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn quota_restart_once() {
+    trial("normal")
+}
+#[test]
+#[ignore = "Unix host, mock CLI"]
+fn quota_cancel() {
+    trial("cancel")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn quota_repair_without_repeating_diagnosis() {
+    trial("repair")
+}

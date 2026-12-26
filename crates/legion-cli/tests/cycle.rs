@@ -315,6 +315,7 @@ pub fn resumen(segundos: u64) -> String {
 }
 
 mod hosted {
+    mod budget;
     mod comparison;
     use super::*;
     use std::{

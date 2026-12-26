@@ -49,6 +49,23 @@ fn read_output(mut file: File) -> Result<String> {
 }
 
 pub(crate) fn failure(raw: &str) -> anyhow::Error {
+    if raw.lines().any(|line| {
+        matches!(
+            line.split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .as_slice(),
+            ["HTTP" | "HTTP/1.1" | "HTTP/2" | "HTTP/3", "429"]
+        )
+    }) && let Some(delay) = raw.lines().find_map(|line| {
+        let (key, value) = line.trim().split_once(':')?;
+        if !key.eq_ignore_ascii_case("retry-after") {
+            return None;
+        }
+        value.trim().parse::<u64>().ok()
+    }) {
+        return legion::cycle::Throttle(Some(delay)).into();
+    }
     if let Some(reason) = Failure::from_diagnostic(raw) {
         return reason.into();
     }

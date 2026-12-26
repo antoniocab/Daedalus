@@ -7,6 +7,12 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub autonomous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_cost: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub important: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,

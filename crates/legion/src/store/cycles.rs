@@ -123,7 +123,7 @@ impl Store {
             Diagnose if ready || phase == "goal_sent" => {
                 ("diagnosing", "Diagnóstico autorizado".into())
             }
-            Repair(i) if phase == "diagnosing" => {
+            Repair(i) if phase == "diagnosing" || (ready && tx.prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND json_type(payload,'$.pending.Repair')='array'")?.exists([id])?) => {
                 ("repairing", format!("Corrección autorizada · tarea {i}"))
             }
             Repair(i) if phase == "diagnosing_requested" => (
@@ -413,7 +413,7 @@ impl Store {
     }
     pub fn cancel_host_cycle(&mut self, id: i64) -> Result<()> {
         let tx = self.db.transaction()?;
-        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split','blocked'))")?.exists(params![self.project,id])? {
+        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split','blocked','quota','quota_hold'))")?.exists(params![self.project,id])? {
             transitions::transition(&tx,&self.project,id,State::Paused,State::Cancelled,"Cancelado por el usuario")?;
             tx.commit()?; return Ok(())
         }
@@ -678,6 +678,7 @@ mod tests {
         let (goal, _) = store.claim_host_cycle("test", "pause")?;
         let id = goal.id;
         let stage = Stage {
+            pending: None,
             base: "base".into(),
             completed: vec![0],
             edits: vec![],

@@ -394,13 +394,13 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 ### Varias instancias y consumo por cuenta · D-022
 
-**D-022.1 · [Planificador local y simulación](piloto/CUOTAS.md).** Implementado en Rust con reservas atómicas en SQLite, reloj simulado, ventanas simultáneas y deduplicación. La CLI permite reproducir escenarios sin inferencias. Pendiente de conexión a los flujos reales.
+**D-022.1 · [Planificador local y simulación](piloto/CUOTAS.md).** Implementado en Rust con reservas atómicas en SQLite, reloj simulado, ventanas simultáneas y deduplicación. La CLI permite reproducir escenarios sin inferencias. Conectado a objetivos autónomos en D-022.4.
 
 | Entrega | Estado y criterio |
 |---|---|
 | D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
 | D-022.3 · [Lecturas y uso](piloto/CUOTAS.md#usage) | CLI y host con `/usage`, caché y actualización explícita por perfil. Codex verificado en vivo. Go y Claude probados con datos simulados. Las ventanas se separan de los turnos locales y los datos ausentes o caducados. |
-| D-022.4 · Ejecución | Consultar antes de cada llamada y reintento, gestionar 429, pausas, modos y reanudación única. Probar desconexión y reinicio sin duplicados. |
+| D-022.4 · [Ejecución](piloto/CUOTAS.md#automatic) | Implementada para `/goal` con autorización por proyecto. Reservas por perfil, tres modos, pausa persistente y un reintento ante 429 con plazo explícito. Reinicio, cancelación y corrección probados con proveedor simulado. Chat y ciclos fijos conservan su comportamiento. |
 
 **Objetivo.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
 

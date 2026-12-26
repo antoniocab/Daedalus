@@ -5,7 +5,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Task {
     pub task: String,
@@ -13,14 +13,16 @@ pub struct Task {
     pub files: Vec<String>,
     pub after: Vec<usize>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub reason: String,
     pub tasks: Vec<Task>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Stage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<Pending>,
     pub base: String,
     pub plan: Plan,
     pub completed: Vec<usize>,
@@ -34,6 +36,11 @@ pub struct Stage {
     /// Last actionable diagnostic, never raw compiler or reviewer output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure: Option<String>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Pending {
+    Diagnose(String),
+    Repair(usize, String),
 }
 impl Plan {
     pub fn validate(&self, files: &Sources, slots: usize, budget: usize) -> Result<()> {

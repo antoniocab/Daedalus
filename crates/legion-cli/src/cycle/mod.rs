@@ -61,6 +61,18 @@ pub struct Job {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub autonomous: bool,
+    /// Gestiona la cuota de /goal con un host autorizado. Sin esta opción se conserva el modo manual
+    #[arg(long,value_parser=["balanced","saving","night"])]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<String>,
+    /// Coste preventivo por llamada en puntos básicos (100 = 1 %)
+    #[arg(long,requires="quota",value_parser=clap::value_parser!(u16).range(1..=10000))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_cost: Option<u16>,
+    /// Prioriza este objetivo sin tocar la reserva manual
+    #[arg(long, requires = "quota")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub important: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Reparto por encargo. Requiere host y equipo
     #[arg(long,value_parser=["manual","auto","propose","adaptive"])]
@@ -537,6 +549,10 @@ fn prepare<'a>(
     barrier: Option<&'a std::sync::mpsc::Receiver<()>>,
     stage: Option<legion::subtasks::Stage>,
 ) -> Result<Prepared<'a>> {
+    ensure!(
+        job.quota.is_none() || (job.autonomous && barrier.is_some()),
+        "La gestión de cuota requiere /goal con host"
+    );
     files::supported()?;
     ensure!(
         !job.task.trim().is_empty() && job.task.len() <= 8000,
@@ -875,6 +891,12 @@ pub fn worker() -> Result<()> {
     };
     emit(match run() {
         Ok((receipt, edges)) => WorkerEvent::Complete(receipt, edges),
+        Err(error) if error.is::<cycle::Throttle>() => WorkerEvent::Throttled {
+            after: error.downcast_ref::<cycle::Throttle>().and_then(|e| e.0),
+        },
+        Err(error) if error.downcast_ref::<Failure>() == Some(&Failure::Quota) => {
+            WorkerEvent::Throttled { after: None }
+        }
         Err(error) => WorkerEvent::Failed(clean(&format!("{error:#}"))),
     })
 }

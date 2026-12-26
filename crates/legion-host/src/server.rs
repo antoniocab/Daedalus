@@ -538,8 +538,12 @@ pub fn run(
     proof: Grants,
     scope: Scope,
     cabra_delay: Duration,
+    quota_roots: Vec<std::path::PathBuf>,
 ) -> Result<()> {
-    let workspace = Arc::new(Workspace::new(database, cabra_delay));
+    let mut ws = Workspace::new(database, cabra_delay);
+    ws.quota_roots = quota_roots;
+    let workspace = Arc::new(ws);
+    workspace.start_scheduler()?;
     // Give the launching client time to review a proposal and redeem its tickets.
     let idle = if proof
         .values()

@@ -19,6 +19,7 @@ use legion_protocol::{Command, ErrorCode, GoalAction, Reply};
 use uuid::Uuid;
 
 pub struct Workspace {
+    pub(crate) quota_roots: Vec<PathBuf>,
     path: PathBuf,
     store: Mutex<Option<Store>>,
     active: Mutex<Active>,
@@ -32,6 +33,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(path: PathBuf, cabra_delay: std::time::Duration) -> Self {
         Self {
+            quota_roots: vec![],
             path,
             store: Mutex::new(None),
             active: Mutex::default(),

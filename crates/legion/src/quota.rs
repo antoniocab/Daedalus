@@ -281,6 +281,16 @@ pub fn apply(db: &mut Connection, pool: &Pool, now: u64, action: Action) -> Resu
         valid(s)?;
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let report = apply_in(&tx, pool, now, action)?;
+    tx.commit()?;
+    Ok(report)
+}
+pub(crate) fn apply_in(
+    tx: &rusqlite::Transaction<'_>,
+    pool: &Pool,
+    now: u64,
+    action: Action,
+) -> Result<Report> {
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS quota_pools (id TEXT PRIMARY KEY, ledger TEXT NOT NULL)",
     )?;
@@ -323,7 +333,6 @@ pub fn apply(db: &mut Connection, pool: &Pool, now: u64, action: Action) -> Resu
         ledger.calls.remove(&key);
     }
     tx.execute("INSERT INTO quota_pools VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET ledger=excluded.ledger",params![id,serde_json::to_string(&ledger)?])?;
-    tx.commit()?;
     Ok(Report {
         pool: pool.clone(),
         now,

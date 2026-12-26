@@ -3,7 +3,7 @@
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize, Debug)]
+#[derive(Clone, Deserialize, Serialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     pub file: String,
@@ -102,6 +102,15 @@ impl std::fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
+#[derive(Debug)]
+pub struct Throttle(pub Option<u64>);
+impl std::fmt::Display for Throttle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[quota] HTTP 429")
+    }
+}
+impl std::error::Error for Throttle {}
+
 pub trait Engine {
     fn propose(&mut self, feedback: &str) -> Result<Draft>;
     fn check(&mut self, edits: &[Edit]) -> Result<Checked>;
@@ -198,6 +207,7 @@ pub struct Checkpoint {
 /// Private protocol over dedicated pipes. The worker never opens the catalog.
 #[derive(Serialize, Deserialize)]
 pub enum Barrier {
+    Admission(Box<Admission>),
     Goal(GoalBoundary),
     GoalStage(Box<crate::subtasks::Stage>),
     Verified(Box<Checkpoint>),
@@ -211,8 +221,17 @@ pub enum GoalBoundary {
     Repair(usize),
     Stalled,
 }
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Admission {
+    pub memory_digest: Option<String>,
+    pub adapter: String,
+    pub model: String,
+    pub base: String,
+    pub stage: Option<crate::subtasks::Stage>,
+}
 #[derive(Serialize, Deserialize)]
 pub enum WorkerEvent {
+    Throttled { after: Option<u64> },
     Barrier(Barrier),
     Progress(String),
     Complete(String, Vec<crate::Edge>),

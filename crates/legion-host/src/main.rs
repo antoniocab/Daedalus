@@ -25,6 +25,9 @@ fn run() -> anyhow::Result<()> {
     struct Args {
         #[arg(long)]
         profile: std::path::PathBuf,
+        /// Autoriza lecturas y reanudaciones automáticas de /goal --quota en esta raíz
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        quota_root: Vec<std::path::PathBuf>,
         /// Pace local Cabra chunks for streaming and reconnection exercises.
         #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u64).range(0..=500))]
         cabra_delay_ms: u64,
@@ -195,6 +198,10 @@ fn run() -> anyhow::Result<()> {
         tickets,
         scope,
         std::time::Duration::from_millis(args.cabra_delay_ms),
+        args.quota_root
+            .iter()
+            .map(|p| p.canonicalize())
+            .collect::<std::io::Result<_>>()?,
     )
 }
 #[cfg(not(unix))]

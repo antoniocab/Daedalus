@@ -1,3 +1,4 @@
+mod budget;
 mod clock;
 use super::{Workspace, failure, goal_reply, worker};
 use anyhow::{Result, ensure};
@@ -95,6 +96,10 @@ impl Workspace {
                         unchanged(store, &job, &mode)? && store.effort_policy()? == policy,
                         ErrorCode::InvalidRequest
                     );
+                    self.managed(store, &job)?;
+                    if job.quota.is_some() && store.quota_control(goal, false)? {
+                        return Ok(Reply::Accepted { duplicate: false });
+                    }
                     validate_split(&job, &mode)?;
                     legion_host::adapters::cycle(
                         &mode,
@@ -122,6 +127,9 @@ impl Workspace {
                 }
                 CycleOp::Run { job } => return self.start(store, project, *job),
                 CycleOp::Pause { goal } => {
+                    if store.quota_control(goal, true)? {
+                        return Ok(Reply::Accepted { duplicate: false });
+                    }
                     team_job(store, goal, State::Running)?;
                     store.pause_before_review(goal)?;
                 }
@@ -211,6 +219,7 @@ impl Workspace {
                 ),
             ErrorCode::InvalidRequest
         );
+        self.managed(store, &job)?;
         let mode = legion_host::routing::task_mode(
             store.mode()?.ok_or(ErrorCode::InvalidRequest)?,
             job.participate,
@@ -229,6 +238,10 @@ impl Workspace {
             } else if policy != "manual" {
                 job.delegation = Some(policy);
             }
+        }
+        if job.quota.is_some() && job.delegation.as_deref() == Some("adaptive") {
+            // Fixed routes lack durable pre-dispatch checkpoints.
+            job.delegation = Some("auto".into());
         }
         let adaptive = job.delegation.as_deref() == Some("adaptive");
         let split = matches!(job.delegation.as_deref(), Some("auto" | "propose"));
@@ -346,6 +359,7 @@ impl Workspace {
             .insert((project, id), flag.clone());
         let owner = Arc::clone(self);
         let spawn = std::thread::Builder::new().spawn(move || {
+            let mut charge: Option<budget::Charge> = None;
             let result = worker::run(
                 &input,
                 &flag,
@@ -366,7 +380,21 @@ impl Workspace {
                         let (job, mode) = team_job(store, id, State::Running)?;
                         let changed = !unchanged(store, &job, &mode)?;
                         clock.check()?;
+                        if matches!(
+                            point,
+                            legion::cycle::Barrier::Admission(_)
+                                | legion::cycle::Barrier::GoalStage(_)
+                        ) && let Some(previous) = charge.take()
+                        {
+                            previous.finish(store)?;
+                        }
                         let pause = match point {
+                            legion::cycle::Barrier::Admission(a) => {
+                                ensure!(job.quota.is_some() && !changed, ErrorCode::InvalidRequest);
+                                owner.managed(store, &job)?;
+                                charge = budget::admit(store, id, &job, a)?;
+                                charge.is_none()
+                            }
                             legion::cycle::Barrier::Verified(p) if job.autonomous => {
                                 store.verified_goal(id, p, changed)?
                             }
@@ -403,6 +431,10 @@ impl Workspace {
                             )?,
                         };
                         if pause {
+                            if let Some(pending) = charge.take() {
+                                // A manual fence won before dispatch.
+                                pending.release(store)?;
+                            }
                             // Drop the worker without acknowledging the barrier. A new
                             // grant may immediately start another worker for this ID.
                             flag.store(true, Ordering::Release);
@@ -439,6 +471,16 @@ impl Workspace {
                             return Ok(());
                         }
                         active.remove(&(project, id));
+                    }
+                    if let Some(active) = charge.take() {
+                        if !flag.load(Ordering::Acquire)
+                            && let Err(error) = &result
+                            && let Some(limit) = error.downcast_ref::<legion::cycle::Throttle>()
+                        {
+                            clock.settle(store, id)?;
+                            return active.throttle(store, id, limit.0);
+                        }
+                        active.finish(store)?;
                     }
                     if !flag.load(Ordering::Acquire) {
                         clock.settle(store, id)?;

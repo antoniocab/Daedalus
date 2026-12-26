@@ -1,0 +1,392 @@
+//! An operator pins a project at host startup. Only managed /goal dispatches
+//! may wait for a provider and resume without a second run ticket.
+use super::*;
+use anyhow::Context;
+use legion::{
+    Binding, Wait,
+    cycle::Admission,
+    quota::{Decision, Instance, Policy, Pool, Priority, Request, Window},
+};
+use legion_host::usage::{now, read};
+use legion_protocol::{
+    providers::Probe,
+    usage::{Snapshot, Source},
+};
+
+pub(super) struct Charge {
+    binding: Uuid,
+    pool: Pool,
+    key: String,
+    cost: u16,
+    admission: Box<Admission>,
+}
+impl Charge {
+    pub fn release(self, store: &mut Store) -> Result<()> {
+        store.settle_call(&self.pool, self.key, 0)
+    }
+    pub fn finish(self, store: &mut Store) -> Result<()> {
+        store.settle_call(&self.pool, self.key, self.cost)
+    }
+    pub fn throttle(self, store: &mut Store, id: i64, delay: Option<u64>) -> Result<()> {
+        // A precisely timed rejection permits one retry. Ambiguous failures
+        // remain held, and the previous charge is never blindly refunded.
+        let wake = delay
+            .and_then(|s| now().ok()?.checked_add(s.max(1)))
+            .filter(|t| *t <= i64::MAX as u64);
+        store.settle_call(&self.pool, self.key, self.cost)?;
+        store.throttle_profile(self.pool.account.parse()?, wake.unwrap_or(now()? + 60))?;
+        store.quota_wait(
+            id,
+            self.binding,
+            &self.admission,
+            wake,
+            if wake.is_some() {
+                "429 · Retry-After"
+            } else {
+                "límite sin plazo confirmado"
+            },
+            true,
+        )
+    }
+}
+enum Outcome {
+    Allow(Charge),
+    Wait(u64, &'static str),
+    Hold(&'static str),
+}
+fn source(a: &Admission) -> Result<Source> {
+    match a.adapter.as_str() {
+        "codex" => Ok(Source::Codex),
+        "claude" => Ok(Source::Claude),
+        "opencode" if a.model.starts_with("opencode-go/") => Ok(Source::Opencode),
+        _ => anyhow::bail!(ErrorCode::UnsupportedRole),
+    }
+}
+fn binding(store: &Store, a: &Admission) -> Result<Binding> {
+    let src = source(a)?;
+    for b in store.bindings()? {
+        if b.adapter != a.adapter {
+            continue;
+        }
+        let (probe, config): (Probe, Option<String>) = serde_json::from_str(&b.spec)?;
+        if config.is_none()
+            && probe.model.as_deref().is_none_or(|m| m == a.model)
+            && (src != Source::Opencode || probe.model.is_some())
+        {
+            return Ok(b);
+        }
+    }
+    anyhow::bail!("Falta una instancia registrada para {}", a.adapter)
+}
+fn night_wait(t: u64) -> Option<u64> {
+    let day = t % 86400;
+    (6 * 3600..22 * 3600)
+        .contains(&day)
+        .then(|| t - day + 22 * 3600)
+}
+fn limiting(s: &Snapshot, t: u64) -> Option<Window> {
+    if s.observed_at > t || t - s.observed_at >= 300 || s.windows.is_empty() {
+        return None;
+    }
+    if s.source == Source::Codex && s.ordinary_usage_allowed != Some(true) {
+        return None;
+    }
+    let mut used = 0;
+    let mut reset = u64::MAX;
+    for w in &s.windows {
+        let at = w.reset_at?;
+        if at <= t || !(0.0..=100.0).contains(&w.used_percent) {
+            return None;
+        }
+        reset = reset.min(at);
+        used = used.max(if w.blocked == Some(true) {
+            10000
+        } else {
+            (w.used_percent * 100.).ceil() as u16
+        });
+    }
+    // A conservative projection of the strictest current window. On expiry
+    // fetch the entire set again, never assume a weekly or monthly refill.
+    Some(Window {
+        duration: u64::MAX,
+        reset_at: reset,
+        observed_at: s.observed_at,
+        ttl: 300,
+        used,
+        source: legion::quota::Source::Observed,
+    })
+}
+fn snapshot(store: &Store, b: &Binding, t: u64) -> Result<Option<Window>> {
+    if let Some((raw, false)) = store.usage_cache(b.profile)? {
+        let s: Snapshot = serde_json::from_str(&raw)?;
+        if s.source.adapter() == b.adapter {
+            return Ok(limiting(&s, t));
+        }
+    }
+    Ok(None)
+}
+fn check(
+    store: &mut Store,
+    id: i64,
+    job: &Job,
+    a: &Admission,
+    b: &Binding,
+    preview: bool,
+) -> Result<Outcome> {
+    let t = now()?;
+    if store.quota_calls(id)? >= job.call_budget.unwrap_or(6) {
+        return Ok(Outcome::Hold("presupuesto de llamadas agotado"));
+    }
+    let mut policy = Policy::default();
+    match job.quota.as_deref() {
+        Some("night") => {
+            if let Some(at) = night_wait(t) {
+                return Ok(Outcome::Wait(at, "fuera de horario UTC"));
+            }
+        }
+        Some("saving") => {
+            policy.reserve = 2500;
+            policy.priority = 3500;
+            policy.parallel = 1;
+        }
+        Some("balanced") => {}
+        _ => anyhow::bail!(ErrorCode::InvalidRequest),
+    }
+    if let Some(at) = store.cooldown(b.profile)?.filter(|at| *at > t) {
+        return Ok(Outcome::Wait(at, "Retry-After del perfil"));
+    }
+    let Some(w) = snapshot(store, b, t)? else {
+        return Ok(Outcome::Wait(
+            t + if preview { 60 } else { 1 },
+            "saldo desconocido, bloqueado o caducado",
+        ));
+    };
+    let due = w.reset_at.min(w.observed_at + 300);
+    let pool = b.pool();
+    let key = Uuid::new_v4().to_string();
+    let cost = job.quota_cost.unwrap_or(100);
+    let req = Request {
+        key: key.clone(),
+        instance: Instance {
+            id: b.id.to_string(),
+            project: store.project_id().into(),
+            model: a.model.clone(),
+            role: "goal".into(),
+        },
+        priority: if job.important {
+            Priority::Important
+        } else {
+            Priority::Normal
+        },
+        cost,
+    };
+    match store.admit_call(id, &pool, req, w, policy, preview)? {
+        Decision::Granted => Ok(Outcome::Allow(Charge {
+            binding: b.id,
+            pool,
+            key,
+            cost,
+            admission: Box::new(a.clone()),
+        })),
+        Decision::Busy => Ok(Outcome::Wait(
+            (t + 5).min(due),
+            "concurrencia o reserva pendiente",
+        )),
+        Decision::PriorityOnly => Ok(Outcome::Wait(due, "solo trabajo prioritario")),
+        _ => Ok(Outcome::Wait(due, "reserva protegida")),
+    }
+}
+pub(super) fn admit(
+    store: &mut Store,
+    id: i64,
+    job: &Job,
+    a: &Admission,
+) -> Result<Option<Charge>> {
+    let b = binding(store, a)?;
+    match check(store, id, job, a, &b, false)? {
+        Outcome::Allow(c) => return Ok(Some(c)),
+        Outcome::Wait(at, msg) => store.quota_wait(id, b.id, a, Some(at), msg, false)?,
+        Outcome::Hold(msg) => store.quota_wait(id, b.id, a, None, msg, false)?,
+    }
+    Ok(None)
+}
+impl Workspace {
+    pub(super) fn managed(&self, store: &Store, job: &Job) -> Result<()> {
+        ensure!(
+            job.quota.is_some() || (!job.important && job.quota_cost.is_none()),
+            ErrorCode::InvalidRequest
+        );
+        ensure!(
+            job.quota_cost
+                .is_none_or(|cost| (1..=10000).contains(&cost)),
+            ErrorCode::InvalidRequest
+        );
+        if job.quota.is_some() {
+            ensure!(
+                job.autonomous && self.quota_roots.contains(&store.cycle_root()?),
+                ErrorCode::PermissionDenied
+            );
+            ensure!(
+                matches!(job.quota.as_deref(), Some("balanced" | "saving" | "night")),
+                ErrorCode::InvalidRequest
+            );
+        }
+        Ok(())
+    }
+    fn quota_tick(self: &Arc<Self>, w: &Wait) -> Result<()> {
+        let target = self.with_store(|s| {
+            select(s, w.project)?;
+            if !self.quota_roots.contains(&s.cycle_root()?) {
+                return Ok(None);
+            }
+            let (job, mode, policy): (Job, Mode, legion::effort::Policy) =
+                serde_json::from_str(&s.cycle_label(w.goal, State::Paused)?)?;
+            self.managed(s, &job)?;
+            ensure!(
+                unchanged(s, &job, &mode)? && policy == s.effort_policy()?,
+                ErrorCode::InvalidRequest
+            );
+            let b = binding(s, &w.admission)?;
+            ensure!(b.id == w.binding, ErrorCode::PermissionDenied);
+            Ok(Some((b, job, mode, policy)))
+        })?;
+        let Some((b, job, mode, policy)) = target else {
+            return Ok(());
+        };
+        let deferred = self.with_store(|s| {
+            select(s, w.project)?;
+            if let Some(t) = s.cooldown(b.profile)?.filter(|at| *at > now().unwrap_or(0)) {
+                s.quota_defer(w.goal, Some(t), "Cuota · Retry-After del perfil")?;
+                return Ok(true);
+            }
+            Ok(false)
+        })?;
+        if deferred {
+            return Ok(());
+        }
+        let expired = self.with_store(|s| Ok(snapshot(s, &b, now()?)?.is_none()))?;
+        if expired {
+            let Ok(_lock) = self.refreshing.try_lock() else {
+                return Ok(());
+            };
+            let data = read(source(&w.admission)?)
+                .ok()
+                .map(|s| serde_json::to_string(&s))
+                .transpose()?;
+            self.with_store(|s| s.record_usage(b.profile, data.as_deref()))?;
+        }
+        self.with_store(|s| {
+            select(s, w.project)?;
+            self.managed(s, &job)?;
+            ensure!(
+                unchanged(s, &job, &mode)?
+                    && policy == s.effort_policy()?
+                    && binding(s, &w.admission)?.id == w.binding,
+                ErrorCode::InvalidRequest
+            );
+            let id = w.goal;
+            match check(s, id, &job, &w.admission, &b, true)? {
+                Outcome::Wait(at, msg) => {
+                    return s.quota_defer(
+                        id,
+                        Some(at),
+                        &format!("Cuota · {msg} · próxima comprobación UTC {at}"),
+                    );
+                }
+                Outcome::Hold(msg) => return s.quota_defer(id, None, msg),
+                Outcome::Allow(_) => {}
+            }
+            let root = s.cycle_root()?;
+            ensure!(
+                legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)?
+                    == w.admission.base,
+                ErrorCode::PatchConflict
+            );
+            let memories = if let Some(expected) = &w.admission.memory_digest {
+                let facts = s.recall(
+                    job.recall.as_deref().ok_or(ErrorCode::InvalidRequest)?,
+                    2,
+                    12,
+                    2048,
+                )?;
+                ensure!(
+                    legion::patch::digest(&serde_json::to_vec(&facts)?)? == *expected,
+                    ErrorCode::PatchConflict
+                );
+                facts
+            } else {
+                Vec::new()
+            };
+            let input =
+                serde_json::to_vec(&(root, &job, mode, policy, memories, &w.admission.stage))?;
+            s.quota_resume(w)?;
+            self.launch(s, w.project, id, input, &job)
+        })
+    }
+    pub(crate) fn start_scheduler(self: &Arc<Self>) -> Result<()> {
+        if self.quota_roots.is_empty() {
+            return Ok(());
+        }
+        let owner = self.clone();
+        std::thread::Builder::new()
+            .name("quota".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let Ok(waits) = owner.with_store(|s| s.quota_due(now()?)) else {
+                    continue;
+                };
+                for w in waits {
+                    if owner.quota_tick(&w).is_err() {
+                        let _ = owner.with_store(|s| {
+                            select(s, w.project)?;
+                            ensure!(owner.quota_roots.contains(&s.cycle_root()?), ErrorCode::PermissionDenied);
+                            let reason = "Cuota · base, perfil o configuración no verificable. No se repite el paso";
+                            s.quota_defer(w.goal, None, reason)
+                        });
+                    }
+                }
+            })
+            .context("No se pudo iniciar el planificador")?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use legion_protocol::usage::Window as Meter;
+    #[test]
+    fn check_all_windows_and_explicit_authorization() {
+        let meter = |used, at| Meter {
+            group: "test".into(),
+            name: "w".into(),
+            minutes: None,
+            used_percent: used,
+            remaining_percent: 100. - used,
+            reset_at: Some(at),
+            blocked: None,
+        };
+        let mut s = Snapshot {
+            source: Source::Codex,
+            observed_at: 20,
+            ordinary_usage_allowed: None,
+            windows: vec![meter(5., 40), meter(99.001, 600)],
+        };
+        assert!(limiting(&s, 21).is_none());
+        s.ordinary_usage_allowed = Some(true);
+        let w = limiting(&s, 21).unwrap();
+        assert_eq!((w.used, w.reset_at), (9901, 40));
+        assert!(limiting(&s, 40).is_none());
+        s.windows[0] = meter(0., 900);
+        assert_eq!(limiting(&s, 41).unwrap().used, 9901);
+        assert!(limiting(&s, 320).is_none());
+        s.windows[0].blocked = Some(true);
+        assert_eq!(limiting(&s, 42).unwrap().used, 10000);
+    }
+    #[test]
+    fn midnight_window_is_half_open_utc() {
+        assert_eq!(night_wait(6 * 3600), Some(22 * 3600));
+        assert_eq!(night_wait(22 * 3600), None);
+        assert_eq!(night_wait(86400 + 5 * 3600), None);
+    }
+}

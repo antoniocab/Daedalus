@@ -157,6 +157,9 @@ fn supervise(
                 }
                 WorkerEvent::Progress(line) => progress(&line)?,
                 WorkerEvent::Complete(receipt, edges) => completed = Some((receipt, edges)),
+                WorkerEvent::Throttled { after } => {
+                    return Err(legion::cycle::Throttle(after).into());
+                }
                 WorkerEvent::Failed(message) => anyhow::bail!("Worker falló: {message}"),
             },
             Err(RecvTimeoutError::Timeout) => {}

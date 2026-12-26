@@ -112,7 +112,7 @@ Los dos archivos opcionales deben pertenecer al usuario y tener permisos privado
 
 `observed_at`, `checked_at` y `reset_at` se expresan en segundos Unix UTC. En Claude se usa la fecha de modificación del archivo. Cada ventana conserva sus propios porcentajes y puede omitir duración o reinicio. El mes de Go se conserva como mes natural sin convertirlo en una duración fija. No se suman porcentajes. La lectura caduca a los cinco minutos, si llega un reinicio comunicado, si el reloj retrocede antes de la observación o si falla una actualización. La CLI devuelve `refresh_failed` con la fuente que falló y conserva la lectura anterior marcada como `stale`, si existía.
 
-SQLite guarda la última lectura normalizada por referencia de perfil. Una cuenta cambiada fuera de Legion puede tener una lectura anterior en caché. Actualiza tras cambiar de cuenta. El informe es informativo. La decisión de lanzar, pausar o reanudar llamadas corresponde a D-022.4.
+SQLite guarda la última lectura normalizada por referencia de perfil. Una cuenta cambiada fuera de Legion puede tener una lectura anterior en caché. Actualiza tras cambiar de cuenta. El informe es informativo. La gestión automática se activa por separado para cada objetivo.
 
 ### Verificación sin proveedores
 
@@ -120,4 +120,59 @@ SQLite guarda la última lectura normalizada por referencia de perfil. Una cuent
 cargo build --workspace --locked
 cargo test --locked -p legion-host usage::
 cargo test --locked -p legion-host --test contracts -- usage:: --ignored
+```
+
+<a id="automatic"></a>
+## D-022.4 · Gestión automática en /goal
+
+Por defecto el control sigue siendo manual. Para habilitar la gestión automática hay que autorizar la ruta al arrancar el host y elegir una política en el objetivo. La autorización mantiene el host activo y permite actualizar las lecturas del perfil en segundo plano. Repite `--quota-root` para cada proyecto autorizado.
+
+### Ejemplo con Codex en macOS
+
+Usa un perfil de prueba y un proyecto Rust con `src/lib.rs`. Define las rutas absolutas y la función de zsh `daedalus_consulta` de la sección anterior. El último comando utiliza tu cuenta real. Para probar sin gastar cuota usa la prueba al final de esta sección.
+
+En la primera terminal, inicia el host desde la raíz de Daedalus.
+
+```sh
+target/debug/legion-host --profile "$PERFIL" --quota-root "$PROYECTO" \
+  --issue-cycle run --issue-instances "$PROYECTO"
+```
+
+En la segunda terminal, define `MODELO` con el identificador de un modelo disponible en Codex. El primer comando configura el equipo del proyecto. Usa el segundo permiso para registrar la instancia y el primero para lanzar el objetivo.
+
+```sh
+target/debug/legion --host-profile "$PERFIL" --project "$PROYECTO" \
+  mode team --coordinator codex --worker codex --participate
+daedalus_consulta instances register Luna codex
+daedalus_consulta /goal "Corrige el fallo de paginación y comprueba las pruebas" \
+  --key paginacion-1 --coordinator-model "$MODELO" --worker codex \
+  --worker-model "$MODELO" --file src/lib.rs --delegation auto \
+  --quota balanced --quota-cost 100
+```
+
+### Políticas y límites
+
+| Política | Reserva | Comportamiento |
+|---|---|---|
+| `balanced` | 10 % | Reduce la concurrencia al llegar al 50 % restante. Con el 25 % o menos solo admite objetivos con `--important`. |
+| `saving` | 25 % | Una llamada simultánea. Con el 35 % o menos exige `--important`. |
+| `night` | 10 % | Aplica la política equilibrada entre las 22:00 y las 06:00 UTC. |
+
+La prioridad respeta la reserva. `--quota-cost` estima el consumo por intento en puntos básicos (1 a 10000, por defecto 100, equivalente al 1 %). La estimación protege frente a llamadas concurrentes entre lecturas. El consumo real puede ser mayor. El presupuesto de llamadas también cuenta los intentos rechazados por el proveedor.
+
+Registra cada participante con su perfil predeterminado. Legion elige el primer alias compatible por orden alfabético. OpenCode Go requiere registrar el modelo exacto `opencode-go/…` y configurar `LEGION_GO_KEY_FILE`. Claude usa `LEGION_CLAUDE_USAGE_FILE`. Codex debe confirmar que permite el uso ordinario. La API genérica queda fuera. Comprueba que las fuentes coinciden con la cuenta activa y revisa los ajustes de gasto adicional del proveedor. Legion comparte reservas por referencia de perfil local y aún no verifica la identidad autenticada.
+
+### Pausa y recuperación
+
+Antes de planificar, implementar, diagnosticar, corregir o revisar, Legion comprueba la ventana más restrictiva. Si los datos faltan o han caducado (cinco minutos), intenta actualizarlos. Si no puede confirmarlos, espera. Cuando se renueva la ventana corta, vuelve a comprobar también las demás.
+
+Un HTTP 429 con `Retry-After` en segundos impone una espera compartida por perfil. Se permite un reintento automático por objetivo dentro del presupuesto. Un segundo rechazo o un límite sin plazo confirmado requiere intervención. Usa `/goal pause ID` para mantener la pausa, `/goal resume ID` para volver a comprobar la cuota o `/goal clear ID` para cancelar. Solicita un permiso de ejecución por operación.
+
+Puedes desconectar el cliente. Si reinicias el host, conserva el perfil, la ruta autorizada y la configuración del proyecto. Legion comprueba la base de trabajo antes de retomar la etapa guardada. Dentro de cada objetivo gestionado las subtareas se ejecutan en serie, incluso en modo adaptativo. La aprobación final sigue siendo manual. El chat y los ciclos fijos quedan fuera.
+
+### Prueba sin credenciales ni modelos
+
+```sh
+cargo build --workspace --locked
+cargo test -p legion-cli --test cycle --locked -- hosted::budget --ignored --test-threads=1
 ```

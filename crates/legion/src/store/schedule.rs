@@ -1,0 +1,307 @@
+//! Durable quota waits are separate from human holds and approval checkpoints.
+use super::{CycleError, State, Store, transitions};
+use crate::{
+    cycle::Admission,
+    quota::{self, Action, Decision, Policy, Pool, Request, Window},
+};
+use anyhow::{Result, ensure};
+use rusqlite::{OptionalExtension, params};
+use uuid::Uuid;
+
+pub struct Wait {
+    pub project: Uuid,
+    pub goal: i64,
+    pub next: u64,
+    pub binding: Uuid,
+    pub admission: Admission,
+}
+
+impl Store {
+    fn schedule(&self) -> Result<()> {
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS quota_schedule(
+            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
+            calls INTEGER NOT NULL DEFAULT 0, retry INTEGER NOT NULL DEFAULT 0,
+            wake INTEGER, binding TEXT, payload TEXT);
+            CREATE TABLE IF NOT EXISTS quota_cooldown(profile TEXT PRIMARY KEY, until_utc INTEGER NOT NULL)",
+        )?;
+        Ok(())
+    }
+    pub fn cooldown(&self, profile: Uuid) -> Result<Option<u64>> {
+        self.schedule()?;
+        Ok(self
+            .db
+            .query_row(
+                "SELECT until_utc FROM quota_cooldown WHERE profile=?",
+                [profile.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn throttle_profile(&mut self, profile: Uuid, until: u64) -> Result<()> {
+        self.schedule()?;
+        let tx = self.db.transaction()?;
+        tx.execute("INSERT INTO quota_cooldown VALUES(?,?) ON CONFLICT(profile) DO UPDATE SET until_utc=max(until_utc,excluded.until_utc)",params![profile.to_string(),until])?;
+        tx.execute(
+            "UPDATE usage_cache SET failed=1 WHERE profile=?",
+            [profile.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn quota_control(&mut self, id: i64, pause: bool) -> Result<bool> {
+        let (from, to, detail) = if pause {
+            ("quota", "quota_hold", "Cuota · pausa manual")
+        } else {
+            (
+                "quota_hold",
+                "quota",
+                "Cuota · comprobación autorizada por el usuario",
+            )
+        };
+        let tx = self.db.transaction()?;
+        if tx.execute("UPDATE cycle_checkpoints SET phase=? WHERE goal=? AND phase=? AND goal IN (SELECT id FROM goals WHERE project=? AND state='paused')",params![to,id,from,self.project])?==0{return Ok(false);}
+        if !pause {
+            tx.execute(
+                "UPDATE quota_schedule SET wake=COALESCE(wake,?) WHERE goal=?",
+                params![unix_time()?, id],
+            )?;
+        }
+        transitions::record(&tx, &self.project, id, State::Paused, detail)?;
+        tx.commit()?;
+        Ok(true)
+    }
+    pub fn quota_due(&self, now: u64) -> Result<Vec<Wait>> {
+        if !self
+            .db
+            .prepare("SELECT 1 FROM sqlite_schema WHERE name='quota_schedule'")?
+            .exists([])?
+        {
+            return Ok(vec![]);
+        }
+        let mut stmt=self.db.prepare("SELECT g.project,q.goal,q.wake,q.binding,q.payload FROM quota_schedule q JOIN goals g ON g.id=q.goal JOIN cycle_checkpoints c ON c.goal=g.id WHERE g.state='paused' AND c.phase='quota' AND q.wake<=? ORDER BY q.wake,q.goal")?;
+        let mut rows = stmt.query([now])?;
+        let mut waits = Vec::new();
+        while let Some(r) = rows.next()? {
+            waits.push(Wait {
+                project: r.get::<_, String>(0)?.parse()?,
+                goal: r.get(1)?,
+                next: r.get(2)?,
+                binding: r.get::<_, String>(3)?.parse()?,
+                admission: serde_json::from_str(&r.get::<_, String>(4)?)?,
+            });
+        }
+        Ok(waits)
+    }
+    pub fn quota_wait(
+        &mut self,
+        id: i64,
+        binding: Uuid,
+        admission: &Admission,
+        wake: Option<u64>,
+        reason: &str,
+        throttled: bool,
+    ) -> Result<()> {
+        self.cycle_label(id, State::Running)?;
+        self.schedule()?;
+        let tx = self.db.transaction()?;
+        let human=tx.prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND (phase='requested' OR phase GLOB '*_requested')")?.exists([id])?;
+        tx.execute("INSERT OR IGNORE INTO quota_schedule(goal) VALUES(?)", [id])?;
+        let retry: bool =
+            tx.query_row("SELECT retry FROM quota_schedule WHERE goal=?", [id], |r| {
+                r.get(0)
+            })?;
+        let automatic = !human && !(throttled && retry);
+        let phase = if wake.is_some() && automatic {
+            "quota"
+        } else {
+            "quota_hold"
+        };
+        let msg = match wake {
+            Some(t) if automatic => format!("Cuota · {reason} · próxima comprobación UTC {t}"),
+            _ => format!("Cuota · {reason} · espera manual, sin reenvío automático"),
+        };
+        tx.execute(
+            "UPDATE quota_schedule SET wake=?,binding=?,payload=?,retry=max(retry,?) WHERE goal=?",
+            params![
+                wake,
+                binding.to_string(),
+                serde_json::to_string(admission)?,
+                throttled,
+                id
+            ],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase) VALUES(?,?)",
+            params![id, phase],
+        )?;
+        transitions::transition(&tx, &self.project, id, State::Running, State::Paused, &msg)?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn quota_defer(&mut self, id: i64, next: Option<u64>, reason: &str) -> Result<()> {
+        self.cycle_label(id, State::Paused)?;
+        let tx = self.db.transaction()?;
+        ensure!(
+            tx.execute(
+                "UPDATE cycle_checkpoints SET phase=? WHERE goal=? AND phase='quota'",
+                params![
+                    if next.is_some() {
+                        "quota"
+                    } else {
+                        "quota_hold"
+                    },
+                    id
+                ]
+            )? == 1,
+            CycleError::NotActive
+        );
+        tx.execute(
+            "UPDATE quota_schedule SET wake=? WHERE goal=?",
+            params![next, id],
+        )?;
+        transitions::record(&tx, &self.project, id, State::Paused, reason)?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn quota_resume(&mut self, w: &Wait) -> Result<()> {
+        ensure!(self.project == w.project.to_string(), CycleError::NotActive);
+        let id = w.goal;
+        let tx = self.db.transaction()?;
+        ensure!(tx.execute("UPDATE quota_schedule SET wake=NULL,payload=NULL WHERE goal=? AND wake=? AND binding=?",params![id,w.next,w.binding.to_string()])?==1,CycleError::NotActive);
+        ensure!(
+            tx.execute(
+                "DELETE FROM cycle_checkpoints WHERE goal=? AND phase='quota'",
+                [id]
+            )? == 1,
+            CycleError::NotActive
+        );
+        if let Some(stage) = &w.admission.stage {
+            tx.execute(
+                "INSERT INTO cycle_checkpoints(goal,phase,payload) VALUES(?,'ready',?)",
+                params![id, serde_json::to_string(stage)?],
+            )?;
+        }
+        transitions::transition(
+            &tx,
+            &self.project,
+            id,
+            State::Paused,
+            State::Running,
+            "Cuota disponible · reanudación del paso pendiente",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn quota_calls(&self, id: i64) -> Result<usize> {
+        self.schedule()?;
+        Ok(self
+            .db
+            .query_row("SELECT calls FROM quota_schedule WHERE goal=?", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or(0))
+    }
+    /// The dry run always rolls back, including limits, snapshots and reservations.
+    pub fn admit_call(
+        &mut self,
+        id: i64,
+        pool: &Pool,
+        request: Request,
+        window: Window,
+        policy: Policy,
+        preview: bool,
+    ) -> Result<Decision> {
+        self.schedule()?;
+        self.cycle_label(
+            id,
+            if preview {
+                State::Paused
+            } else {
+                State::Running
+            },
+        )?;
+        let now = crate::store::schedule::unix_time()?;
+        let tx = self.db.transaction()?;
+        let apply = |action| quota::apply_in(&tx, pool, now, action);
+        let current = apply(Action::Configure { policy })?;
+        if current
+            .windows
+            .get("limiting")
+            .is_none_or(|old| old.observed_at < window.observed_at)
+        {
+            apply(Action::Refresh {
+                name: "limiting".into(),
+                window,
+            })?;
+        }
+        let decision = apply(Action::Reserve { request })?.decision;
+        if decision == Decision::Granted && !preview {
+            tx.execute("INSERT INTO quota_schedule(goal,calls) VALUES(?,1) ON CONFLICT(goal) DO UPDATE SET calls=calls+1",[id])?;
+            transitions::record(
+                &tx,
+                &self.project,
+                id,
+                State::Running,
+                &format!("Cuota reservada · {}", pool.provider),
+            )?;
+            tx.commit()?;
+        }
+        Ok(decision)
+    }
+    pub fn settle_call(&mut self, pool: &Pool, key: String, cost: u16) -> Result<()> {
+        quota::apply(
+            &mut self.db,
+            pool,
+            unix_time()?,
+            Action::Finish { key, actual: cost },
+        )?;
+        Ok(())
+    }
+}
+fn unix_time() -> Result<u64> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn held_wait_survives_restart_and_duplicate_ticks_are_inert() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("db");
+        let mut s = Store::open(&path, d.path())?;
+        let id = s.claim_host_cycle("test", "one")?.0.id;
+        let a = Admission {
+            memory_digest: None,
+            adapter: "codex".into(),
+            model: "test".into(),
+            base: "hash".into(),
+            stage: None,
+        };
+        let b = Uuid::new_v4();
+        s.quota_wait(id, b, &a, Some(300), "429", true)?;
+        s.register_instance("a", "codex", "{}", None)?;
+        let profile = s.bindings()?[0].profile;
+        s.record_usage(profile, Some("{}"))?;
+        s.throttle_profile(profile, 300)?;
+        s.throttle_profile(profile, 200)?;
+        assert_eq!(s.cooldown(profile)?, Some(300));
+        assert!(s.quota_due(299)?.is_empty());
+        assert!(s.quota_control(id, true)?);
+        drop(s);
+        let mut s = Store::open(&path, d.path())?;
+        assert!(s.quota_due(400)?.is_empty());
+        assert!(s.quota_control(id, false)?);
+        let wait = s.quota_due(300)?.pop().unwrap();
+        s.quota_resume(&wait)?;
+        assert!(s.quota_resume(&wait).is_err());
+        s.quota_wait(id, b, &a, Some(600), "429", true)?;
+        assert!(s.quota_due(700)?.is_empty());
+        s.cancel_host_cycle(id)?;
+        assert!(s.quota_due(800)?.is_empty());
+        Ok(())
+    }
+}
