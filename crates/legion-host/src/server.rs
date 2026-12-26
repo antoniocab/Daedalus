@@ -14,7 +14,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-type Grants = std::collections::HashMap<uuid::Uuid, Capabilities>;
+type Grants =
+    std::collections::HashMap<uuid::Uuid, (Capabilities, Option<crate::workspace::files::Root>)>;
 type Ticket = Arc<Mutex<Grants>>;
 type Shared = Arc<Mutex<Option<Journal>>>;
 const TICK: Duration = Duration::from_millis(500);
@@ -100,6 +101,7 @@ fn serve(
     workspace: Arc<Workspace>,
 ) -> Result<()> {
     let mut reader = BufReader::new(stream);
+    let mut file_root = None;
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
         let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
@@ -150,10 +152,11 @@ fn serve(
                     }
                     if let Some(key) = proof {
                         let grant = ticket.lock().unwrap().remove(&key);
-                        let Some(grant) = grant else {
+                        let Some((grant, root)) = grant else {
                             reply(Reply::error(ErrorCode::PermissionDenied))?;
                             break;
                         };
+                        file_root = root;
                         offered.engine.extend(grant.engine);
                         offered.permissions = grant.permissions;
                     }
@@ -162,6 +165,12 @@ fn serve(
                 _ => unreachable!(),
             };
             let mut capabilities = Vec::<String>::new();
+            if granted.engine.contains(&EngineCapability::Files) {
+                capabilities.extend(["files.list", "files.read"].map(String::from));
+                if granted.engine.contains(&EngineCapability::FileWrite) {
+                    capabilities.push("files.save".into());
+                }
+            }
             if granted.engine.contains(&EngineCapability::Providers) {
                 capabilities.push("providers.list".into());
                 capabilities.push("providers.check".into());
@@ -268,6 +277,7 @@ fn serve(
         }
         let required = match req.command {
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
+            Command::Files { .. } => EngineCapability::Files,
             Command::Memory { .. } => EngineCapability::Memory,
             Command::Settings { .. } => EngineCapability::Settings,
             Command::Chat { .. } => EngineCapability::Chat,
@@ -315,6 +325,18 @@ fn serve(
                     continue;
                 }
                 reply(workspace.chat(project, operation))?
+            }
+            Command::Files { project, operation } => {
+                let Some(root) = file_root.as_ref() else {
+                    reply(Reply::error(ErrorCode::PermissionDenied))?;
+                    continue;
+                };
+                reply(workspace.files(
+                    root,
+                    project,
+                    operation,
+                    granted.engine.contains(&EngineCapability::FileWrite),
+                ))?
             }
             Command::Cycle { project, operation } => {
                 reply(workspace.cycle(project, operation, granted))?
@@ -396,7 +418,7 @@ pub fn run(
 ) -> Result<()> {
     let workspace = Arc::new(Workspace::new(database, cabra_delay));
     // Give the launching client time to review a proposal and redeem its tickets.
-    let idle = if proof.values().any(|grant| !grant.engine.is_empty()) {
+    let idle = if proof.values().any(|(grant, _)| !grant.engine.is_empty()) {
         Duration::from_secs(120)
     } else {
         IDLE

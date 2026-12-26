@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 #[serde(rename_all = "snake_case")]
 pub enum EngineCapability {
     Files,
+    FileWrite,
     Git,
     Memory,
     Settings,

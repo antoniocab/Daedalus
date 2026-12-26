@@ -1,0 +1,149 @@
+use super::*;
+use std::fs;
+
+fn setup() -> (Host, Client, Value, Client, Value) {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    for root in [&a, &b] {
+        fs::create_dir(root).unwrap();
+        fs::write(root.join("README"), "initial").unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(dir.path())
+        .arg("--issue-files")
+        .arg(&b)
+        .arg("--issue-edit")
+        .arg(&a)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let ticket = lines.next().unwrap().unwrap().parse().unwrap();
+    let h = Host { dir, child, ticket };
+    let connect = |root: &Path, proof: String| {
+        let mut c = h.raw();
+        let reply=c.call(json!({"op":"negotiate","requested":{"engine":["workspace","files","file_write"]},"proof":proof}));
+        assert_eq!(reply["type"], "ready");
+        let project = c.call(json!({"op":"project_open","root":root}))["project"].clone();
+        assert!(project.is_string());
+        (c, project)
+    };
+    let (b, pb) = connect(&b, ticket.to_string());
+    let (a, pa) = connect(&a, lines.next().unwrap().unwrap());
+    (h, a, pa, b, pb)
+}
+fn op(project: &Value, operation: Value) -> Value {
+    json!({"op":"files","project":project,"operation":operation})
+}
+fn read(project: &Value, path: &str) -> Value {
+    op(project, json!({"action":"read","path":path}))
+}
+fn save(project: &Value, revision: &Value) -> Value {
+    op(
+        project,
+        json!({"action":"save","path":"README","revision":revision,"text":"edited"}),
+    )
+}
+
+#[test]
+#[ignore = "Requiere sockets Unix y procesos locales"]
+fn files_are_scoped_and_save_preserves_the_index() {
+    let (h, mut a, pa, mut b, pb) = setup();
+    let root = h.dir.path().join("a");
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        out.stdout
+    };
+    git(&["init", "-q"]);
+    git(&["add", "README"]);
+    assert_eq!(
+        h.connect().call(read(&pa, "README"))["code"],
+        "permission_denied"
+    );
+    assert_eq!(
+        h.raw()
+            .call(json!({"op":"negotiate","requested":{"engine":["files"]},"proof":h.ticket}))["code"],
+        "permission_denied"
+    );
+    assert_eq!(a.call(read(&pb, "README"))["code"], "permission_denied");
+    let ra = a.call(read(&pa, "README"))["revision"].clone();
+    let rb = b.call(read(&pb, "README"))["revision"].clone();
+    assert_ne!(ra, rb);
+    assert_eq!(b.call(save(&pb, &rb))["code"], "permission_denied");
+    assert_eq!(a.call(save(&pa, &rb))["code"], "patch_conflict");
+    fs::write(root.join("README"), "external").unwrap();
+    assert_eq!(a.call(save(&pa, &ra))["code"], "patch_conflict");
+    let latest = a.call(read(&pa, "README"));
+    assert_eq!(latest["text"], "external");
+    let saved = a.call(save(&pa, &latest["revision"]));
+    assert_eq!(saved["type"], "file_saved", "{saved}");
+    assert_eq!(git(&["show", ":README"]), b"initial");
+    assert_eq!(a.call(read(&pa, "README"))["text"], "edited");
+    assert_eq!(b.call(read(&pb, "README"))["text"], "initial");
+}
+#[test]
+#[ignore = "Requiere sockets Unix y procesos locales"]
+fn files_reject_escape_binary_and_overflow_without_losing_session() {
+    let (h, mut a, pa, _, _) = setup();
+    let root = h.dir.path().join("a");
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git/config"), "blocked").unwrap();
+    fs::write(root.join("bin"), [0, 1]).unwrap();
+    fs::write(root.join("large"), vec![b'x'; 16384]).unwrap();
+    std::os::unix::fs::symlink("../b", root.join("link")).unwrap();
+    fs::hard_link(h.dir.path().join("b/README"), root.join("hard")).unwrap();
+    for path in [
+        "../b/README",
+        "link/README",
+        "hard",
+        "bin",
+        "large",
+        ".git/config",
+        "/README",
+        "./README",
+    ] {
+        assert_eq!(a.call(read(&pa, path))["type"], "error", "{path}");
+    }
+    for i in 0..70 {
+        fs::write(root.join(format!("d{i:02}")), "").unwrap();
+    }
+    let page = a.call(op(&pa, json!({"action":"list"})));
+    assert_eq!(page["more"], true, "{page}");
+    assert_eq!(page["entries"].as_array().unwrap().len(), 64);
+    let next = a.call(op(
+        &pa,
+        json!({"action":"list","after":page["entries"][63]["name"]}),
+    ));
+    assert_eq!(next["more"], false);
+    assert_eq!(next["entries"].as_array().unwrap().len(), 9);
+    assert_eq!(a.call(read(&pa, "README"))["text"], "initial");
+}
+
+#[test]
+#[ignore = "Requiere sockets Unix y procesos locales"]
+fn file_save_rejects_readonly_and_replaced_roots() {
+    use std::os::unix::fs::PermissionsExt;
+    let (h, mut a, pa, _, _) = setup();
+    let root = h.dir.path().join("a");
+    let file = root.join("README");
+    let old = a.call(read(&pa, "README"));
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+    assert_eq!(a.call(save(&pa, &old["revision"]))["type"], "error");
+    fs::rename(&root, h.dir.path().join("old")).unwrap();
+    fs::create_dir(&root).unwrap();
+    fs::write(&file, "initial").unwrap();
+    assert_eq!(
+        a.call(save(&pa, &old["revision"]))["code"],
+        "permission_denied"
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "initial");
+}

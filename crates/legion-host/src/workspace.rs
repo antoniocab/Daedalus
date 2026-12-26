@@ -1,5 +1,6 @@
 mod chat;
 mod cycles;
+pub(crate) mod files;
 mod project;
 mod worker;
 use std::sync::{Arc, atomic::AtomicBool};
@@ -16,6 +17,7 @@ pub struct Workspace {
     path: PathBuf,
     store: Mutex<Option<Store>>,
     active: Mutex<Active>,
+    saves: Mutex<()>,
     chat_changed: std::sync::Condvar,
     cabra_delay: std::time::Duration,
 }
@@ -26,6 +28,7 @@ impl Workspace {
             path,
             store: Mutex::new(None),
             active: Mutex::default(),
+            saves: Mutex::default(),
             chat_changed: std::sync::Condvar::new(),
             cabra_delay,
         }

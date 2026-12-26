@@ -45,6 +45,12 @@ fn run() -> anyhow::Result<()> {
         /// One ticket per flag. Each permits run, approve, apply or approve+apply.
         #[arg(long,conflicts_with_all=["issue_approval","chat_db"],value_parser=["run","approve","apply","approve+apply"])]
         issue_cycle: Vec<String>,
+        /// One single-session file ticket per root. Read only.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_files: Vec<std::path::PathBuf>,
+        /// One single-session ticket to read and save existing text in a root.
+        #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
+        issue_edit: Vec<std::path::PathBuf>,
     }
     let args = Args::parse();
     let Some(transport) = legion_host::unix::Local::bind(
@@ -59,13 +65,13 @@ fn run() -> anyhow::Result<()> {
     if args.issue_approval {
         let mut grant = Capabilities::default();
         grant.permissions.approve = true;
-        tickets.insert(uuid::Uuid::new_v4(), grant);
+        tickets.insert(uuid::Uuid::new_v4(), (grant, None));
     }
     for _ in 0..args.issue_chat {
         let key = uuid::Uuid::new_v4();
         let mut grant = Capabilities::default();
         grant.engine.insert(EngineCapability::ExternalChat);
-        tickets.insert(key, grant);
+        tickets.insert(key, (grant, None));
         println!("{key}");
     }
     for name in &args.issue_cycle {
@@ -78,8 +84,22 @@ fn run() -> anyhow::Result<()> {
             grant.permissions.apply = matches!(name.as_str(), "apply" | "approve+apply");
         }
         let key = uuid::Uuid::new_v4();
-        tickets.insert(key, grant);
+        tickets.insert(key, (grant, None));
         println!("{key}");
+    }
+    for (paths, write) in [(&args.issue_files, false), (&args.issue_edit, true)] {
+        for path in paths {
+            let root =
+                workspace::files::Root::open(path, &args.profile, transport.database_path())?;
+            let mut grant = Capabilities::default();
+            grant.engine.insert(EngineCapability::Files);
+            if write {
+                grant.engine.insert(EngineCapability::FileWrite);
+            }
+            let key = uuid::Uuid::new_v4();
+            tickets.insert(key, (grant, Some(root)));
+            println!("{key}");
+        }
     }
     let scope = args
         .chat_project

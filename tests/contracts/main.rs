@@ -13,6 +13,7 @@ use uuid::Uuid;
 mod acceptance;
 mod capabilities;
 mod cli;
+mod files;
 mod handshake;
 mod permissions;
 mod project;

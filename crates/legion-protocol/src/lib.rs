@@ -9,6 +9,7 @@ pub mod capabilities;
 pub mod chat;
 pub mod cycle;
 mod error;
+pub mod files;
 pub mod project;
 pub mod providers;
 use capabilities::Capabilities;
@@ -53,6 +54,10 @@ pub enum Command {
         requested: Capabilities,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         proof: Option<Uuid>,
+    },
+    Files {
+        project: Uuid,
+        operation: files::FileOp,
     },
     Memory {
         project: Uuid,
@@ -139,6 +144,20 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    Directory {
+        project: Uuid,
+        entries: Vec<files::Entry>,
+        more: bool,
+    },
+    Document {
+        project: Uuid,
+        text: String,
+        revision: String,
+    },
+    FileSaved {
+        project: Uuid,
+        revision: String,
+    },
     ProviderCheck {
         availability: providers::Availability,
     },

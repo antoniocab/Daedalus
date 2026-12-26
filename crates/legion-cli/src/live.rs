@@ -300,6 +300,52 @@ pub(super) fn dispatch(
     use legion_protocol::capabilities::{Capabilities, EngineCapability as Cap};
     let mut requested = Capabilities::default();
     requested.engine.insert(Cap::Workspace);
+    if let Action::Files(cmd) = action {
+        use legion_protocol::files::FileOp;
+        use std::io::{self, BufRead, IsTerminal, Read};
+        ensure!(
+            profile.is_some() && !io::stdin().is_terminal(),
+            "Usa --host-profile y pasa el permiso por stdin"
+        );
+        let mut input = io::stdin().lock();
+        let mut proof = String::new();
+        input.by_ref().take(64).read_line(&mut proof)?;
+        requested.engine.insert(Cap::Files);
+        let operation = match cmd {
+            Files::List { path, after } => FileOp::List { path, after },
+            Files::Read { path } => FileOp::Read { path },
+            Files::Save { path, revision } => {
+                requested.engine.insert(Cap::FileWrite);
+                let mut text = String::new();
+                input
+                    .take(legion_protocol::MAX_FRAME as u64 + 1)
+                    .read_to_string(&mut text)?;
+                ensure!(
+                    text.len() < legion_protocol::MAX_FRAME,
+                    "Texto demasiado largo"
+                );
+                FileOp::Save {
+                    path,
+                    revision,
+                    text,
+                }
+            }
+        };
+        let mut client =
+            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let project = client.project();
+        let reply = client.call(Command::Files { project, operation })?;
+        match &reply {
+            Reply::Directory { project: p, .. }
+            | Reply::Document { project: p, .. }
+            | Reply::FileSaved { project: p, .. }
+                if *p == project =>
+            {
+                return show(&reply);
+            }
+            _ => bail!("Respuesta de archivos incompatible"),
+        }
+    }
     if let Action::Cycle(cmd) = action {
         return crate::cycle::live(db, profile, root, cmd, requested);
     }
@@ -351,4 +397,23 @@ pub(super) fn dispatch(
         }
         _ => run(&mut client, action),
     }
+}
+
+#[derive(clap::Subcommand)]
+pub enum Files {
+    List {
+        #[arg(default_value = "")]
+        path: String,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    Read {
+        path: String,
+    },
+    /// El texto UTF-8 sigue a la primera línea del permiso en stdin
+    Save {
+        path: String,
+        #[arg(long)]
+        revision: String,
+    },
 }

@@ -17,6 +17,7 @@ clap.workspace = true
 legion-protocol = { path = "../legion-protocol" }
 
 [target.'cfg(unix)'.dependencies]
+sha2 = "0.10"
 rustix = { version = "1", features = ["process", "fs"] }
 
 [dev-dependencies]

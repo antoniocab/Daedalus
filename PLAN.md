@@ -598,6 +598,17 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | **D-021 · Herramientas y permisos** | Archivos, apertura externa, escritura segura, Git, terminal PTY o ConPTY, procesos y adaptador simulado de Computer Use. | Superar D-007 y D-008 sin mezclar proyectos. Comprobar que aplicar, preparar, confirmar y publicar son decisiones separadas. Denegar Computer Use produce cero acciones. Verificar cero telemetría con agentes simulados. |
 | **D-022 · Instancias y cuotas** | Ventanas de cinco horas y límites largos, concurrencia y reservas por cuenta. Requisito de la autonomía 24/7 opcional. Distinguir datos observados, estimados, caducados y desconocidos. | Dos instancias comparten una reserva y una tercera cuenta mantiene la suya. Pausar antes de agotar la reserva y comprobar que actualizar el contador no consume inferencias. |
 
+#### D-021 · Herramientas y permisos por proyecto
+
+| Entrega | Estado y criterio |
+|---|---|
+| D-021.1 · [Archivos locales](piloto/ARCHIVOS.md) | Motor y CLI en macOS. Listado paginado, lectura y guardado de textos pequeños. Permisos por raíz y sesión. Se comprueba la revisión antes de sustituir el archivo. Pruebas parciales de D-007 y D-008 con dos proyectos y un índice Git real. |
+| D-021.2 · Git de lectura | Pendiente. Estado, rama y diferencias del índice y de la copia de trabajo por separado, sin modificar el repositorio. |
+| D-021.3 · Operaciones Git | Pendiente. Preparar, retirar, confirmar y publicar con permisos independientes y confirmación de la revisión elegida. |
+| D-021.4 · Terminal y procesos | Pendiente. PTY o ConPTY por proyecto, salida acotada, cancelación y cierre de procesos hijos. |
+| D-021.5 · Acciones de escritorio | Pendiente. Abrir externamente, revelar y simular Computer Use. Denegar debe producir cero acciones. |
+| D-021.6 · Aceptación | Pendiente. Validar aislamiento y ausencia de telemetría en el motor. Completar D-007 y D-008 con el cliente común, incluidos borradores y pestañas. |
+
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
 ### Hitos de producto

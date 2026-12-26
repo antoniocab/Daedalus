@@ -123,6 +123,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-020.6 · [Active time budget](piloto/CICLO.md#d-0206).** Hosted cycles and `/goal` share one active clock across restarts and coordinator changes. Pauses cost nothing. Set `--time-budget 600` for ten minutes in total and optionally `--subtask-timeout 90` for each parallel group or targeted repair. Parallel workers count once. A crash can charge up to one extra second.
 
+**D-021.1 · [Local files](piloto/ARCHIVOS.md).** The macOS host and CLI support paged directory listings and small UTF-8 documents. Each session needs a ticket for one project root. Saving requires edit access and a matching revision. It leaves the Git index untouched.
+
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).
 
 **D-019.7 · Bounded retries.** Team cycles keep the confirmed plan when the executor needs to correct a patch. Malformed plans and edits can be retried within `--attempts`. Quota limits, exhausted context, timeouts, truncated output and malformed reviews stop the cycle. [Live handoff](piloto/CICLO.md#d-0197) from OpenCode Go to Qwen4 after Codex implemented the patch and the host restarted.
