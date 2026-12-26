@@ -128,6 +128,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-021.5 · [Acciones de escritorio](COMPUTER_USE.md#d-0215).** La CLI de macOS separa los permisos para abrir documentos y mostrarlos en Finder. Usa `--dry-run` para comprobar el destino sin lanzar aplicaciones. Computer Use solo actúa en un simulador de Reloj en memoria. Por defecto deniega la sesión. No captura la pantalla ni envía entradas reales.
 
+**D-022.1 · [Simulador de cuotas](piloto/CUOTAS.md).** Ejecuta `legion quota-simulate` con un escenario JSON por entrada estándar para probar reservas entre instancias con ventanas de cinco horas y semanales. Usa SQLite en memoria. Las llamadas reales aún funcionan de forma independiente.
+
 **D-021.6 · [Aceptación del motor](piloto/ACEPTACION.md).** Una prueba en macOS abre dos proyectos, interrumpe una respuesta simulada y comprueba que el reinicio recupera el trabajo sin duplicarlo. Verifica permisos por proyecto, Git, terminal y actividad IP saliente sin gastar cuota.
 
 **D-020.1 · Delegación automática.** Los ciclos de equipo del host empiezan en modo manual. Usa `cycle policy propose` para examinar las subtareas en `history ID` y autorizarlas con `cycle continue ID`. Para un encargo automático usa `--delegation auto`. Legion ejecuta en paralelo las ediciones independientes, ordena las que comparten archivo y verifica un único parche antes de la aprobación humana. El presupuesto inicial es de seis llamadas, incluidas planificación y revisión. [Comandos del host y pruebas sin red](piloto/CICLO.md#d-0201).

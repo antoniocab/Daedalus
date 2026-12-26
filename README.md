@@ -133,6 +133,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-021.5 · [Desktop actions](COMPUTER_USE.md#d-0215).** The macOS CLI has separate grants for opening a document and revealing an item in Finder. Use `--dry-run` to validate the target without launching anything. Computer Use runs only against an in-memory clock simulator. It defaults to denial and never captures the screen or sends real input.
 
+**D-022.1 · [Quota simulator](piloto/CUOTAS.md).** Run `legion quota-simulate` with a JSON scenario on stdin to test concurrent reservations across five-hour and weekly windows. It uses in-memory SQLite. Live agent calls are still independent of the simulator.
+
 **D-021.6 · [Engine acceptance](piloto/ACEPTACION.md).** A macOS test runs two projects side by side, interrupts a simulated reply and checks recovery without duplicate work. It checks project permissions, Git, terminal access and outbound IP activity without using provider credits.
 
 **D-020.1 · Automatic delegation.** Hosted team cycles start in manual mode. Set `cycle policy propose` to inspect the proposed tasks in `history ID` and authorize them with `cycle continue ID`. Use `--delegation auto` for one run. Legion schedules independent edits concurrently, serializes overlapping files and verifies one combined patch before human approval. The default budget is six model calls including planning and review. [Host commands and offline tests](piloto/CICLO.md#d-0201).

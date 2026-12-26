@@ -8,6 +8,7 @@ pub mod delegation;
 pub mod effort;
 mod pair;
 pub mod patch;
+pub mod quota;
 mod store;
 pub mod subtasks;
 pub use store::chat;

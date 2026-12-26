@@ -84,6 +84,8 @@ enum Action {
     Doctor,
     /// D-005 y D-006 en una base temporal, sin cuentas ni modelos externos
     RelayDemo,
+    /// Simula instancias y cuotas con un escenario JSON por stdin, sin usar modelos
+    QuotaSimulate,
     /// Capacidades e inventario local. Solo --versions ejecuta las CLI
     Providers {
         adapter: Option<String>,
@@ -320,6 +322,13 @@ fn main() -> Result<()> {
     if let Action::Autonomous(op) = cli.command {
         cli.command = op.action();
     }
+    if matches!(cli.command, Action::QuotaSimulate) {
+        use std::io::Read;
+        let mut data = Vec::new();
+        std::io::stdin().take(1_048_577).read_to_end(&mut data)?;
+        ensure!(data.len() <= 1_048_576, "Escenario demasiado grande");
+        return show(&legion::quota::simulate(serde_json::from_slice(&data)?)?);
+    }
     if matches!(cli.command, Action::RelayDemo) {
         return relay_demo::run();
     }
@@ -491,6 +500,7 @@ fn main() -> Result<()> {
         }
         Action::Backup(_)
         | Action::Providers { .. }
+        | Action::QuotaSimulate
         | Action::RelayDemo
         | Action::Doctor
         | Action::Discover(_)
