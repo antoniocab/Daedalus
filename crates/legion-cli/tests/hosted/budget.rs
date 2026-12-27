@@ -21,6 +21,7 @@ if sys.argv[1]=='app-server':
 msg=sys.stdin.read()
 if msg.startswith('Planifica'):
  record('plan')
+ if (p/'stall').exists():time.sleep(30)
  reply=dict(reason='clock',tasks=[dict(slot=0,task='Fix',files=['src/lib.rs'],after=[])])
 elif msg.startswith('Diagnostica'):
  record('diagnose')
@@ -60,12 +61,14 @@ fn boot(root: &Path) -> Host {
                 "--issue-instances",
             ])
             .arg(root.join("demo"))
+            .args(["--issue-instances"])
+            .arg(root.join("demo"))
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
     let proofs = BufReader::new(child.stdout.take().unwrap())
         .lines()
-        .take(3)
+        .take(4)
         .map(Result::unwrap)
         .collect();
     Host(child, proofs)
@@ -118,6 +121,9 @@ fn trial(case: &str) {
     if repair {
         fs::write(root.join("repair"), "").unwrap();
     }
+    if case == "crash" {
+        fs::write(root.join("stall"), "").unwrap();
+    }
     let h = boot(root);
     run(
         root,
@@ -162,6 +168,29 @@ fn trial(case: &str) {
         assert_ne!(last["state"], "failed", "{history}");
         last.clone()
     };
+    if case == "crash" {
+        wait(|| calls().contains("plan"));
+        drop(h);
+        fs::remove_file(root.join("stall")).unwrap();
+        let h = boot(root);
+        let entries: Value =
+            serde_json::from_str(&run(root, &h.1[2], &["instances", "list"])).unwrap();
+        let item = &entries[0];
+        assert_eq!(item["state"], "uncertain");
+        assert_eq!(calls().matches("plan").count(), 1);
+        let key = item["reservation"]
+            .as_str()
+            .expect("orphaned reservation cannot be reconciled");
+        let result: Value = serde_json::from_str(&run(
+            root,
+            &h.1[3],
+            &["instances", "reconcile", item["id"].as_str().unwrap(), key],
+        ))
+        .unwrap();
+        assert_eq!(result[0]["state"], "idle");
+        assert_eq!(calls().matches("plan").count(), 1);
+        return;
+    }
     wait(|| state().to_string().contains("Retry-After"));
     if repair {
         assert_eq!(calls(), "read\nplan\nimplement\ndiagnose\n429\n");
@@ -216,4 +245,10 @@ fn quota_cancel() {
 #[ignore = "Unix host, mock CLI and local Cargo checks"]
 fn quota_repair_without_repeating_diagnosis() {
     trial("repair")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI"]
+fn quota_reconcile_after_crash() {
+    trial("crash")
 }

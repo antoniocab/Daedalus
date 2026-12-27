@@ -401,7 +401,7 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 | D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
 | D-022.3 · [Lecturas y uso](piloto/CUOTAS.md#usage) | CLI y host con `/usage`, caché y actualización explícita por perfil. Codex verificado en vivo. Go y Claude probados con datos simulados. Las ventanas se separan de los turnos locales y los datos ausentes o caducados. |
 | D-022.4 · [Ejecución](piloto/CUOTAS.md#automatic) | Implementada para `/goal` con autorización por proyecto. Reservas por perfil, tres modos, pausa persistente y un reintento ante 429 con plazo explícito. Reinicio, cancelación y corrección probados con proveedor simulado. Chat y ciclos fijos conservan su comportamiento. |
-| D-022.5 · [Aceptación de cuotas](#aceptacion-cuotas) | Pendiente. Validar el flujo automático con proveedores reales, el consumo externo y el aislamiento de las reservas al cambiar de cuenta. |
+| D-022.5 · [Aceptación de cuotas](#aceptacion-cuotas) | En curso con simuladores. Falta validar el flujo automático con proveedores reales, el consumo externo y el aislamiento de las reservas al cambiar de cuenta. |
 
 **Objetivo.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
 
@@ -535,7 +535,7 @@ El parche D-010 ya está integrado. Los cambios parciales de esfuerzo se guardan
 
 **Antes de la interfaz principal** se validaron el relevo de tres proveedores en D-019.7 y la ejecución adaptativa en D-020.5. La ventana AppKit de D-017 se conserva para diagnóstico. El cliente compartido integrará los ciclos de D-020, las herramientas de D-021 y los presupuestos de D-022 antes de la primera alpha de escritorio.
 
-**Próximas entregas del motor en macOS.** Completar [D-022.5](#aceptacion-cuotas), [D-023](#cliente-legion) y [D-024](#aceptacion-legion), en ese orden. Durante este tramo se priorizan las pruebas y las correcciones necesarias para conectar el cliente compartido.
+**Próximas entregas del motor en macOS.** Validar [cuotas](#aceptacion-cuotas) y [recuperación](#recuperacion-cuotas), preparar el [host](#cliente-legion) y cerrar con [aceptación y auditoría](#aceptacion-legion). Durante este tramo se priorizan las pruebas y las correcciones necesarias para conectar el cliente compartido.
 
 #### D-017 · API local y distribución integrada · Diagnóstico validado en macOS
 
@@ -625,17 +625,40 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | D-021.6 · [Aceptación](piloto/ACEPTACION.md) | Motor y CLI verificados en macOS con dos proyectos, permisos, Git, PTY y caída durante el chat. Sin salidas IP observadas con Cabra. Pendientes los destinos de proveedores reales y la parte visual de D-007 y D-008 en el cliente común. |
 
 <a id="aceptacion-cuotas"></a>
-#### D-022.5 · Aceptación de cuotas
+#### D-022.5 · Reproducción de fallos y aceptación de cuotas
+
+Registrar la revisión probada, el resultado esperado y el observado. Separar defectos reproducibles, riesgos por medir y funciones ya previstas. Repetir la aceptación de perfiles después de D-022.6.
 
 D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta validar la gestión automática de `/goal` con cuentas reales. Registrar por proveedor qué se observó en vivo, qué se simuló y qué capacidades siguen sin poder verificarse.
 
 - [ ] Consultar `/usage` sin invocar un modelo. Ejecutar un objetivo con presupuesto acotado y comprobar la pausa y la reanudación sin forzar el agotamiento de la cuenta.
-- [ ] Hacer competir dos instancias de una cuenta por la última reserva disponible. Solo una puede obtenerla. Comprobar que un perfil autenticado independiente conserva su saldo.
+- [ ] Repetir con cuentas autenticadas la prueba local de la última reserva. En el ensayo simulado, dos proyectos comparten perfil y solo uno obtiene la plaza. Un tercer proyecto con otro adaptador conserva su saldo. Queda validar dos cuentas del mismo proveedor.
 - [ ] Generar consumo fuera de Legion y actualizar la lectura. Al cambiar de cuenta, invalidar los datos anteriores. Si el proveedor impide identificar la cuenta, indicar la limitación y suspender la ejecución automática hasta confirmar el perfil.
-- [ ] Repetir con reloj simulado el reinicio de la ventana corta mientras la larga sigue agotada. Verificar que la tarea espera y se reanuda una sola vez cuando ambas lo permiten.
+- [x] Repetir con reloj simulado el reinicio de la ventana corta mientras la larga sigue agotada. Verificar que la tarea espera y se reanuda una sola vez cuando ambas lo permiten. Cubierto por `first_use_does_not_refill_the_week` y `quota_restart_once`.
+
+<a id="recuperacion-cuotas"></a>
+#### D-022.6 · SQLite, reservas y recuperación
+
+- [x] Reproducir la caída durante una llamada y permitir que el operador [reconcilie la reserva](piloto/CUOTAS.md#reconciliar) sin reenviar la tarea ni devolver saldo sin evidencia. Rechazar claves antiguas y reservas activas.
+- [x] Registrar un límite antes de la primera lectura de cuota sin depender de una consulta previa a la caché.
+- [ ] Consolidar las tablas creadas bajo demanda en migraciones versionadas. Probar catálogos nuevos, parciales y existentes con copia y restauración. Medir contención y durabilidad antes de cambiar el modo de diario de SQLite.
+- [ ] Separar identidad de cuenta y configuración del adaptador cuando el proveedor lo admita. Validar la independencia de ventanas, los cambios de cuenta y la retención del historial.
+- [ ] Probar la pausa justo antes de la revisión y una caída tras continuar un objetivo. Conservar el trabajo verificable y pedir intervención cuando el efecto anterior sea incierto.
 
 <a id="cliente-legion"></a>
 #### D-023 · Preparación de Legion para el cliente de escritorio
+
+##### D-023.0 · Separación de CLI, ejecución y host
+
+- [ ] Extraer la ejecución compartida y los adaptadores de la CLI. Conservar el aislamiento del proceso trabajador. Probar que el host atiende chat y ciclos sin instalar la CLI de usuario.
+- [ ] Comparar el contrato de ambos clientes con los mismos casos de contexto, memoria, errores, duplicados y cancelación.
+
+##### D-023.1 · Concurrencia entre proyectos
+
+- [ ] Medir la latencia del proyecto B mientras A ejecuta Git o inspecciona proveedores. Sacar las operaciones lentas del bloqueo común y volver a validar las revisiones antes de escribir.
+- [ ] Probar saturación, desconexión y fallo de un trabajador. Comprobar que se informa al cliente y los demás proyectos siguen respondiendo.
+
+##### D-023.2 · Cliente persistente y permisos dinámicos
 
 Usar el cliente de diagnóstico para validar el protocolo antes de construir la interfaz compartida. El host conserva la propiedad de SQLite y de la cola.
 
@@ -654,7 +677,12 @@ Ejecutar en macOS un ensayo reproducible con dos proyectos simultáneos y provee
 - [ ] Auditar conexiones y registros. Con agentes simulados, verificar cero tráfico externo. Con proveedores reales, justificar los destinos observados y comprobar que Legion no envía telemetría.
 - [ ] Medir memoria, CPU, procesos y descriptores durante ejecuciones repetidas. Documentar la duración, comparar con el reposo inicial e investigar cualquier crecimiento sostenido o proceso huérfano.
 
-**Cierre propuesto.** Mantener Legion en `0.1.0-dev` hasta revisar las evidencias de las tres entregas. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para el motor y comenzar M3 con la interfaz unificada en macOS. La primera alpha de escritorio tendrá su propia aceptación.
+#### D-024.1 · Segunda auditoría independiente
+
+- [ ] Revisar el commit candidato y repetir los casos de regresión. Documentar para cada hallazgo si está corregido, descartado con evidencia o pendiente, con su impacto y entrega prevista.
+- [ ] Resolver los bloqueos de integridad, privacidad, aislamiento y recuperación antes de iniciar la interfaz. Registrar qué pruebas requieren otros sistemas o proveedores.
+
+**Cierre propuesto.** Mantener Legion en `0.1.0-dev` hasta revisar las evidencias hasta D-024.1. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para el motor y comenzar M3 con la interfaz unificada en macOS. La primera alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 

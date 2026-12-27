@@ -371,7 +371,13 @@ fn has_ledger(db: &Connection) -> Result<bool> {
         .exists([])?)
 }
 
-pub(crate) fn pending(db: &Connection, pool: &Pool, id: uuid::Uuid) -> Result<Option<bool>> {
+pub(crate) struct Pending {
+    pub uncertain: bool,
+    pub key: String,
+    pub cost: u16,
+    pub project: String,
+}
+pub(crate) fn pending(db: &Connection, pool: &Pool, id: uuid::Uuid) -> Result<Option<Pending>> {
     if !has_ledger(db)? {
         return Ok(None);
     }
@@ -389,7 +395,12 @@ pub(crate) fn pending(db: &Connection, pool: &Pool, id: uuid::Uuid) -> Result<Op
         .calls
         .values()
         .find(|c| c.finished.is_none() && c.request.instance.id == id)
-        .map(|c| c.uncertain))
+        .map(|c| Pending {
+            uncertain: c.uncertain,
+            key: c.request.key.clone(),
+            cost: c.request.cost,
+            project: c.request.instance.project.clone(),
+        }))
 }
 
 // Called once when the host acquires its catalog. Retain the full debit until

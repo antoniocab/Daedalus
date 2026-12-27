@@ -40,6 +40,7 @@ impl Store {
     }
     pub fn throttle_profile(&mut self, profile: Uuid, until: u64) -> Result<()> {
         self.schedule()?;
+        self.ensure_usage_cache()?;
         let tx = self.db.transaction()?;
         tx.execute("INSERT INTO quota_cooldown VALUES(?,?) ON CONFLICT(profile) DO UPDATE SET until_utc=max(until_utc,excluded.until_utc)",params![profile.to_string(),until])?;
         tx.execute(
@@ -260,7 +261,7 @@ impl Store {
         Ok(())
     }
 }
-fn unix_time() -> Result<u64> {
+pub(super) fn unix_time() -> Result<u64> {
     Ok(std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs())
@@ -268,6 +269,93 @@ fn unix_time() -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn last_allowance_is_shared_across_projects_but_not_profiles() -> Result<()> {
+        use crate::quota::{Instance, Priority, Source};
+        use std::sync::{Barrier, Mutex};
+        let d = tempfile::tempdir()?;
+        let mut s = Store::open_catalog(&d.path().join("db"))?;
+        let mut jobs = Vec::new();
+        for (alias, adapter) in [("a", "mock"), ("b", "mock"), ("c", "other")] {
+            let path = d.path().join(alias);
+            std::fs::create_dir(&path)?;
+            let project = s.register_project(&path)?;
+            assert!(s.select_project(project)?);
+            s.register_instance(alias, adapter, "{}", None)?;
+            let binding = s.bindings()?.pop().unwrap();
+            let goal = s.claim_host_cycle("test", alias)?.0.id;
+            jobs.push((project, goal, binding));
+        }
+        assert_eq!(jobs[0].2.pool(), jobs[1].2.pool());
+        assert_ne!(jobs[0].2.pool(), jobs[2].2.pool());
+        let now = unix_time()?;
+        let owner = &Mutex::new(s);
+        let start = &Barrier::new(jobs.len());
+        let results = std::thread::scope(|scope| {
+            let threads: Vec<_> = jobs
+                .into_iter()
+                .map(|(project, goal, b)| {
+                    scope.spawn(move || -> Result<_> {
+                        let request = Request {
+                            key: Uuid::new_v4().to_string(),
+                            cost: 100,
+                            priority: Priority::Important,
+                            instance: Instance {
+                                id: b.id.to_string(),
+                                project: project.to_string(),
+                                role: "executor".into(),
+                                model: "mock".into(),
+                            },
+                        };
+                        let window = Window {
+                            observed_at: now,
+                            ttl: 300,
+                            used: 8900,
+                            reset_at: now + 18000,
+                            duration: 18000,
+                            source: Source::Observed,
+                        };
+                        start.wait();
+                        let mut s = owner.lock().unwrap();
+                        assert!(s.select_project(project)?);
+                        let result = s.admit_call(
+                            goal,
+                            &b.pool(),
+                            request,
+                            window,
+                            Policy::default(),
+                            false,
+                        )?;
+                        assert_eq!(
+                            s.quota_calls(goal)?,
+                            usize::from(result == Decision::Granted)
+                        );
+                        Ok(result)
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Result<Vec<_>>>()
+        })?;
+        assert!(results[..2].contains(&Decision::Granted));
+        assert!(results[..2].contains(&Decision::Protected));
+        assert_eq!(results[2], Decision::Granted);
+        Ok(())
+    }
+
+    #[test]
+    fn throttle_before_first_snapshot() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let mut s = Store::open(&d.path().join("db"), d.path())?;
+        s.register_instance("a", "codex", "{}", None)?;
+        let profile = s.bindings()?[0].profile;
+        s.throttle_profile(profile, 300)?;
+        assert_eq!(s.cooldown(profile)?, Some(300));
+        assert!(s.usage_cache(profile)?.is_none());
+        Ok(())
+    }
     #[test]
     fn held_wait_survives_restart_and_duplicate_ticks_are_inert() -> Result<()> {
         let d = tempfile::tempdir()?;

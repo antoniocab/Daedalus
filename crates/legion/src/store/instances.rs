@@ -111,7 +111,39 @@ impl Store {
         Ok(())
     }
     pub fn instance_charge(&self, binding: &Binding) -> Result<Option<bool>> {
-        quota::pending(&self.db, &binding.pool(), binding.id)
+        Ok(self.reservation(binding)?.map(|(uncertain, _)| uncertain))
+    }
+    pub fn reservation(&self, binding: &Binding) -> Result<Option<(bool, String)>> {
+        Ok(quota::pending(&self.db, &binding.pool(), binding.id)?.map(|c| (c.uncertain, c.key)))
+    }
+    // Never replay an interrupted call or refund an unknown charge. The instance
+    // and reservation must still match the operator's observation after restart.
+    pub fn reconcile_reservation(&mut self, id: Uuid, reservation: Uuid) -> Result<()> {
+        let binding = self
+            .bindings()?
+            .into_iter()
+            .find(|b| b.id == id)
+            .ok_or(GoalError::Missing)?;
+        let pool = binding.pool();
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let call = quota::pending(&tx, &pool, id)?.ok_or(GoalError::Conflict)?;
+        ensure!(
+            call.uncertain && call.project == self.project && call.key == reservation.to_string(),
+            GoalError::Conflict
+        );
+        quota::apply_in(
+            &tx,
+            &pool,
+            super::schedule::unix_time()?,
+            quota::Action::Finish {
+                key: call.key,
+                actual: call.cost,
+            },
+        )?;
+        tx.commit()?;
+        Ok(())
     }
     pub fn recover_reservations(&mut self) -> Result<()> {
         quota::recover(&mut self.db)
@@ -130,17 +162,19 @@ mod tests {
         store.register_instance("worker", "mock", "{}", None)?;
         let b = store.bindings()?.pop().unwrap();
         let pool = b.pool();
+        let key = Uuid::new_v4();
+        let now = crate::store::schedule::unix_time()?;
         quota::apply(
             &mut store.db,
             &pool,
-            1,
+            now,
             Action::Refresh {
                 name: "5h".into(),
                 window: Window {
-                    observed_at: 1,
+                    observed_at: now,
                     ttl: 100,
                     used: 5000,
-                    reset_at: 18001,
+                    reset_at: now + 18000,
                     duration: 18000,
                     source: Source::Observed,
                 },
@@ -148,7 +182,7 @@ mod tests {
         )?;
         let request = || Action::Reserve {
             request: Request {
-                key: "one".into(),
+                key: key.to_string(),
                 cost: 500,
                 priority: Priority::Important,
                 instance: Instance {
@@ -161,28 +195,32 @@ mod tests {
         };
         let op = request();
         assert_eq!(
-            quota::apply(&mut store.db, &pool, 1, op)?.decision,
+            quota::apply(&mut store.db, &pool, now, op)?.decision,
             Decision::Granted
         );
         assert_eq!(store.instance_charge(&b)?, Some(false));
+        assert!(store.reconcile_reservation(b.id, key).is_err());
         drop(store);
         let mut store = Store::open(&path, dir.path())?;
         store.recover_reservations()?;
         assert_eq!(store.instance_charge(&b)?, Some(true));
         assert!(store.remove_instance(b.id).is_err());
         assert_eq!(
-            quota::apply(&mut store.db, &pool, 2, Action::Status)?.available,
+            quota::apply(&mut store.db, &pool, now, Action::Status)?.available,
             Some(4500)
         );
-        quota::apply(
+        assert!(store.reconcile_reservation(b.id, Uuid::new_v4()).is_err());
+        assert!(store.reconcile_reservation(Uuid::new_v4(), key).is_err());
+        store.reconcile_reservation(b.id, key)?;
+        assert!(store.reconcile_reservation(b.id, key).is_err());
+        let report = quota::apply(
             &mut store.db,
             &pool,
-            2,
-            Action::Finish {
-                key: "one".into(),
-                actual: 400,
-            },
+            crate::store::schedule::unix_time()?,
+            Action::Status,
         )?;
+        assert_eq!(report.active, 0);
+        assert_eq!(report.available, Some(4500));
         store.remove_instance(b.id)?;
         assert!(store.bindings()?.is_empty());
         Ok(())

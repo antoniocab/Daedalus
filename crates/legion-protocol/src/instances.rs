@@ -13,6 +13,11 @@ pub enum Operation {
         thread: Option<Uuid>,
     },
     List,
+    /// Confirm an interrupted call has stopped. Retain its full estimated debit.
+    Reconcile {
+        id: Uuid,
+        reservation: Uuid,
+    },
     Remove {
         id: Uuid,
     },
@@ -27,6 +32,8 @@ pub struct Entry {
     pub target: Probe,
     pub availability: Availability,
     pub state: State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reservation: Option<Uuid>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

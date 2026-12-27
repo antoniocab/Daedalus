@@ -22,6 +22,11 @@ pub enum Cmd {
         #[arg(long)]
         thread: Option<Uuid>,
     },
+    /// Confirm an interrupted call has stopped. Retain its full estimated debit.
+    Reconcile {
+        id: Uuid,
+        reservation: Uuid,
+    },
     Remove {
         id: Uuid,
     },
@@ -29,6 +34,7 @@ pub enum Cmd {
 impl Cmd {
     pub fn operation(self) -> Result<Operation> {
         Ok(match self {
+            Self::Reconcile { id, reservation } => Operation::Reconcile { id, reservation },
             Self::List => Operation::List,
             Self::Remove { id } => Operation::Remove { id },
             Self::Register {

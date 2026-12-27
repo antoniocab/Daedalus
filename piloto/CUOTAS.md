@@ -62,6 +62,14 @@ El permiso permite gestionar el registro de esa raíz. La ejecución de agentes 
 - El host puede autorizar nombres concretos con `LEGION_CODEX_PROFILES=small,review` antes de arrancar. Para `--config-profile small` comprueba que existe el archivo regular `$CODEX_HOME/small.config.toml`, con `$HOME/.codex` como directorio predeterminado. No lee el contenido. Si se retira la autorización o el archivo, la instancia queda como `unavailable`. Los nombres de configuración comparten cuota.
 - `located` indica que se ha encontrado el ejecutable. El registro no verifica el inicio de sesión, la identidad de la cuenta, la validez del modelo ni el saldo. No cambia la cuenta activa ni inicia procesos de agentes. Dos catálogos independientes todavía no coordinan reservas.
 - Las reservas abiertas se marcan como inciertas al recuperar el catálogo. Se conserva el débito y se bloquea la retirada de la instancia hasta que el motor reciba un cierre fiable. No hay liberación por tiempo transcurrido.
+
+<a id="reconciliar"></a>
+### Reconciliar una reserva tras una caída
+
+Con el mismo perfil y proyecto, usa dos permisos de instancias y la función anterior. Ejecuta `daedalus_instances list`. Si el estado es `uncertain`, comprueba que la llamada anterior ya terminó y revisa el resultado antes de continuar. Si aún puede estar activa, mantén la reserva.
+
+Copia los valores `id` y `reservation` de esa entrada en `daedalus_instances reconcile ID RESERVATION`. La confirmación libera la plaza de ejecución y mantiene íntegro el coste estimado hasta que una lectura posterior lo cubra. No reenvía la petición ni aprueba el parche. El host rechaza una reserva activa, una clave diferente o una confirmación repetida.
+
 - Se conservan hasta 128 solicitudes detalladas por grupo. Si se llena, el planificador responde `busy` hasta que nuevas lecturas cubran los cargos terminados en todas las ventanas. Cada cargo compactado conserva una clave en SQLite para rechazar repeticiones. Esa tabla de claves puede crecer con el uso.
 
 Para repetir la prueba con dos proyectos temporales y un reinicio del host tras compilar, ejecuta `cargo test --locked -p legion-host --test contracts -- instances:: --ignored`.

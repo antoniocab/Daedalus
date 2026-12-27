@@ -69,6 +69,9 @@ impl Workspace {
                         )?;
                     }
                     Operation::List => {}
+                    Operation::Reconcile { id, reservation } => {
+                        store.reconcile_reservation(id, reservation)?
+                    }
                     Operation::Remove { id } => store.remove_instance(id)?,
                 }
                 let mut entries = Vec::new();
@@ -76,9 +79,13 @@ impl Workspace {
                     let (target, config_profile): (_, Option<String>) =
                         serde_json::from_str(&b.spec)?;
                     let availability = legion_host::adapters::inspect(&target)?;
-                    let state = match store.instance_charge(&b)? {
-                        Some(true) => State::Uncertain,
-                        Some(false) => State::Reserved,
+                    let mut reservation = None;
+                    let state = match store.reservation(&b)? {
+                        Some((true, key)) => {
+                            reservation = Some(key.parse()?);
+                            State::Uncertain
+                        }
+                        Some((false, _)) => State::Reserved,
                         None => {
                             if let Some(id) = b.thread
                                 && store.thread_info(id)?.is_none()
@@ -104,6 +111,7 @@ impl Workspace {
                         target,
                         availability,
                         state,
+                        reservation,
                     });
                 }
                 Ok(Reply::Instances { project, entries })

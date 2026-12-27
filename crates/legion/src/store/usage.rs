@@ -41,10 +41,14 @@ impl Store {
             )
             .optional()?)
     }
+    pub(super) fn ensure_usage_cache(&self) -> Result<()> {
+        self.db.execute_batch("CREATE TABLE IF NOT EXISTS usage_cache(profile TEXT PRIMARY KEY REFERENCES runtime_profiles(id),snapshot TEXT NOT NULL,failed INTEGER NOT NULL)")?;
+        Ok(())
+    }
     // Only the owner writes normalized data. A failed refresh invalidates the
     // old reading without moving its timestamp or replacing it with zero.
     pub fn record_usage(&mut self, profile: Uuid, snapshot: Option<&str>) -> Result<()> {
-        self.db.execute_batch("CREATE TABLE IF NOT EXISTS usage_cache(profile TEXT PRIMARY KEY REFERENCES runtime_profiles(id),snapshot TEXT NOT NULL,failed INTEGER NOT NULL)")?;
+        self.ensure_usage_cache()?;
         if let Some(data) = snapshot {
             self.db.execute("INSERT INTO usage_cache VALUES(?,?,0) ON CONFLICT(profile) DO UPDATE SET snapshot=excluded.snapshot,failed=0",params![profile.to_string(),data])?;
         } else {
