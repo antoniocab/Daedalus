@@ -228,3 +228,18 @@ En un ciclo de equipo del host sin `--reviewer`, pide `cycle pause ID` mientras 
 Usa `cycle switch ID --coordinator claude/sonnet --share-diff` para encargar la revisión final a un tercer miembro autorizado como coordinador y revisor. Sustituye el ejemplo por un modelo disponible. Tanto `pause` como `switch` y `cancel` necesitan su propia credencial `run` por stdin y el mismo perfil. El cambio solo vale para ese ciclo. En IPC son acciones `pause` con `goal` y `switch` con `goal`, `coordinator` y `share_diff`.
 
 El host vuelve a comprobar la base y registra el envío antes de llamar al proveedor. El paquete contiene objetivo, diff con contexto y resumen de pruebas, hasta 64 KiB. La tabla local `cycle_checkpoints` queda fuera de las exportaciones portables. Una caída tras autorizar el envío marca la revisión incierta como fallida y bloquea la repetición. Una revisión favorable deja el ciclo en `review` para decisión humana. El relevo nunca concede permisos de aprobación ni de escritorio.
+
+<a id="concurrencia"></a>
+## D-023.1 · Concurrencia entre proyectos
+
+El host sigue siendo propietario del catálogo SQLite. Toma una instantánea del estado necesario, libera el bloqueo durante la inspección de herramientas y las operaciones de Git, y comprueba el estado al volver. Para aplicar un parche valida la propuesta aprobada, registra la intención en una transacción, vuelve a comprobar la base al escribir y verifica el resultado antes de registrar la aplicación. Una caída con resultado incierto conserva la intención para su reconciliación.
+
+El host admite hasta cuatro operaciones simultáneas por proyecto y dieciséis en total en el grupo de chat, ciclos, inspección de instancias y Git. Un ciclo ocupa una plaza aunque delegue varias subtareas. La saturación devuelve `profile_busy`. Las escrituras de archivos, Git y parches comparten una exclusión por proyecto y una colisión devuelve `task_conflict`. Las consultas de historial y las cancelaciones siguen disponibles. Si se ha consumido un permiso de un solo uso, hay que renovarlo antes de reintentar.
+
+La prueba local mide la creación de un objetivo en B dentro del host mientras se retiene una inspección en A hasta dos segundos. El criterio es que B responda en menos de un segundo. La prueba de contrato desconecta a cuatro clientes, verifica que otro proyecto termina su respuesta, provoca el fallo de los trabajadores simulados y reintenta el turno rechazado.
+
+```sh
+cargo test --locked -p legion-host --bin legion-host slow_probe -- --nocapture
+cargo test --locked -p legion-host --test contracts saturated_project -- --ignored
+cargo test --locked -p legion --lib store::cycles
+```

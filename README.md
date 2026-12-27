@@ -137,6 +137,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-023.0 · Standalone host.** The macOS diagnostic app bundles only `legion-host`. It runs chat and cycle workers in separate processes using [legion-runtime](crates/legion-runtime/src/lib.rs). [legion-client](crates/legion-client/src/lib.rs) provides local IPC and profile locking. The optional CLI still handles offline administration. Provider tools must be available to the host.
 
+**D-023.1 · [Project concurrency](piloto/IPC.md#concurrencia).** The host bounds concurrent work per project. Provider inspection and Git patch checks release the catalog lock so another project can keep working. The host checks approval and the file base again before applying changes.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
 **D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.

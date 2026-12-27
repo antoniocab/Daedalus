@@ -658,8 +658,8 @@ D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta va
 
 ##### D-023.1 · Concurrencia entre proyectos
 
-- [ ] Medir la latencia del proyecto B mientras A ejecuta Git o inspecciona proveedores. Sacar las operaciones lentas del bloqueo común y volver a validar las revisiones antes de escribir.
-- [ ] Probar saturación, desconexión y fallo de un trabajador. Comprobar que se informa al cliente y los demás proyectos siguen respondiendo.
+- [x] Medir la creación de un objetivo en B mientras A inspecciona un proveedor simulado. Las comprobaciones de proveedores, la preparación de parches y el cálculo de la base de Git en ciclos activos se realizan fuera del bloqueo del catálogo. Se vuelven a validar las revisiones antes de escribir.
+- [x] Probar saturación, desconexión y fallo de cuatro trabajadores. B termina su turno y A recibe un error recuperable y puede reintentar. Ver [pruebas y límites](piloto/IPC.md#concurrencia).
 
 ##### D-023.2 · Cliente persistente y permisos dinámicos
 

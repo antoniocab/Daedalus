@@ -85,7 +85,7 @@ impl Workspace {
                     revision,
                 } => {
                     // Serialize competing saves, without holding the SQLite mutex.
-                    let _guard = self.saves.lock().map_err(|_| StorageError)?;
+                    let _guard = self.writes.write(project)?;
                     document(root, project, &path, Some((text, revision)))
                 }
             }

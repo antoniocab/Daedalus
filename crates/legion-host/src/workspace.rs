@@ -5,6 +5,7 @@ pub(crate) mod files;
 pub(crate) mod git;
 mod instances;
 mod project;
+mod slots;
 pub(crate) mod terminal;
 mod usage;
 mod worker;
@@ -23,9 +24,9 @@ pub struct Workspace {
     path: PathBuf,
     store: Mutex<Option<Store>>,
     active: Mutex<Active>,
-    saves: Mutex<()>,
+    workers: Arc<slots::Slots>,
     refreshing: Mutex<()>,
-    git_writes: Mutex<std::collections::HashSet<Uuid>>,
+    writes: Arc<slots::Slots>,
     chat_changed: std::sync::Condvar,
     cabra_delay: std::time::Duration,
 }
@@ -37,9 +38,9 @@ impl Workspace {
             path,
             store: Mutex::new(None),
             active: Mutex::default(),
-            saves: Mutex::default(),
+            workers: Arc::default(),
             refreshing: Mutex::default(),
-            git_writes: Mutex::default(),
+            writes: Arc::default(),
             chat_changed: std::sync::Condvar::new(),
             cabra_delay,
         }

@@ -85,85 +85,37 @@ impl Workspace {
         if !allowed {
             return Reply::error(ErrorCode::PermissionDenied);
         }
+        match op {
+            CycleOp::Apply { goal, token } => {
+                return self
+                    .apply_patch(project, goal, &token)
+                    .unwrap_or_else(failure);
+            }
+            CycleOp::Run { job } => return self.start(project, *job).unwrap_or_else(failure),
+            CycleOp::Continue { goal } => {
+                return self.resume(project, goal).unwrap_or_else(failure);
+            }
+            CycleOp::Switch {
+                goal,
+                coordinator,
+                share_diff,
+            } => {
+                return self
+                    .switch(project, goal, coordinator, share_diff)
+                    .unwrap_or_else(failure);
+            }
+            _ => {}
+        }
         self.with_store(|store| {
             select(store, project)?;
             match op {
                 CycleOp::Policy { mode } => store.set_delegation_policy(&mode)?,
-                CycleOp::Continue { goal } => {
-                    let (job, mode, policy): (Job, Mode, legion::effort::Policy) =
-                        serde_json::from_str(&store.cycle_label(goal, State::Paused)?)?;
-                    ensure!(
-                        unchanged(store, &job, &mode)? && store.effort_policy()? == policy,
-                        ErrorCode::InvalidRequest
-                    );
-                    self.managed(store, &job)?;
-                    if job.quota.is_some() && store.quota_control(goal, false)? {
-                        return Ok(Reply::Accepted { duplicate: false });
-                    }
-                    validate_split(&job, &mode)?;
-                    legion_runtime::adapters::cycle(
-                        &mode,
-                        job.coordinator_model.as_deref(),
-                        job.worker.as_deref(),
-                        job.worker_model.as_deref(),
-                    )?;
-                    let stage = store.staged_cycle(goal)?;
-                    let root = store.cycle_root()?;
-                    ensure!(
-                        legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)?
-                            == stage.base,
-                        ErrorCode::InvalidRequest
-                    );
-                    let input = serde_json::to_vec(&(
-                        root,
-                        &job,
-                        mode,
-                        policy,
-                        Vec::<legion::Fact>::new(),
-                        stage,
-                    ))?;
-                    store.continue_cycle(goal, job.autonomous)?;
-                    self.launch(store, project, goal, input, &job)?;
-                }
-                CycleOp::Run { job } => return self.start(store, project, *job),
                 CycleOp::Pause { goal } => {
                     if store.quota_control(goal, true)? {
                         return Ok(Reply::Accepted { duplicate: false });
                     }
                     team_job(store, goal, State::Running)?;
                     store.pause_before_review(goal)?;
-                }
-                CycleOp::Switch {
-                    goal,
-                    coordinator,
-                    share_diff,
-                } => {
-                    let (job, mode) = team_job(store, goal, State::Paused)?;
-                    ensure!(unchanged(store, &job, &mode)?, ErrorCode::InvalidRequest);
-                    let point = store.paused_cycle(goal)?;
-                    ensure!(
-                        !job.agents.iter().any(|a| a.split_once('/').map(|x| x.0)
-                            == coordinator.split_once('/').map(|x| x.0)),
-                        ErrorCode::PermissionDenied
-                    );
-                    let route = legion_runtime::relay::replacement(
-                        &mode,
-                        &point.worker,
-                        &coordinator,
-                        share_diff,
-                    )?;
-                    let r = &point.receipt;
-                    route.packet(
-                        &r.task,
-                        &legion::cycle::Checked {
-                            diff: r.result.diff.clone(),
-                            evidence: r.result.evidence.clone(),
-                        },
-                    )?;
-                    legion::patch::expected(&store.cycle_root()?, r)?;
-                    let input = serde_json::to_vec(&(point, mode, &coordinator))?;
-                    store.resume_review(goal, &coordinator)?;
-                    self.launch(store, project, goal, input, &job)?;
                 }
                 CycleOp::Cancel { goal } => {
                     let active = self.active.lock().map_err(|_| ErrorCode::StorageError)?;
@@ -192,7 +144,10 @@ impl Workspace {
                     });
                 }
                 CycleOp::Approve { goal, token } => store.approve_receipt(goal, &token)?,
-                CycleOp::Apply { goal, token } => store.apply_receipt(goal, &token)?,
+                CycleOp::Apply { .. }
+                | CycleOp::Continue { .. }
+                | CycleOp::Switch { .. }
+                | CycleOp::Run { .. } => unreachable!(),
                 CycleOp::Reject { goal } => store.decide_cycle(goal, false, |_| Ok(()))?,
             }
             Ok(Reply::Accepted { duplicate: false })
@@ -200,7 +155,134 @@ impl Workspace {
         .unwrap_or_else(failure)
     }
 
-    fn start(self: &Arc<Self>, store: &mut Store, project: Uuid, mut job: Job) -> Result<Reply> {
+    fn project_store<T>(
+        &self,
+        project: Uuid,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+    ) -> Result<T> {
+        self.with_store(|store| {
+            select(store, project)?;
+            work(store)
+        })
+    }
+    fn apply_patch(&self, project: Uuid, goal: i64, token: &str) -> Result<Reply> {
+        let _slot = self.workers.worker(project)?;
+        let _write = self.writes.write(project)?;
+        let pending = self.project_store(project, |store| store.pending_patch(goal, token))?;
+        let checked = pending.check()?;
+        let claimed = self.project_store(project, |store| store.claim_patch(checked))?;
+        let applied = claimed.execute()?;
+        self.project_store(project, |store| store.finish_patch(applied))?;
+        Ok(Reply::Accepted { duplicate: false })
+    }
+
+    fn resume(self: &Arc<Self>, project: Uuid, goal: i64) -> Result<Reply> {
+        let permit = self.workers.worker(project)?;
+        let _write = self.writes.write(project)?;
+        let state = self.project_store(project, |store| {
+            let (job, mode, policy): (Job, Mode, legion::effort::Policy) =
+                serde_json::from_str(&store.cycle_label(goal, State::Paused)?)?;
+            ensure!(
+                unchanged(store, &job, &mode)? && store.effort_policy()? == policy,
+                ErrorCode::InvalidRequest
+            );
+            self.managed(store, &job)?;
+            if job.quota.is_some() && store.quota_control(goal, false)? {
+                return Ok(None);
+            }
+            Ok(Some((
+                job,
+                mode,
+                policy,
+                store.staged_cycle(goal)?,
+                store.cycle_root()?,
+            )))
+        })?;
+        let Some((job, mode, policy, stage, root)) = state else {
+            return Ok(Reply::Accepted { duplicate: false });
+        };
+        validate_split(&job, &mode)?;
+        legion_runtime::adapters::cycle(
+            &mode,
+            job.coordinator_model.as_deref(),
+            job.worker.as_deref(),
+            job.worker_model.as_deref(),
+        )?;
+
+        ensure!(
+            legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)? == stage.base,
+            ErrorCode::InvalidRequest
+        );
+        let input = serde_json::to_vec(&(
+            &root,
+            &job,
+            &mode,
+            &policy,
+            Vec::<legion::Fact>::new(),
+            &stage,
+        ))?;
+
+        self.project_store(project, |store| {
+            ensure!(
+                unchanged(store, &job, &mode)?
+                    && store.effort_policy()? == policy
+                    && store.cycle_root()? == root
+                    && serde_json::to_vec(&store.staged_cycle(goal)?)?
+                        == serde_json::to_vec(&stage)?,
+                ErrorCode::InvalidRequest
+            );
+            store.continue_cycle(goal, job.autonomous)?;
+            self.launch(store, project, goal, input, &job, permit)?;
+            Ok(Reply::Accepted { duplicate: false })
+        })
+    }
+    fn switch(
+        self: &Arc<Self>,
+        project: Uuid,
+        goal: i64,
+        coordinator: String,
+        share_diff: bool,
+    ) -> Result<Reply> {
+        let permit = self.workers.worker(project)?;
+        let _write = self.writes.write(project)?;
+        let (job, mode, point, root) = self.project_store(project, |store| {
+            let (job, mode) = team_job(store, goal, State::Paused)?;
+            ensure!(unchanged(store, &job, &mode)?, ErrorCode::InvalidRequest);
+            Ok((job, mode, store.paused_cycle(goal)?, store.cycle_root()?))
+        })?;
+        ensure!(
+                        !job.agents.iter().any(|a| a.split_once('/').map(|x| x.0)
+                            == coordinator.split_once('/').map(|x| x.0)),
+                        ErrorCode::PermissionDenied
+                    );
+        let route =
+            legion_runtime::relay::replacement(&mode, &point.worker, &coordinator, share_diff)?;
+        let r = &point.receipt;
+        route.packet(
+            &r.task,
+            &legion::cycle::Checked {
+                diff: r.result.diff.clone(),
+                evidence: r.result.evidence.clone(),
+            },
+        )?;
+        legion::patch::expected(&root, r)?;
+        let input = serde_json::to_vec(&(&point, &mode, &coordinator))?;
+
+        self.project_store(project, |store| {
+            ensure!(
+                unchanged(store, &job, &mode)?
+                    && store.cycle_root()? == root
+                    && serde_json::to_vec(&store.paused_cycle(goal)?)?
+                        == serde_json::to_vec(&point)?,
+                ErrorCode::InvalidRequest
+            );
+            store.resume_review(goal, &coordinator)?;
+            self.launch(store, project, goal, input, &job, permit)?;
+            Ok(Reply::Accepted { duplicate: false })
+        })
+    }
+
+    fn start(self: &Arc<Self>, project: Uuid, mut job: Job) -> Result<Reply> {
         ensure!(
             !job.key.trim().is_empty()
                 && !job.task.trim().is_empty()
@@ -219,14 +301,23 @@ impl Workspace {
                 ),
             ErrorCode::InvalidRequest
         );
-        self.managed(store, &job)?;
-        let mode = legion_runtime::routing::task_mode(
-            store.mode()?.ok_or(ErrorCode::InvalidRequest)?,
-            job.participate,
-            job.worker.as_deref(),
-        )?;
+        let (mode, delegation, known) = self.project_store(project, |store| {
+            self.managed(store, &job)?;
+            Ok((
+                store.mode()?.ok_or(ErrorCode::InvalidRequest)?,
+                store.delegation_policy()?,
+                store.has_cycle_key(&job.key)?,
+            ))
+        })?;
+        let permit = if known {
+            None
+        } else {
+            Some(self.workers.worker(project)?)
+        };
+        let mode =
+            legion_runtime::routing::task_mode(mode, job.participate, job.worker.as_deref())?;
         if job.delegation.is_none() && job.coordinator_model.is_some() && job.reviewer.is_none() {
-            let policy = store.delegation_policy()?;
+            let policy = &delegation;
             if job.autonomous && policy == "manual" {
                 job.delegation = Some("propose".into());
             } else if policy == "adaptive"
@@ -236,7 +327,7 @@ impl Workspace {
                 // Assisted and manual verification have their own call contract.
                 job.delegation = Some("manual".into());
             } else if policy != "manual" {
-                job.delegation = Some(policy);
+                job.delegation = Some(policy.clone());
             }
         }
         if job.quota.is_some() && job.delegation.as_deref() == Some("adaptive") {
@@ -262,7 +353,7 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
         }
-        if !store.has_cycle_key(&job.key)? {
+        if !known {
             if split || adaptive {
                 validate_split(&job, &mode)?;
             }
@@ -316,21 +407,36 @@ impl Workspace {
         } else {
             None
         };
-        let policy = store.effort_policy()?;
-        let label = serde_json::to_string(&(&job, &mode, &policy))?;
-        let memories = match &job.recall {
-            Some(q) => store.recall(q, 2, 12, 2048)?,
-            None => vec![],
-        };
-        let input = serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories, ()))?;
-        let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
-        if created {
-            if let Some(detail) = routing {
-                store.cycle_progress(goal.id, &detail)?;
+        self.project_store(project, |store| {
+            ensure!(
+                unchanged(store, &job, &mode)? && store.delegation_policy()? == delegation,
+                ErrorCode::InvalidRequest
+            );
+            self.managed(store, &job)?;
+            let policy = store.effort_policy()?;
+            let label = serde_json::to_string(&(&job, &mode, &policy))?;
+            let memories = match &job.recall {
+                Some(q) => store.recall(q, 2, 12, 2048)?,
+                None => vec![],
+            };
+            let input =
+                serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories, ()))?;
+            let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
+            if created {
+                if let Some(detail) = routing {
+                    store.cycle_progress(goal.id, &detail)?;
+                }
+                self.launch(
+                    store,
+                    project,
+                    goal.id,
+                    input,
+                    &job,
+                    permit.ok_or(ErrorCode::StorageError)?,
+                )?;
             }
-            self.launch(store, project, goal.id, input, &job)?;
-        }
-        Ok(goal_reply(project, goal, !created))
+            Ok(goal_reply(project, goal, !created))
+        })
     }
     fn launch(
         self: &Arc<Self>,
@@ -339,6 +445,7 @@ impl Workspace {
         id: i64,
         input: Vec<u8>,
         job: &Job,
+        permit: super::slots::Permit,
     ) -> Result<()> {
         let clock = match clock::Clock::start(
             store,
@@ -359,6 +466,7 @@ impl Workspace {
             .insert((project, id), flag.clone());
         let owner = Arc::clone(self);
         let spawn = std::thread::Builder::new().spawn(move || {
+            let _permit = permit;
             let mut charge: Option<budget::Charge> = None;
             let result = worker::run(
                 &input,

@@ -266,32 +266,20 @@ impl Workspace {
     ) -> Reply {
         let result = (|| -> Result<Reply> {
             let dir = self.authorized_root(root, project)?;
+            let _slot = self.workers.worker(project)?;
             let Some(token) = confirm else {
                 return Ok(Reply::GitReview {
                     project,
                     review: Box::new(plan(&dir, project, change)?),
                 });
             };
-            ensure!(
-                self.git_writes
-                    .lock()
-                    .map_err(|_| StorageError)?
-                    .insert(project),
-                TaskConflict
-            );
-            let result = (|| -> Result<Reply> {
-                let review = plan(&dir, project, change).map_err(|_| PatchConflict)?;
-                ensure!(review.confirmation == token, PatchConflict);
-                self.authorized_root(root, project)?;
-                execute(&dir, &review)?;
-                let head = status(&dir).map_err(|_| OperationUncertain)?.head;
-                Ok(Reply::GitChanged { project, head })
-            })();
-            self.git_writes
-                .lock()
-                .map_err(|_| OperationUncertain)?
-                .remove(&project);
-            result
+            let _write = self.writes.write(project)?;
+            let review = plan(&dir, project, change).map_err(|_| PatchConflict)?;
+            ensure!(review.confirmation == token, PatchConflict);
+            self.authorized_root(root, project)?;
+            execute(&dir, &review)?;
+            let head = status(&dir).map_err(|_| OperationUncertain)?.head;
+            Ok(Reply::GitChanged { project, head })
         })();
         result.unwrap_or_else(|e| {
             if e.is::<ErrorCode>() {

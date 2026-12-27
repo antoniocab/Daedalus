@@ -365,6 +365,7 @@ impl Workspace {
                 }
                 s
             } else {
+                let _slot = self.workers.worker(project)?;
                 *cache = None;
                 check_repo(&dir)?;
                 let view = match op {

@@ -12,9 +12,14 @@ fn select(store: &mut Store, project: Uuid) -> Result<()> {
 
 impl Workspace {
     pub fn chat(self: &Arc<Self>, project: Uuid, op: ChatOp) -> Reply {
+        // Preserve duplicate replay even if a tool disappeared since the original call.
+        let check = match &op {
+            ChatOp::SendProvider { target, .. } => legion_runtime::adapters::check_chat(target),
+            _ => Ok(()),
+        };
         self.with_store(|store| {
             select(store, project)?;
-            self.dispatch_chat(store, project, op)
+            self.dispatch_chat(store, project, op, check)
         })
         .unwrap_or_else(failure)
     }
@@ -24,6 +29,7 @@ impl Workspace {
         store: &mut Store,
         project: Uuid,
         op: ChatOp,
+        check: Result<(), E>,
     ) -> Result<Reply> {
         use ChatOp::*;
         let (op, external, history) = match op {
@@ -160,7 +166,7 @@ impl Workspace {
                 );
                 let answer = message.text.clone();
                 let input = if let Some(target) = external {
-                    legion_runtime::adapters::check_chat(&target)?;
+                    check?;
                     let past = if history {
                         store.chat_history(thread)?
                     } else {
@@ -181,10 +187,12 @@ impl Workspace {
                     revision: None,
                 };
                 ensure!(serde_json::to_vec(&user)?.len() <= 12288, E::InvalidRequest);
+                let permit = self.workers.worker(project)?;
                 store.chat_append(thread, &user)?;
                 let host = Arc::clone(self);
                 if std::thread::Builder::new()
                     .spawn(move || {
+                        let _permit = permit;
                         let result = match input {
                             Some(input) => host.external_answer(project, thread, key, &input),
                             None => host.local_answer(project, thread, key, &answer),

@@ -132,6 +132,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-023.0 · Host autónomo.** La app de diagnóstico de macOS incluye solo `legion-host` como auxiliar. El host ejecuta el chat y los ciclos en procesos separados con [legion-runtime](crates/legion-runtime/src/lib.rs). [legion-client](crates/legion-client/src/lib.rs) comparte la comunicación local y el bloqueo de perfil. La CLI opcional conserva la administración en frío. El host necesita acceso a las herramientas de los proveedores elegidos.
 
+**D-023.1 · [Concurrencia entre proyectos](piloto/IPC.md#concurrencia).** El host limita el trabajo simultáneo por proyecto. Otro proyecto puede seguir trabajando durante la inspección de proveedores y la comprobación de parches de Git. Antes de aplicar un cambio se vuelven a validar la aprobación y la base de archivos.
+
 **D-022.4 · [Gestión automática de cuotas](piloto/CUOTAS.md#automatic).** Actívala por proyecto con `--quota-root` en el host y por objetivo con `--quota balanced|saving|night`. Legion comprueba todas las ventanas disponibles antes de cada llamada. Puede pausar y retomar el trabajo tras reiniciar. Las subtareas del objetivo se ejecutan en serie y aplicar los cambios sigue requiriendo aprobación.
 
 **D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Con un permiso de actualización y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.

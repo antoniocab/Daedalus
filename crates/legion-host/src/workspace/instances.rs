@@ -36,8 +36,32 @@ fn configured(adapter: &str, name: &str) -> bool {
 
 impl Workspace {
     pub fn instances(&self, root: &Root, project: Uuid, op: Operation) -> Reply {
+        self.instances_with(root, project, op, legion_runtime::adapters::inspect)
+    }
+
+    fn instances_with(
+        &self,
+        root: &Root,
+        project: Uuid,
+        op: Operation,
+        inspect: impl Fn(
+            &legion_protocol::providers::Probe,
+        ) -> Result<legion_protocol::providers::Availability, E>,
+    ) -> Reply {
         let run = || -> Result<Reply> {
             self.authorized_root(root, project)?;
+            let _slot = self.workers.worker(project)?;
+            if let Operation::Register {
+                target,
+                config_profile,
+                ..
+            } = &op
+            {
+                if let Some(name) = config_profile {
+                    ensure!(configured(&target.adapter, name), E::PermissionDenied);
+                }
+                inspect(target)?;
+            }
             let account = if let Operation::Register {
                 current_account: true,
                 target,
@@ -59,12 +83,12 @@ impl Workspace {
                 let _guard = self.refreshing.try_lock().map_err(|_| E::ProfileBusy)?;
                 let observed =
                     legion_runtime::usage::codex_account(&salt).map_err(|_| E::UnsupportedRole)?;
-                self.authorized_root(root, project)?;
                 Some(observed)
             } else {
                 None
             };
-            self.with_store(|store| {
+            self.authorized_root(root, project)?;
+            let rows = self.with_store(|store| {
                 ensure!(store.select_project(project)?, E::UnknownProject);
                 match op {
                     Operation::Register {
@@ -84,10 +108,6 @@ impl Workspace {
                         if let Some(id) = thread {
                             ensure!(store.thread_info(id)?.is_some(), E::UnknownThread);
                         }
-                        if let Some(name) = &config_profile {
-                            ensure!(configured(&target.adapter, name), E::PermissionDenied);
-                        }
-                        legion_runtime::adapters::inspect(&target)?;
                         store.register_account_instance(
                             &alias,
                             &target.adapter,
@@ -105,51 +125,113 @@ impl Workspace {
                     }
                     Operation::Remove { id } => store.remove_instance(id)?,
                 }
-                let mut entries = Vec::new();
-                for b in store.bindings()? {
-                    let (target, config_profile): (_, Option<String>) =
-                        serde_json::from_str(&b.spec)?;
-                    let availability = legion_runtime::adapters::inspect(&target)?;
-                    let mut reservation = None;
-                    let state = match store.reservation(&b)? {
-                        Some((true, key)) => {
-                            reservation = Some(key.parse()?);
-                            State::Uncertain
+                store
+                    .bindings()?
+                    .into_iter()
+                    .map(|b| {
+                        let reservation = store.reservation(&b)?;
+                        let detached = if let Some(id) = b.thread {
+                            store.thread_info(id)?.is_none()
+                        } else {
+                            false
+                        };
+                        Ok((b, reservation, detached))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })?;
+            let mut entries = Vec::new();
+            for (b, reserved, detached) in rows {
+                let (target, config_profile): (_, Option<String>) = serde_json::from_str(&b.spec)?;
+                let availability = inspect(&target)?;
+                let mut reservation = None;
+                let state = match reserved {
+                    Some((true, key)) => {
+                        reservation = Some(key.parse()?);
+                        State::Uncertain
+                    }
+                    Some((false, _)) => State::Reserved,
+                    None => {
+                        if detached {
+                            State::Detached
+                        } else if availability.runtime == Runtime::Missing
+                            || config_profile
+                                .as_deref()
+                                .is_some_and(|name| !configured(&b.adapter, name))
+                        {
+                            State::Unavailable
+                        } else {
+                            State::Idle
                         }
-                        Some((false, _)) => State::Reserved,
-                        None => {
-                            if let Some(id) = b.thread
-                                && store.thread_info(id)?.is_none()
-                            {
-                                State::Detached
-                            } else if availability.runtime == Runtime::Missing
-                                || config_profile
-                                    .as_deref()
-                                    .is_some_and(|name| !configured(&b.adapter, name))
-                            {
-                                State::Unavailable
-                            } else {
-                                State::Idle
-                            }
-                        }
-                    };
-                    entries.push(Entry {
-                        id: b.id,
-                        alias: b.alias,
-                        profile: b.profile,
-                        default_profile: b.default_profile,
-                        account_bound: b.account_bound,
-                        config_profile,
-                        thread: b.thread,
-                        target,
-                        availability,
-                        state,
-                        reservation,
-                    });
-                }
-                Ok(Reply::Instances { project, entries })
-            })
+                    }
+                };
+                entries.push(Entry {
+                    id: b.id,
+                    alias: b.alias,
+                    profile: b.profile,
+                    default_profile: b.default_profile,
+                    account_bound: b.account_bound,
+                    config_profile,
+                    thread: b.thread,
+                    target,
+                    availability,
+                    state,
+                    reservation,
+                });
+            }
+            Ok(Reply::Instances { project, entries })
         };
         run().unwrap_or_else(failure)
     }
+}
+
+#[test]
+fn slow_probe_leaves_other_project_responsive() -> Result<()> {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir()?;
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let host = Workspace::new(dir.path().join("db"), Duration::ZERO);
+    let root = Root::open(a.path(), dir.path(), &host.path)?;
+    let (p, q) = host.with_store(|s| {
+        Ok((
+            s.register_project(&a.path().canonicalize()?)?,
+            s.register_project(&b.path().canonicalize()?)?,
+        ))
+    })?;
+    let op = serde_json::from_str(
+        r#"{"action":"register","alias":"demo","target":{"adapter":"codex","role":"chat"}}"#,
+    )?;
+    assert!(matches!(
+        host.instances(&root, p, op),
+        Reply::Instances { .. }
+    ));
+    let (started, waiting) = mpsc::channel();
+    let (done, release) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let h = &host;
+        let probe = scope.spawn(move || {
+            h.instances_with(&root, p, Operation::List, |target| {
+                started.send(()).unwrap();
+                let _ = release.recv_timeout(Duration::from_secs(2));
+                legion_runtime::adapters::inspect(target)
+            })
+        });
+        waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+        let start = Instant::now();
+        let result = host.handle(legion_protocol::Command::GoalCreate {
+            project: q,
+            key: "b".into(),
+            objective: "B".into(),
+        });
+        let elapsed = start.elapsed();
+        let _ = done.send(());
+        eprintln!("Project B during provider inspection: {elapsed:?}");
+        assert!(matches!(probe.join().unwrap(), Reply::Instances { .. }));
+        assert!(!matches!(result, Reply::Error { .. }));
+        assert!(elapsed < Duration::from_secs(1));
+    });
+    Ok(())
 }

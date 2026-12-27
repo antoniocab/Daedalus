@@ -257,6 +257,9 @@ impl Workspace {
         Ok(())
     }
     fn quota_tick(self: &Arc<Self>, w: &Wait) -> Result<()> {
+        let Ok(permit) = self.workers.worker(w.project) else {
+            return Ok(());
+        };
         let target = self.with_store(|s| {
             select(s, w.project)?;
             if !self.quota_roots.contains(&s.cycle_root()?) {
@@ -309,7 +312,7 @@ impl Workspace {
                 .transpose()?;
             self.with_store(|s| s.record_usage(b.profile, data.as_deref()))?;
         }
-        self.with_store(|s| {
+        let ready = self.with_store(|s| {
             select(s, w.project)?;
             self.managed(s, &job)?;
             ensure!(
@@ -321,20 +324,36 @@ impl Workspace {
             let id = w.goal;
             match check(s, id, &job, &w.admission, &b, true)? {
                 Outcome::Wait(at, msg) => {
-                    return s.quota_defer(
-                        id,
-                        Some(at),
-                        &format!("Cuota · {msg} · próxima comprobación UTC {at}"),
-                    );
+                    return s
+                        .quota_defer(
+                            id,
+                            Some(at),
+                            &format!("Cuota · {msg} · próxima comprobación UTC {at}"),
+                        )
+                        .map(|_| None);
                 }
-                Outcome::Hold(msg) => return s.quota_defer(id, None, msg),
+                Outcome::Hold(msg) => return s.quota_defer(id, None, msg).map(|_| None),
                 Outcome::Allow(_) => {}
             }
-            let root = s.cycle_root()?;
+            Ok(Some(s.cycle_root()?))
+        })?;
+        let Some(root) = ready else { return Ok(()) };
+        let Ok(_write) = self.writes.write(w.project) else {
+            return Ok(());
+        };
+        ensure!(
+            legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)?
+                == w.admission.base,
+            ErrorCode::PatchConflict
+        );
+        self.with_store(|s| {
+            select(s, w.project)?;
             ensure!(
-                legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)?
-                    == w.admission.base,
-                ErrorCode::PatchConflict
+                s.cycle_root()? == root
+                    && unchanged(s, &job, &mode)?
+                    && policy == s.effort_policy()?
+                    && binding(s, &w.admission, &job)?.id == w.binding,
+                ErrorCode::InvalidRequest
             );
             let memories = if let Some(expected) = &w.admission.memory_digest {
                 let facts = s.recall(
@@ -354,7 +373,7 @@ impl Workspace {
             let input =
                 serde_json::to_vec(&(root, &job, mode, policy, memories, &w.admission.stage))?;
             s.quota_resume(w)?;
-            self.launch(s, w.project, id, input, &job)
+            self.launch(s, w.project, w.goal, input, &job, permit)
         })
     }
     pub(crate) fn start_scheduler(self: &Arc<Self>) -> Result<()> {

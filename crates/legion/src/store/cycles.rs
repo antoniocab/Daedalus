@@ -24,6 +24,40 @@ impl std::fmt::Display for CycleError {
 }
 impl std::error::Error for CycleError {}
 
+// Keep Git and filesystem scans outside both SQLite transactions and the
+// host catalog lock. Only a durable claim can produce an executable patch.
+pub struct PendingPatch {
+    root: PathBuf,
+    id: i64,
+    code: String,
+    receipt: patch::Receipt,
+}
+pub struct CheckedPatch(PendingPatch, String);
+pub struct ClaimedPatch(PendingPatch);
+pub struct AppliedPatch {
+    id: i64,
+    root: PathBuf,
+    digest: String,
+}
+impl PendingPatch {
+    pub fn check(self) -> Result<CheckedPatch> {
+        let expected = patch::expected(&self.root, &self.receipt).context(CycleError::Conflict)?;
+        Ok(CheckedPatch(self, expected))
+    }
+}
+impl ClaimedPatch {
+    pub fn execute(self) -> Result<AppliedPatch> {
+        let PendingPatch {
+            root, id, receipt, ..
+        } = self.0;
+        // apply checks the base again immediately before writing.
+        patch::apply(&root, &receipt.result.diff, &receipt.base).context(CycleError::Uncertain)?;
+        let snapshot = patch::snapshot(&root).context(CycleError::Uncertain)?;
+        let digest = patch::base_digest(&root, &snapshot).context(CycleError::Uncertain)?;
+        Ok(AppliedPatch { id, root, digest })
+    }
+}
+
 impl Store {
     pub fn cycle_root(&self) -> Result<PathBuf> {
         let path: String = self.db.query_row(
@@ -471,8 +505,33 @@ impl Store {
         Ok(())
     }
 
-    fn prepare_apply(&mut self, id: i64, code: &str) -> Result<(PathBuf, patch::Receipt)> {
+    pub fn pending_patch(&self, id: i64, code: &str) -> Result<PendingPatch> {
         let root = self.cycle_root()?;
+        let (state, detail) = self.cycle_review(id)?;
+        ensure!(state == State::Review, CycleError::NotActive);
+        ensure!(
+            patch::token(id, &detail, &self.approval_salt()?)? == code,
+            CycleError::Conflict
+        );
+        ensure!(
+            self.db
+                .prepare("SELECT 1 FROM cycle_intents WHERE goal=? AND token=?")?
+                .exists(params![id, code])?,
+            CycleError::ApprovalRequired
+        );
+        Ok(PendingPatch {
+            root,
+            id,
+            code: code.into(),
+            receipt: serde_json::from_str(&detail)?,
+        })
+    }
+
+    pub fn claim_patch(&mut self, checked: CheckedPatch) -> Result<ClaimedPatch> {
+        let CheckedPatch(pending, expected) = checked;
+        let id = pending.id;
+        let code = &pending.code;
+        ensure!(self.cycle_root()? == pending.root, CycleError::Conflict);
         let salt = self.approval_salt()?;
         let tx = self
             .db
@@ -480,17 +539,10 @@ impl Store {
         let (state, detail) = Self::review_row(&tx, &self.project, id)?;
         ensure!(state == State::Review, CycleError::NotActive);
         ensure!(
-            patch::token(id, &detail, &salt)? == code,
+            patch::token(id, &detail, &salt)? == *code,
             CycleError::Conflict
         );
-        ensure!(
-            tx.prepare("SELECT 1 FROM cycle_intents WHERE goal=? AND token=?")?
-                .exists(params![id, code])?,
-            CycleError::ApprovalRequired
-        );
         ensure!(!tx.prepare("SELECT 1 FROM cycle_intents WHERE expected IS NOT NULL AND goal IN (SELECT id FROM goals WHERE project=?)")?.exists([&self.project])?,CycleError::Uncertain);
-        let receipt: patch::Receipt = serde_json::from_str(&detail)?;
-        let expected = patch::expected(&root, &receipt).context(CycleError::Conflict)?;
         ensure!(
             tx.execute(
                 "UPDATE cycle_intents SET expected=? WHERE goal=? AND token=? AND expected IS NULL",
@@ -500,18 +552,31 @@ impl Store {
         );
         transitions::record(&tx, &self.project, id, State::Review, "Aplicación iniciada")?;
         tx.commit()?;
-        Ok((root, receipt))
+        Ok(ClaimedPatch(pending))
     }
 
     pub fn apply_receipt(&mut self, id: i64, code: &str) -> Result<()> {
-        let (root, receipt) = self.prepare_apply(id, code)?;
-        patch::apply(&root, &receipt.result.diff, &receipt.base).context(CycleError::Uncertain)?;
-        self.reconcile(id).context(CycleError::Uncertain)?;
-        Ok(())
+        let checked = self.pending_patch(id, code)?.check()?;
+        let applied = self.claim_patch(checked)?.execute()?;
+        self.finish_patch(applied)
     }
 
     fn reconcile(&mut self, id: i64) -> Result<()> {
         let root = self.cycle_root()?;
+        self.finish_patch(AppliedPatch {
+            id,
+            root: root.clone(),
+            digest: patch::base_digest(&root, &patch::snapshot(&root)?)?,
+        })
+    }
+
+    pub fn finish_patch(&mut self, applied: AppliedPatch) -> Result<()> {
+        self.record_applied(applied).context(CycleError::Uncertain)
+    }
+
+    fn record_applied(&mut self, applied: AppliedPatch) -> Result<()> {
+        let AppliedPatch { id, root, digest } = applied;
+        ensure!(self.cycle_root()? == root, CycleError::Uncertain);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -520,10 +585,7 @@ impl Store {
             [id],
             |r| r.get(0),
         )?;
-        ensure!(
-            patch::base_digest(&root, &patch::snapshot(&root)?)? == expected,
-            CycleError::Uncertain
-        );
+        ensure!(digest == expected, CycleError::Uncertain);
         transitions::transition(
             &tx,
             &self.project,
@@ -624,7 +686,7 @@ mod tests {
     };
     use std::{fs, path::Path};
 
-    fn intent(root: &Path) -> Result<(i64, String, Receipt)> {
+    fn approved(root: &Path) -> Result<(Store, i64, String, Receipt)> {
         let mut store = Store::open(&root.join("db"), root)?;
         let old = Sources::from([
             ("a.py".into(), "a=1\n".into()),
@@ -650,8 +712,37 @@ mod tests {
         let (g, _) = store.run_cycle("two", "k", |_| Ok((detail.clone(), vec![])))?;
         let token = patch::token(g.id, &detail, &store.approval_salt()?)?;
         store.approve_receipt(g.id, &token)?;
-        store.prepare_apply(g.id, &token)?;
-        Ok((g.id, token, receipt))
+        Ok((store, g.id, token, receipt))
+    }
+    fn intent(root: &Path) -> Result<(i64, String, Receipt)> {
+        let (mut store, id, token, receipt) = approved(root)?;
+        let checked = store.pending_patch(id, &token)?.check()?;
+        store.claim_patch(checked)?;
+        Ok((id, token, receipt))
+    }
+    #[test]
+    fn rejected_during_check_cannot_be_claimed() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let (mut store, id, token, _) = approved(d.path())?;
+        let pending = store.pending_patch(id, &token)?;
+        store.decide_cycle(id, false, |_| Ok(()))?;
+        assert!(store.claim_patch(pending.check()?).is_err());
+        assert_eq!(store.cycle_review(id)?.0, State::Rejected);
+        assert_eq!(fs::read_to_string(d.path().join("a.py"))?, "a=1\n");
+        Ok(())
+    }
+    #[test]
+    fn edit_after_claim_stops_apply_without_overwriting_files() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let (mut store, id, token, _) = approved(d.path())?;
+        let checked = store.pending_patch(id, &token)?.check()?;
+        let claimed = store.claim_patch(checked)?;
+        fs::write(d.path().join("a.py"), "local")?;
+        assert!(claimed.execute().is_err());
+        assert_eq!(fs::read_to_string(d.path().join("a.py"))?, "local");
+        assert_eq!(fs::read_to_string(d.path().join("b.py"))?, "b=1\n");
+        assert_eq!(store.cycle_review(id)?.0, State::Review);
+        Ok(())
     }
     fn reopen(root: &Path) -> Result<Store> {
         let mut store = Store::open(&root.join("db"), root)?;

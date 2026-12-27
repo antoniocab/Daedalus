@@ -11,6 +11,11 @@ def emit(**event): print(json.dumps(event),flush=True)
 prompt=json.loads(sys.stdin.read().split('\n',1)[1])
 with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
 assert not (pathlib.Path.cwd()/'secret.md').exists()
+if prompt['message']=='block':
+ for _ in range(500):
+  if (exe.parent/'release').exists():break
+  time.sleep(.02)
+ sys.exit(1)
 if prompt['message']=='crash':
  emit(type='item.completed',item={'type':'agent_message','id':'partial','text':'conservado'})
  time.sleep(2)
@@ -602,4 +607,68 @@ fn standalone_chat_without_cli() {
         actual,
         json!({"message":"hello","history":[],"sources":[],"files":[]})
     );
+}
+
+#[test]
+#[ignore = "Unix sockets and four isolated simulated workers"]
+fn saturated_project_disconnect_and_worker_failures_leave_peer_available() {
+    use streaming::chat;
+    let (h, tickets) = fixture(4);
+    let other = tempfile::tempdir().unwrap();
+    let mut observer = h.raw();
+    let hello =
+        json!({"op":"negotiate","requested":{"engine":["workspace","chat","external_chat"]}});
+    observer.call(hello.clone());
+    let a = observer.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let b = observer.call(json!({"op":"project_open","root":other.path()}))["project"].clone();
+    let create = |client: &mut Client, p: &Value| {
+        client.call(chat(p, json!({"action":"create","title":"isolated"})))["thread"].clone()
+    };
+    let mut threads = vec![];
+    for ticket in tickets {
+        let mut c = h.raw();
+        let mut auth = hello.clone();
+        auth["proof"] = json!(ticket);
+        c.call(auth);
+        let t = create(&mut c, &a);
+        let send = chat(
+            &a,
+            json!({"action":"send_provider","target":{"provider":"codex","model":"test"},"text":"block","history":false,"key":Uuid::new_v4(),"thread":t}),
+        );
+        assert_eq!(c.call(send)["duplicate"], false);
+        threads.push(t);
+        // Drop the sending connection while its worker is still alive.
+    }
+    let pending = create(&mut observer, &a);
+    let local = |p: &Value, t: &Value| {
+        chat(
+            p,
+            json!({"action":"send_local","thread":t,"key":Uuid::new_v4(),"text":"hello"}),
+        )
+    };
+    let retry = local(&a, &pending);
+    assert_eq!(observer.call(retry.clone())["code"], "profile_busy");
+    let peer = create(&mut observer, &b);
+    assert_eq!(observer.call(local(&b, &peer))["duplicate"], false);
+    let wait = |c: &mut Client, p: &Value, t: &Value, kind: &str| {
+        let mut after = 1;
+        for _ in 0..250 {
+            let frame = c.call(chat(p, json!({"action":"event","thread":t,"after":after})));
+            if frame["body"]["kind"] == kind {
+                return;
+            }
+            if let Some(seq) = frame["seq"].as_u64() {
+                after = seq;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("missing {kind}");
+    };
+    wait(&mut observer, &b, &peer, "completed");
+    fs::write(h.dir.path().join("release"), "").unwrap();
+    for t in threads {
+        wait(&mut observer, &a, &t, "failed");
+    }
+    assert_eq!(observer.call(retry)["duplicate"], false);
+    wait(&mut observer, &a, &pending, "completed");
 }
