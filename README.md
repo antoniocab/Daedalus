@@ -133,6 +133,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-021.5 · [Desktop actions](COMPUTER_USE.md#d-0215).** The macOS CLI has separate grants for opening a document and revealing an item in Finder. Use `--dry-run` to validate the target without launching anything. Computer Use runs only against an in-memory clock simulator. It defaults to denial and never captures the screen or sends real input.
 
+**D-022.6 · [SQLite and Codex accounts](piloto/CUOTAS.md#perfiles).** Schema 9 preserves existing instance IDs and creates a local backup before upgrading a versioned catalog. Use `instances register NAME codex --current-account` with an authorized host and `/goal … --quota balanced --codex-profile UUID` to require a specific profile. Managed Codex calls pause if the active account changes or cannot be identified. Tested with simulated accounts.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
 **D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.
@@ -270,7 +272,7 @@ Legion uses SQLite FTS5 to index relationships from runs and decisions you recor
 - `forget ID` removes the relationship from the graph and index. The original run history remains available through `memory RUN_ID`. To correct a decision, remove the old one and record the replacement.
 - Add `--recall "query"` to `cycle run` to share matching historical context with the agents in that cycle. Preview it first with `recall "query"`. Legion selects the context again when the cycle starts. The 2,048-byte limit applies to the memory block. Keep secrets out of the graph.
 
-This build migrates the database to schema 8 and keeps a local pre-migration copy when upgrading from schemas 1 to 7. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
+This build migrates the database to schema 9 and keeps a local pre-migration copy when upgrading from schemas 1 to 8. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
 
 To test with synthetic data, build in release mode and run `python3 piloto/aceptacion_d016.py` from the repository root. It uses two temporary projects and measures seven queries per search term, including CLI startup.
 

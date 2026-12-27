@@ -249,6 +249,23 @@ fn read_go() -> Result<Value> {
             .read_to_vec()?,
     )?)
 }
+/// The provider ID is optional. Do not expose it through snapshots, IPC or logs.
+#[cfg(unix)]
+pub fn codex_account(salt: &[u8]) -> Result<(String, String)> {
+    use sha2::{Digest, Sha256};
+    let raw = read_codex()?;
+    let id = raw["accountId"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty() && v.len() <= 512 && v.trim() == *v)
+        .context("unknown account")?;
+    let key = Sha256::new()
+        .chain_update(b"legion/account/codex/v1")
+        .chain_update(salt)
+        .chain_update(id.as_bytes())
+        .finalize();
+    let data = normalized(Source::Codex, &raw, now()?)?;
+    Ok((format!("{key:x}"), serde_json::to_string(&data)?))
+}
 pub fn read(source: Source) -> Result<Snapshot> {
     match source {
         Source::Codex => normalized(source, &read_codex()?, now()?),

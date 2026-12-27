@@ -17,18 +17,7 @@ pub struct Wait {
 }
 
 impl Store {
-    fn schedule(&self) -> Result<()> {
-        self.db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS quota_schedule(
-            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
-            calls INTEGER NOT NULL DEFAULT 0, retry INTEGER NOT NULL DEFAULT 0,
-            wake INTEGER, binding TEXT, payload TEXT);
-            CREATE TABLE IF NOT EXISTS quota_cooldown(profile TEXT PRIMARY KEY, until_utc INTEGER NOT NULL)",
-        )?;
-        Ok(())
-    }
     pub fn cooldown(&self, profile: Uuid) -> Result<Option<u64>> {
-        self.schedule()?;
         Ok(self
             .db
             .query_row(
@@ -39,8 +28,6 @@ impl Store {
             .optional()?)
     }
     pub fn throttle_profile(&mut self, profile: Uuid, until: u64) -> Result<()> {
-        self.schedule()?;
-        self.ensure_usage_cache()?;
         let tx = self.db.transaction()?;
         tx.execute("INSERT INTO quota_cooldown VALUES(?,?) ON CONFLICT(profile) DO UPDATE SET until_utc=max(until_utc,excluded.until_utc)",params![profile.to_string(),until])?;
         tx.execute(
@@ -73,13 +60,6 @@ impl Store {
         Ok(true)
     }
     pub fn quota_due(&self, now: u64) -> Result<Vec<Wait>> {
-        if !self
-            .db
-            .prepare("SELECT 1 FROM sqlite_schema WHERE name='quota_schedule'")?
-            .exists([])?
-        {
-            return Ok(vec![]);
-        }
         let mut stmt=self.db.prepare("SELECT g.project,q.goal,q.wake,q.binding,q.payload FROM quota_schedule q JOIN goals g ON g.id=q.goal JOIN cycle_checkpoints c ON c.goal=g.id WHERE g.state='paused' AND c.phase='quota' AND q.wake<=? ORDER BY q.wake,q.goal")?;
         let mut rows = stmt.query([now])?;
         let mut waits = Vec::new();
@@ -104,7 +84,6 @@ impl Store {
         throttled: bool,
     ) -> Result<()> {
         self.cycle_label(id, State::Running)?;
-        self.schedule()?;
         let tx = self.db.transaction()?;
         let human=tx.prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND (phase='requested' OR phase GLOB '*_requested')")?.exists([id])?;
         tx.execute("INSERT OR IGNORE INTO quota_schedule(goal) VALUES(?)", [id])?;
@@ -195,7 +174,6 @@ impl Store {
         Ok(())
     }
     pub fn quota_calls(&self, id: i64) -> Result<usize> {
-        self.schedule()?;
         Ok(self
             .db
             .query_row("SELECT calls FROM quota_schedule WHERE goal=?", [id], |r| {
@@ -214,7 +192,6 @@ impl Store {
         policy: Policy,
         preview: bool,
     ) -> Result<Decision> {
-        self.schedule()?;
         self.cycle_label(
             id,
             if preview {
@@ -227,6 +204,14 @@ impl Store {
         let tx = self.db.transaction()?;
         let apply = |action| quota::apply_in(&tx, pool, now, action);
         let current = apply(Action::Configure { policy })?;
+        // Never admit on an older balance if a same-second probe reports
+        // more use. A later observation resolves the timestamp tie.
+        if current.windows.get("limiting").is_some_and(|old| {
+            old.observed_at > window.observed_at
+                || (old.observed_at == window.observed_at && old.used < window.used)
+        }) {
+            return Ok(Decision::Stale);
+        }
         if current
             .windows
             .get("limiting")
@@ -276,12 +261,12 @@ mod tests {
         let d = tempfile::tempdir()?;
         let mut s = Store::open_catalog(&d.path().join("db"))?;
         let mut jobs = Vec::new();
-        for (alias, adapter) in [("a", "mock"), ("b", "mock"), ("c", "other")] {
+        for (alias, key) in [("a", "a"), ("b", "a"), ("c", "b")] {
             let path = d.path().join(alias);
             std::fs::create_dir(&path)?;
             let project = s.register_project(&path)?;
             assert!(s.select_project(project)?);
-            s.register_instance(alias, adapter, "{}", None)?;
+            s.register_account_instance(alias, "codex", "{}", None, Some(&key.repeat(64)))?;
             let binding = s.bindings()?.pop().unwrap();
             let goal = s.claim_host_cycle("test", alias)?.0.id;
             jobs.push((project, goal, binding));

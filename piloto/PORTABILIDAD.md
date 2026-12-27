@@ -18,7 +18,7 @@ CLAVE="$HOME/legion.daedalus-key"
 
 Genera la clave una sola vez. Conserva otra copia de la clave fuera del equipo, separada del paquete y del proyecto, en un almacén seguro. En Unix usa permisos 600. En Windows restringe el acceso mediante permisos de usuario. **Si pierdes la clave, perderás el acceso al paquete.** Una copia en el mismo disco no protege frente a un formateo. Legion confirma la escritura local, no la sincronización de un proveedor externo.
 
-El primer acceso a una base de los esquemas 1 a 7 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 8. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+El primer acceso a una base de los esquemas 1 a 8 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 9. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
 
 ## Elegir el contenido
 

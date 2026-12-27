@@ -25,13 +25,6 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
     pub fn usage_cache(&self, profile: Uuid) -> Result<Option<(String, bool)>> {
-        if !self
-            .db
-            .prepare("SELECT 1 FROM sqlite_schema WHERE name='usage_cache' AND type='table'")?
-            .exists([])?
-        {
-            return Ok(None);
-        }
         Ok(self
             .db
             .query_row(
@@ -41,14 +34,38 @@ impl Store {
             )
             .optional()?)
     }
-    pub(super) fn ensure_usage_cache(&self) -> Result<()> {
-        self.db.execute_batch("CREATE TABLE IF NOT EXISTS usage_cache(profile TEXT PRIMARY KEY REFERENCES runtime_profiles(id),snapshot TEXT NOT NULL,failed INTEGER NOT NULL)")?;
-        Ok(())
+    /// Only a recognized active account may refresh a Codex profile. Preserve
+    /// historical readings of other accounts, but mark them stale.
+    pub fn record_codex_usage(
+        &mut self,
+        key: Option<&str>,
+        snapshot: Option<&str>,
+    ) -> Result<Option<Uuid>> {
+        let tx = self.db.transaction()?;
+        tx.execute("UPDATE usage_cache SET failed=1 WHERE profile IN (SELECT id FROM runtime_profiles WHERE adapter='codex')",[])?;
+        let mut updated = None;
+        if let (Some(key), Some(data)) = (key, snapshot) {
+            anyhow::ensure!(
+                key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit()),
+                "invalid fingerprint"
+            );
+            let profile:Option<String>=tx.query_row("SELECT p.id FROM runtime_profiles p JOIN runtime_instances i ON p.id=i.profile WHERE i.project=? AND p.adapter='codex' AND (p.account_key=? OR p.account_key IS NULL) LIMIT 1",params![self.project,key],|r|r.get(0)).optional()?;
+            if let Some(id) = profile {
+                tx.execute(
+                    "UPDATE runtime_profiles SET account_key=? WHERE id=? AND account_key IS NULL",
+                    params![key, id],
+                )?;
+                tx.execute("INSERT INTO usage_cache VALUES(?,?,0) ON CONFLICT(profile) DO UPDATE SET snapshot=excluded.snapshot,failed=0",params![id,data])?;
+                updated = Some(id.parse()?);
+            }
+        }
+        tx.commit()?;
+        Ok(updated)
     }
+
     // Only the owner writes normalized data. A failed refresh invalidates the
     // old reading without moving its timestamp or replacing it with zero.
     pub fn record_usage(&mut self, profile: Uuid, snapshot: Option<&str>) -> Result<()> {
-        self.ensure_usage_cache()?;
         if let Some(data) = snapshot {
             self.db.execute("INSERT INTO usage_cache VALUES(?,?,0) ON CONFLICT(profile) DO UPDATE SET snapshot=excluded.snapshot,failed=0",params![profile.to_string(),data])?;
         } else {

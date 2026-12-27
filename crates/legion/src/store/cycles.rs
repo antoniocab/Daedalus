@@ -211,12 +211,14 @@ impl Store {
             .map_err(|_| CycleError::NotActive)?;
         Ok(serde_json::from_str(&data)?)
     }
-    pub fn continue_cycle(&mut self, id: i64) -> Result<()> {
+    // Autonomous workers request a new boundary before each provider dispatch.
+    // Fixed cycles lack this fence and must keep their non-replayable phase.
+    pub fn continue_cycle(&mut self, id: i64, autonomous: bool) -> Result<()> {
         let tx = self.db.transaction()?;
         ensure!(
             tx.execute(
-                "UPDATE cycle_checkpoints SET phase='working' WHERE goal=? AND phase='split'",
-                [id]
+                "UPDATE cycle_checkpoints SET phase=? WHERE goal=? AND phase='split'",
+                params![if autonomous { "ready" } else { "working" }, id]
             )? == 1,
             CycleError::NotActive
         );
@@ -260,7 +262,10 @@ impl Store {
         changed: bool,
     ) -> Result<bool> {
         self.cycle_label(id, State::Running)?;
-        let phase: String = self.db.query_row(
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let phase: String = tx.query_row(
             "SELECT phase FROM cycle_checkpoints WHERE goal=? AND payload IS NOT NULL",
             [id],
             |r| r.get(0),
@@ -273,9 +278,10 @@ impl Store {
             CycleError::NotActive
         );
         if !changed && matches!(phase.as_str(), "working" | "ready") {
-            return self.verified_inner(id, point, false, "goal_sent");
+            Self::write_verification(&tx, &self.project, id, point, false, "goal_sent")?;
+            tx.commit()?;
+            return Ok(false);
         }
-        let tx = self.db.transaction()?;
         ensure!(
             tx.execute(
                 "UPDATE cycle_checkpoints SET phase='split' WHERE goal=? AND phase=?",
@@ -301,21 +307,24 @@ impl Store {
         point: &crate::cycle::Checkpoint,
         changed: bool,
     ) -> Result<bool> {
-        self.verified_inner(id, point, changed, "sent")
-    }
-    fn verified_inner(
-        &mut self,
-        id: i64,
-        point: &crate::cycle::Checkpoint,
-        changed: bool,
-        sent: &str,
-    ) -> Result<bool> {
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
         let pause = changed
             || tx
                 .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND phase='requested'")?
                 .exists([id])?;
+        Self::write_verification(&tx, &self.project, id, point, pause, "sent")?;
+        tx.commit()?;
+        Ok(pause)
+    }
+    fn write_verification(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        id: i64,
+        point: &crate::cycle::Checkpoint,
+        pause: bool,
+        sent: &str,
+    ) -> Result<()> {
         tx.execute(
             "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase,payload) VALUES(?,?,?)",
             params![
@@ -326,8 +335,8 @@ impl Store {
         )?;
         if pause {
             transitions::transition(
-                &tx,
-                &self.project,
+                tx,
+                project,
                 id,
                 State::Running,
                 State::Paused,
@@ -335,15 +344,14 @@ impl Store {
             )?;
         } else {
             transitions::record(
-                &tx,
-                &self.project,
+                tx,
+                project,
                 id,
                 State::Running,
                 "Parche verificado. Revisión autorizada",
             )?;
         }
-        tx.commit()?;
-        Ok(pause)
+        Ok(())
     }
     pub fn paused_cycle(&self, id: i64) -> Result<crate::cycle::Checkpoint> {
         self.cycle_label(id, State::Paused)?;
@@ -702,7 +710,12 @@ mod tests {
         let saved = store.staged_cycle(id)?;
         assert_eq!(saved.completed, [0]);
         assert_eq!(saved.last_failure.as_deref(), Some("failure"));
-        store.continue_cycle(id)?;
+        store.continue_cycle(id, true)?;
+        // Crash before the worker can request its dispatch boundary.
+        drop(store);
+        let mut store = reopen(d.path())?;
+        assert_eq!(store.staged_cycle(id)?.completed, saved.completed);
+        store.continue_cycle(id, true)?;
         assert!(!store.stage_goal(id, &saved, false)?);
         store.pause_before_review(id)?;
         let point = crate::cycle::Checkpoint {
@@ -726,9 +739,20 @@ mod tests {
         assert_eq!(store.staged_cycle(id)?.repairs, ["fingerprint"]);
         assert!(store.paused_cycle(id).is_err());
         assert!(store.approve_receipt(id, "fake").is_err());
-        store.continue_cycle(id)?;
+        store.continue_cycle(id, true)?;
         assert!(!store.verified_goal(id, &point, false)?);
         assert!(store.verified_goal(id, &point, false).is_err());
+        drop(store);
+        let store = reopen(d.path())?;
+        assert!(store.staged_cycle(id).is_err());
+        assert_eq!(
+            store.db.query_row(
+                "SELECT phase FROM cycle_checkpoints WHERE goal=?",
+                [id],
+                |row| row.get::<_, String>(0)
+            )?,
+            "blocked"
+        );
         Ok(())
     }
 

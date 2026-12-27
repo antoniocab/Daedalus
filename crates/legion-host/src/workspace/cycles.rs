@@ -122,7 +122,7 @@ impl Workspace {
                         Vec::<legion::Fact>::new(),
                         stage,
                     ))?;
-                    store.continue_cycle(goal)?;
+                    store.continue_cycle(goal, job.autonomous)?;
                     self.launch(store, project, goal, input, &job)?;
                 }
                 CycleOp::Run { job } => return self.start(store, project, *job),
@@ -375,6 +375,25 @@ impl Workspace {
                     clock.check()
                 },
                 |point| {
+                    // Verify the live account outside the shared catalog lock before each launch.
+                    let observed = if let legion::cycle::Barrier::Admission(a) = &point
+                        && a.adapter == "codex"
+                    {
+                        let salt = owner.with_store(|s| {
+                            select(s, project)?;
+                            let (job, _) = team_job(s, id, State::Running)?;
+                            ensure!(job.quota.is_some(), ErrorCode::PermissionDenied);
+                            owner.managed(s, &job)?;
+                            s.identity_salt()
+                        })?;
+                        let _guard = owner
+                            .refreshing
+                            .lock()
+                            .map_err(|_| ErrorCode::StorageError)?;
+                        legion_host::usage::codex_account(&salt).ok()
+                    } else {
+                        None
+                    };
                     owner.with_store(|store| {
                         select(store, project)?;
                         let (job, mode) = team_job(store, id, State::Running)?;
@@ -392,7 +411,7 @@ impl Workspace {
                             legion::cycle::Barrier::Admission(a) => {
                                 ensure!(job.quota.is_some() && !changed, ErrorCode::InvalidRequest);
                                 owner.managed(store, &job)?;
-                                charge = budget::admit(store, id, &job, a)?;
+                                charge = budget::admit(store, id, &job, a, observed.as_ref())?;
                                 charge.is_none()
                             }
                             legion::cycle::Barrier::Verified(p) if job.autonomous => {

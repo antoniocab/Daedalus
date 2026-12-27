@@ -11,6 +11,9 @@ pub enum Cmd {
     Register {
         alias: String,
         adapter: String,
+        /// Register the active Codex account with a read-only quota probe.
+        #[arg(long, conflicts_with = "config_profile")]
+        current_account: bool,
         #[arg(long, default_value = "chat")]
         role: String,
         #[arg(long)]
@@ -40,6 +43,7 @@ impl Cmd {
             Self::Register {
                 alias,
                 adapter,
+                current_account,
                 role,
                 config_profile,
                 model,
@@ -56,6 +60,7 @@ impl Cmd {
                 };
                 Operation::Register {
                     alias,
+                    current_account,
                     config_profile,
                     target: Probe {
                         adapter,

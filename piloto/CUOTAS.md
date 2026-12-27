@@ -56,11 +56,11 @@ daedalus_instances list
 # daedalus_instances remove UUID
 ```
 
-El permiso permite gestionar el registro de esa raíz. La ejecución de agentes requiere permisos propios. El host asigna el identificador de instancia y la referencia de perfil por adaptador en su catálogo. Dos proyectos que usan Codex en el mismo catálogo comparten esa referencia. Un alias repetido con idénticos parámetros devuelve el mismo registro. Para cambiar los parámetros hay que retirar la instancia y registrarla de nuevo. Se admiten hasta 12 instancias por proyecto para mantener acotada la respuesta del protocolo.
+El permiso permite gestionar el registro de esa raíz. La ejecución de agentes requiere permisos propios. Por defecto se usa una referencia compartida por adaptador. Codex también permite seleccionar una cuenta vinculada. Un alias repetido con idénticos parámetros devuelve el mismo registro. Para cambiar los parámetros hay que retirar la instancia y registrarla de nuevo. Se admiten hasta 12 instancias por proyecto para mantener acotada la respuesta del protocolo.
 
 - Cada instancia conserva rol, modelo y esfuerzo compatibles con el contrato del proveedor. El rol predeterminado es `chat`. Con `--thread UUID` se vincula un hilo del mismo proyecto. Si desaparece, la instancia queda en estado `detached`.
 - El host puede autorizar nombres concretos con `LEGION_CODEX_PROFILES=small,review` antes de arrancar. Para `--config-profile small` comprueba que existe el archivo regular `$CODEX_HOME/small.config.toml`, con `$HOME/.codex` como directorio predeterminado. No lee el contenido. Si se retira la autorización o el archivo, la instancia queda como `unavailable`. Los nombres de configuración comparten cuota.
-- `located` indica que se ha encontrado el ejecutable. El registro no verifica el inicio de sesión, la identidad de la cuenta, la validez del modelo ni el saldo. No cambia la cuenta activa ni inicia procesos de agentes. Dos catálogos independientes todavía no coordinan reservas.
+- `located` indica que se ha encontrado el ejecutable. El registro sin `--current-account` no verifica el inicio de sesión, la identidad de la cuenta, la validez del modelo ni el saldo. No cambia la cuenta activa ni inicia procesos de agentes. Dos catálogos independientes todavía no coordinan reservas.
 - Las reservas abiertas se marcan como inciertas al recuperar el catálogo. Se conserva el débito y se bloquea la retirada de la instancia hasta que el motor reciba un cierre fiable. No hay liberación por tiempo transcurrido.
 
 <a id="reconciliar"></a>
@@ -130,6 +130,24 @@ cargo test --locked -p legion-host usage::
 cargo test --locked -p legion-host --test contracts -- usage:: --ignored
 ```
 
+<a id="perfiles"></a>
+## D-022.6 · Perfiles independientes y migración
+
+El esquema SQLite 9 consolida las tablas locales de ciclos, instancias, cuotas y caché. Al abrir un catálogo versionado anterior, Legion crea una copia `*.pre-v8-*.sqlite3` (o la versión de origen correspondiente) junto al archivo. La migración conserva los UUID, las reservas y los tiempos de espera. Las lecturas antiguas de Codex quedan marcadas como caducadas. Un error revierte la transacción. Guarda la copia como información privada y cierra el host antes de restaurar. El modo de diario de SQLite se mantiene.
+
+### Vincular una cuenta de Codex
+
+Usa un host con `--quota-root "$PROYECTO"` y un permiso `--issue-instances "$PROYECTO"` por operación. La función `daedalus_instances` de la sección de registro lee el permiso desde la terminal.
+
+1. Con la sesión de Codex deseada ya activa, ejecuta `daedalus_instances register Luna codex --current-account`. El host consulta las cuotas mediante App Server. No invoca modelos. Para proyectos anteriores, confirma primero que esa sesión corresponde al perfil histórico.
+2. Guarda el UUID local del campo `profile`. Los alias de la misma cuenta comparten cuota en todos los proyectos del catálogo. La primera lectura identificada también vincula el perfil predeterminado si aún está sin identificar.
+3. Para registrar otra cuenta, inicia tú la sesión correspondiente en Codex y repite el registro con otro alias. Cada cuenta conserva su saldo, sus reservas y su espera por 429. `--config-profile` es un ajuste de configuración y no crea otra cuenta.
+4. Añade `--codex-profile UUID` a un objetivo con `--quota`. Si lo omites, se exige el perfil predeterminado. Usa el UUID de perfil, distinto del identificador de instancia. El perfil seleccionado debe tener una instancia compatible en el proyecto.
+
+Legion comprueba el identificador opcional `accountId` de `account/rateLimits/read` antes de cada llamada gestionada de Codex. Conserva una huella SHA-256 con un valor aleatorio propio del catálogo. El identificador original no se escribe en la base ni se devuelve al cliente. `/usage --refresh codex` actualiza la cuenta activa registrada y marca las demás lecturas como caducadas. Si falta la identidad, las lecturas anteriores quedan caducadas.
+
+Hay una sesión activa de Codex a la vez. Legion no cambia cuentas ni inicia sesión. Si la identidad falta o difiere de la esperada, revisa la cuenta, actualiza el saldo y usa `/goal resume ID` para volver a comprobarla. Evita cambiar la sesión externa durante la ejecución. La comprobación y el lanzamiento son operaciones separadas. El chat y los ciclos sin gestión de cuota conservan su comportamiento.
+
 <a id="automatic"></a>
 ## D-022.4 · Gestión automática en /goal
 
@@ -168,7 +186,7 @@ daedalus_consulta /goal "Corrige el fallo de paginación y comprueba las pruebas
 
 La prioridad respeta la reserva. `--quota-cost` estima el consumo por intento en puntos básicos (1 a 10000, por defecto 100, equivalente al 1 %). La estimación protege frente a llamadas concurrentes entre lecturas. El consumo real puede ser mayor. El presupuesto de llamadas también cuenta los intentos rechazados por el proveedor.
 
-Registra cada participante con su perfil predeterminado. Legion elige el primer alias compatible por orden alfabético. OpenCode Go requiere registrar el modelo exacto `opencode-go/…` y configurar `LEGION_GO_KEY_FILE`. Claude usa `LEGION_CLAUDE_USAGE_FILE`. Codex debe confirmar que permite el uso ordinario. La API genérica queda fuera. Comprueba que las fuentes coinciden con la cuenta activa y revisa los ajustes de gasto adicional del proveedor. Legion comparte reservas por referencia de perfil local y aún no verifica la identidad autenticada.
+Dentro del perfil seleccionado, Legion elige el primer alias compatible por orden alfabético. OpenCode Go requiere registrar el modelo exacto `opencode-go/…` y configurar `LEGION_GO_KEY_FILE`. Claude usa `LEGION_CLAUDE_USAGE_FILE`. Codex debe confirmar que permite el uso ordinario. La API genérica queda fuera. Comprueba que las fuentes coinciden con la cuenta activa y revisa los ajustes de gasto adicional del proveedor. Claude y OpenCode Go siguen usando una referencia compartida por adaptador.
 
 ### Pausa y recuperación
 

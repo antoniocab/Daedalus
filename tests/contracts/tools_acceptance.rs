@@ -179,7 +179,15 @@ fn check_storage(profile: &Path) {
             "facts_search_idx",
             "goals",
             "project_settings",
-            "projects"
+            "projects",
+            "quota_cooldown",
+            "quota_pools",
+            "quota_schedule",
+            "quota_seen",
+            "runtime_identity",
+            "runtime_instances",
+            "runtime_profiles",
+            "usage_cache"
         ]
     );
     for entry in fs::read_dir(profile).unwrap() {

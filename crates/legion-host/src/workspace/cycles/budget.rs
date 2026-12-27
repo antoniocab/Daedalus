@@ -62,9 +62,16 @@ fn source(a: &Admission) -> Result<Source> {
         _ => anyhow::bail!(ErrorCode::UnsupportedRole),
     }
 }
-fn binding(store: &Store, a: &Admission) -> Result<Binding> {
+fn binding(store: &Store, a: &Admission, job: &Job) -> Result<Binding> {
     let src = source(a)?;
     for b in store.bindings()? {
+        if src == Source::Codex
+            && !job
+                .codex_profile
+                .map_or(b.default_profile, |id| b.profile == id)
+        {
+            continue;
+        }
         if b.adapter != a.adapter {
             continue;
         }
@@ -192,6 +199,7 @@ fn check(
             (t + 5).min(due),
             "concurrencia o reserva pendiente",
         )),
+        Decision::Stale => Ok(Outcome::Wait((t + 1).min(due), "lecturas discordantes")),
         Decision::PriorityOnly => Ok(Outcome::Wait(due, "solo trabajo prioritario")),
         _ => Ok(Outcome::Wait(due, "reserva protegida")),
     }
@@ -201,8 +209,22 @@ pub(super) fn admit(
     id: i64,
     job: &Job,
     a: &Admission,
+    observed: Option<&(String, String)>,
 ) -> Result<Option<Charge>> {
-    let b = binding(store, a)?;
+    let b = binding(store, a, job)?;
+    if a.adapter == "codex"
+        && super::super::usage::record_account(store, observed)? != Some(b.profile)
+    {
+        store.quota_wait(
+            id,
+            b.id,
+            a,
+            None,
+            "cuenta de Codex distinta o sin verificar",
+            false,
+        )?;
+        return Ok(None);
+    }
     match check(store, id, job, a, &b, false)? {
         Outcome::Allow(c) => return Ok(Some(c)),
         Outcome::Wait(at, msg) => store.quota_wait(id, b.id, a, Some(at), msg, false)?,
@@ -213,7 +235,8 @@ pub(super) fn admit(
 impl Workspace {
     pub(super) fn managed(&self, store: &Store, job: &Job) -> Result<()> {
         ensure!(
-            job.quota.is_some() || (!job.important && job.quota_cost.is_none()),
+            job.quota.is_some()
+                || (!job.important && job.quota_cost.is_none() && job.codex_profile.is_none()),
             ErrorCode::InvalidRequest
         );
         ensure!(
@@ -246,7 +269,7 @@ impl Workspace {
                 unchanged(s, &job, &mode)? && policy == s.effort_policy()?,
                 ErrorCode::InvalidRequest
             );
-            let b = binding(s, &w.admission)?;
+            let b = binding(s, &w.admission, &job)?;
             ensure!(b.id == w.binding, ErrorCode::PermissionDenied);
             Ok(Some((b, job, mode, policy)))
         })?;
@@ -265,7 +288,18 @@ impl Workspace {
             return Ok(());
         }
         let expired = self.with_store(|s| Ok(snapshot(s, &b, now()?)?.is_none()))?;
-        if expired {
+        if b.adapter == "codex" {
+            let Ok(_lock) = self.refreshing.try_lock() else {
+                return Ok(());
+            };
+            let salt = self.with_store(|s| s.identity_salt())?;
+            let observed = legion_host::usage::codex_account(&salt).ok();
+            let updated = self.with_store(|s| {
+                select(s, w.project)?;
+                super::super::usage::record_account(s, observed.as_ref())
+            })?;
+            ensure!(updated == Some(b.profile), ErrorCode::PermissionDenied);
+        } else if expired {
             let Ok(_lock) = self.refreshing.try_lock() else {
                 return Ok(());
             };
@@ -281,7 +315,7 @@ impl Workspace {
             ensure!(
                 unchanged(s, &job, &mode)?
                     && policy == s.effort_policy()?
-                    && binding(s, &w.admission)?.id == w.binding,
+                    && binding(s, &w.admission, &job)?.id == w.binding,
                 ErrorCode::InvalidRequest
             );
             let id = w.goal;

@@ -69,6 +69,10 @@ pub struct Job {
     #[arg(long,requires="quota",value_parser=clap::value_parser!(u16).range(1..=10000))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_cost: Option<u16>,
+    /// Expected local Codex profile UUID for managed goals. Never switches accounts.
+    #[arg(long, requires = "quota")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_profile: Option<uuid::Uuid>,
     /// Prioriza este objetivo sin tocar la reserva manual
     #[arg(long, requires = "quota")]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

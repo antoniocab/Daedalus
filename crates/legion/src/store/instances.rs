@@ -1,4 +1,4 @@
-//! One local profile reference per adapter in the host catalog. No tokens or paths.
+//! Local account fingerprints belong to the catalog. No tokens or paths.
 use super::{GoalError, Store};
 use crate::quota::{self, Pool};
 use anyhow::{Result, ensure};
@@ -10,6 +10,8 @@ pub struct Binding {
     pub alias: String,
     pub profile: Uuid,
     pub adapter: String,
+    pub default_profile: bool,
+    pub account_bound: bool,
     pub spec: String,
     pub thread: Option<Uuid>,
 }
@@ -23,17 +25,12 @@ impl Binding {
     }
 }
 impl Store {
-    fn registry(&self) -> Result<()> {
-        ensure!(!self.project.is_empty(), "no selected project");
-        self.db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS runtime_profiles(
-            adapter TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL);
-            CREATE TABLE IF NOT EXISTS runtime_instances(
-            id TEXT PRIMARY KEY,project TEXT NOT NULL,alias TEXT NOT NULL COLLATE NOCASE,
-            adapter TEXT NOT NULL REFERENCES runtime_profiles(adapter),spec TEXT NOT NULL,
-            thread TEXT, UNIQUE(project,alias));",
-        )?;
-        Ok(())
+    pub fn identity_salt(&self) -> Result<Vec<u8>> {
+        Ok(self
+            .db
+            .query_row("SELECT salt FROM runtime_identity WHERE id=1", [], |row| {
+                row.get(0)
+            })?)
     }
     pub fn register_instance(
         &mut self,
@@ -42,21 +39,38 @@ impl Store {
         spec: &str,
         thread: Option<Uuid>,
     ) -> Result<()> {
-        self.registry()?;
+        self.register_account_instance(alias, adapter, spec, thread, None)
+    }
+
+    pub fn register_account_instance(
+        &mut self,
+        alias: &str,
+        adapter: &str,
+        spec: &str,
+        thread: Option<Uuid>,
+        key: Option<&str>,
+    ) -> Result<()> {
+        ensure!(!self.project.is_empty(), "no selected project");
         let tx = self.db.transaction()?;
-        let existing: Option<(String, String, Option<String>)> = tx
-            .query_row(
-                "SELECT adapter,spec,thread FROM runtime_instances WHERE project=? AND alias=?",
-                params![self.project, alias],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let thread = thread.map(|id| id.to_string());
-        if let Some(old) = existing {
+        // Never split an existing pool when attaching its first verified identity.
+        tx.execute(
+            "INSERT OR IGNORE INTO runtime_profiles(id,adapter,is_default) VALUES(?,?,1)",
+            params![Uuid::new_v4().to_string(), adapter],
+        )?;
+        if let Some(key) = key {
             ensure!(
-                old == (adapter.to_owned(), spec.to_owned(), thread),
+                key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit()),
                 GoalError::Conflict
             );
+            tx.execute("UPDATE runtime_profiles SET account_key=? WHERE adapter=? AND is_default=1 AND account_key IS NULL",params![key,adapter])?;
+            tx.execute("INSERT OR IGNORE INTO runtime_profiles(id,adapter,account_key,is_default) VALUES(?,?,?,0)",params![Uuid::new_v4().to_string(),adapter,key])?;
+        }
+        let profile:String=tx.query_row("SELECT id FROM runtime_profiles WHERE adapter=?1 AND ((?2 IS NULL AND is_default=1) OR account_key=?2)",params![adapter,key],|r|r.get(0))?;
+        let thread = thread.map(|t| t.to_string());
+        let existing:Option<bool>=tx.query_row("SELECT profile=? AND spec=? AND thread IS ? FROM runtime_instances WHERE project=? AND alias=?",params![profile,spec,thread,self.project,alias],|r|r.get(0)).optional()?;
+        if let Some(same) = existing {
+            ensure!(same, GoalError::Conflict);
+            tx.commit()?;
             return Ok(());
         }
         let count: i64 = tx.query_row(
@@ -65,18 +79,14 @@ impl Store {
             |r| r.get(0),
         )?;
         ensure!(count < 12, GoalError::Conflict);
-        tx.execute(
-            "INSERT INTO runtime_profiles(adapter,id) VALUES (?,?) ON CONFLICT(adapter) DO NOTHING",
-            params![adapter, Uuid::new_v4().to_string()],
-        )?;
-        tx.execute("INSERT INTO runtime_instances(id,project,alias,adapter,spec,thread) VALUES(?,?,?,?,?,?)",
-            params![Uuid::new_v4().to_string(),self.project,alias,adapter,spec,thread])?;
+        tx.execute("INSERT INTO runtime_instances(id,project,alias,profile,spec,thread) VALUES(?,?,?,?,?,?)",
+            params![Uuid::new_v4().to_string(),self.project,alias,profile,spec,thread])?;
         tx.commit()?;
         Ok(())
     }
     pub fn bindings(&self) -> Result<Vec<Binding>> {
-        self.registry()?;
-        let mut stmt=self.db.prepare("SELECT i.id,i.alias,p.id,i.adapter,i.spec,i.thread FROM runtime_instances i JOIN runtime_profiles p USING(adapter) WHERE i.project=? ORDER BY i.alias")?;
+        ensure!(!self.project.is_empty(), "no selected project");
+        let mut stmt=self.db.prepare("SELECT i.id,i.alias,p.id,p.adapter,i.spec,i.thread,p.is_default,p.account_key IS NOT NULL FROM runtime_instances i JOIN runtime_profiles p ON p.id=i.profile WHERE i.project=? ORDER BY i.alias")?;
         let mut rows = stmt.query([&self.project])?;
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
@@ -85,6 +95,8 @@ impl Store {
                 alias: row.get(1)?,
                 profile: row.get::<_, String>(2)?.parse()?,
                 adapter: row.get(3)?,
+                default_profile: row.get(6)?,
+                account_bound: row.get(7)?,
                 spec: row.get(4)?,
                 thread: row
                     .get::<_, Option<String>>(5)?
@@ -223,6 +235,132 @@ mod tests {
         assert_eq!(report.available, Some(4500));
         store.remove_instance(b.id)?;
         assert!(store.bindings()?.is_empty());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use rusqlite::Connection;
+    #[test]
+    fn identities_isolate_balances_across_restart_and_projects() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("db");
+        let mut s = Store::open(&path, d.path())?;
+        let salt = s.identity_salt()?;
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        s.register_instance("a", "codex", "{}", None)?;
+        let first = s.bindings()?[0].profile;
+        assert_eq!(s.record_codex_usage(Some(&a), Some("first"))?, Some(first));
+        s.register_account_instance("b", "codex", "{}", None, Some(&b))?;
+        let second = s.bindings()?[1].profile;
+        assert_ne!(first, second);
+        assert!(
+            s.register_account_instance("a", "codex", "{}", None, Some(&b))
+                .is_err()
+        );
+        assert_eq!(
+            s.record_codex_usage(Some(&b), Some("second"))?,
+            Some(second)
+        );
+        assert_eq!(s.usage_cache(first)?, Some(("first".into(), true)));
+        s.throttle_profile(first, 100)?;
+        drop(s);
+        let mut s = Store::open(&path, d.path())?;
+        assert_eq!(s.identity_salt()?, salt);
+        assert_eq!(s.cooldown(second)?, None);
+        assert_eq!(s.usage_cache(second)?, Some(("second".into(), false)));
+        let other = d.path().join("project");
+        std::fs::create_dir(&other)?;
+        let p = s.register_project(&other)?;
+        s.select_project(p)?;
+        s.register_account_instance("c", "codex", "{}", None, Some(&a))?;
+        assert_eq!(s.bindings()?[0].profile, first);
+        assert_eq!(s.cooldown(first)?, Some(100));
+        assert_eq!(s.record_codex_usage(Some(&b), Some("other"))?, None);
+        assert_eq!(s.usage_cache(second)?, Some(("second".into(), true)));
+        Ok(())
+    }
+
+    fn legacy(path: &std::path::Path, full: bool, broken: bool) -> Result<(String, String)> {
+        let mut s = Store::open(path, path.parent().unwrap())?;
+        s.add("legacy", None)?;
+        let project = s.project_id().to_string();
+        let profile = Uuid::new_v4().to_string();
+        s.db.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+            DROP TABLE runtime_instances; DROP TABLE usage_cache; DROP TABLE runtime_profiles;
+            DROP TABLE runtime_identity; DROP TABLE quota_schedule; DROP TABLE quota_cooldown;
+            DROP TABLE quota_seen; DROP TABLE quota_pools; PRAGMA user_version=8;",
+        )?;
+        if full {
+            s.db.execute_batch("CREATE TABLE runtime_profiles(adapter TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL);
+                CREATE TABLE runtime_instances(id TEXT PRIMARY KEY,project TEXT NOT NULL,alias TEXT NOT NULL,adapter TEXT NOT NULL REFERENCES runtime_profiles(adapter),spec TEXT NOT NULL,thread TEXT);
+                CREATE TABLE usage_cache(profile TEXT PRIMARY KEY REFERENCES runtime_profiles(id),snapshot TEXT NOT NULL,failed INTEGER NOT NULL);")?;
+            s.db.execute("INSERT INTO runtime_profiles VALUES('codex',?)", [&profile])?;
+            s.db.execute(
+                "INSERT INTO runtime_instances VALUES(?,?,'test',?,'{}',NULL)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    project,
+                    if broken { "unknown" } else { "codex" }
+                ],
+            )?;
+            s.db.execute("INSERT INTO usage_cache VALUES(?,'cached',0)", [&profile])?;
+        }
+        Ok((project, profile))
+    }
+    #[test]
+    fn migrate_partial_and_complete_v8_and_reopen_backup() -> Result<()> {
+        for full in [false, true] {
+            let d = tempfile::tempdir()?;
+            let path = d.path().join("db");
+            let (project, profile) = legacy(&path, full, false)?;
+            let s = Store::open(&path, d.path())?;
+            assert_eq!(s.project_id(), project);
+            assert_eq!(s.list()?[0].objective, "legacy");
+            assert_eq!(
+                s.db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?,
+                9
+            );
+            assert!(!s.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+            if full {
+                assert_eq!(s.bindings()?[0].profile.to_string(), profile);
+                assert_eq!(
+                    s.usage_cache(profile.parse()?)?,
+                    Some(("cached".into(), true))
+                );
+            }
+            drop(s);
+            let backup = std::fs::read_dir(d.path())?
+                .flatten()
+                .find(|f| f.file_name().to_string_lossy().contains("pre-v8"))
+                .unwrap();
+            std::fs::copy(backup.path(), d.path().join("restore"))?;
+            let restored = Store::open(&d.path().join("restore"), d.path())?;
+            assert_eq!(restored.project_id(), project);
+            assert_eq!(restored.bindings()?.len(), usize::from(full));
+        }
+        Ok(())
+    }
+    #[test]
+    fn invalid_v8_reference_rolls_back_without_dropping_data() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("db");
+        legacy(&path, true, true)?;
+        assert!(Store::open_catalog(&path).is_err());
+        let db = Connection::open(path)?;
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?,
+            8
+        );
+        assert_eq!(
+            db.query_row("SELECT adapter FROM runtime_instances", [], |r| r
+                .get::<_, String>(0))?,
+            "unknown"
+        );
         Ok(())
     }
 }

@@ -398,10 +398,11 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 | Entrega | Estado y criterio |
 |---|---|
-| D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. La identidad de la cuenta autenticada sigue sin verificar. |
+| D-022.2 · [Instancias y perfiles](piloto/CUOTAS.md#registro) | Registro persistente en el host con permiso por raíz. Probados dos proyectos con perfil compartido y otro adaptador independiente. Historial detallado acotado y reservas inciertas retenidas. D-022.6 añade identificación para Codex cuando comunica la cuenta. |
 | D-022.3 · [Lecturas y uso](piloto/CUOTAS.md#usage) | CLI y host con `/usage`, caché y actualización explícita por perfil. Codex verificado en vivo. Go y Claude probados con datos simulados. Las ventanas se separan de los turnos locales y los datos ausentes o caducados. |
 | D-022.4 · [Ejecución](piloto/CUOTAS.md#automatic) | Implementada para `/goal` con autorización por proyecto. Reservas por perfil, tres modos, pausa persistente y un reintento ante 429 con plazo explícito. Reinicio, cancelación y corrección probados con proveedor simulado. Chat y ciclos fijos conservan su comportamiento. |
 | D-022.5 · [Aceptación de cuotas](#aceptacion-cuotas) | En curso con simuladores. Falta validar el flujo automático con proveedores reales, el consumo externo y el aislamiento de las reservas al cambiar de cuenta. |
+| D-022.6 · [SQLite y perfiles](piloto/CUOTAS.md#perfiles) | Esquema 9 con copia previa y catálogo de cuentas. Codex simulado con dos cuentas, pausa al cambiar de sesión y recuperación sin reenvío. Pendiente validación con cuentas reales. |
 
 **Objetivo.** Abrir varias instancias simultáneas de Claude Code, Codex, Antigravity u OpenCode. Cada instancia tiene alias, identificador estable, proyecto, sesión, rol, modelo, esfuerzo y estado propios. Conservar el modo de agente único. Aislar las escrituras concurrentes mediante worktrees o ponerlas en cola si comparten carpeta.
 
@@ -632,7 +633,7 @@ Registrar la revisión probada, el resultado esperado y el observado. Separar de
 D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta validar la gestión automática de `/goal` con cuentas reales. Registrar por proveedor qué se observó en vivo, qué se simuló y qué capacidades siguen sin poder verificarse.
 
 - [ ] Consultar `/usage` sin invocar un modelo. Ejecutar un objetivo con presupuesto acotado y comprobar la pausa y la reanudación sin forzar el agotamiento de la cuenta.
-- [ ] Repetir con cuentas autenticadas la prueba local de la última reserva. En el ensayo simulado, dos proyectos comparten perfil y solo uno obtiene la plaza. Un tercer proyecto con otro adaptador conserva su saldo. Queda validar dos cuentas del mismo proveedor.
+- [ ] Repetir con cuentas autenticadas la prueba local de la última reserva. En el ensayo simulado, dos proyectos comparten perfil y solo uno obtiene la plaza. Un tercer proyecto con otra cuenta simulada del mismo adaptador conserva su saldo. Queda validar dos cuentas del mismo proveedor.
 - [ ] Generar consumo fuera de Legion y actualizar la lectura. Al cambiar de cuenta, invalidar los datos anteriores. Si el proveedor impide identificar la cuenta, indicar la limitación y suspender la ejecución automática hasta confirmar el perfil.
 - [x] Repetir con reloj simulado el reinicio de la ventana corta mientras la larga sigue agotada. Verificar que la tarea espera y se reanuda una sola vez cuando ambas lo permiten. Cubierto por `first_use_does_not_refill_the_week` y `quota_restart_once`.
 
@@ -641,9 +642,11 @@ D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta va
 
 - [x] Reproducir la caída durante una llamada y permitir que el operador [reconcilie la reserva](piloto/CUOTAS.md#reconciliar) sin reenviar la tarea ni devolver saldo sin evidencia. Rechazar claves antiguas y reservas activas.
 - [x] Registrar un límite antes de la primera lectura de cuota sin depender de una consulta previa a la caché.
-- [ ] Consolidar las tablas creadas bajo demanda en migraciones versionadas. Probar catálogos nuevos, parciales y existentes con copia y restauración. Medir contención y durabilidad antes de cambiar el modo de diario de SQLite.
-- [ ] Separar identidad de cuenta y configuración del adaptador cuando el proveedor lo admita. Validar la independencia de ventanas, los cambios de cuenta y la retención del historial.
-- [ ] Probar la pausa justo antes de la revisión y una caída tras continuar un objetivo. Conservar el trabajo verificable y pedir intervención cuando el efecto anterior sea incierto.
+- [x] Consolidar el catálogo con el esquema 9. Probados catálogos nuevos, parciales, completos y con referencias rotas, copia previa y restauración. Índice parcial por fecha de reanudación.
+- [ ] Medir contención y durabilidad con la carga de dos proyectos antes de cambiar el modo de diario de SQLite. Se conserva el actual.
+- [x] Separar la configuración de Codex de su cuenta con una huella por catálogo. Probados perfiles independientes, alias de una cuenta entre proyectos, pausas por identidad ausente o distinta y saldos separados con datos simulados.
+- [ ] Validar en vivo ventanas y cambios de cuenta. Definir retención del historial y añadir otros adaptadores solo cuando permitan identificar la cuenta de forma fiable.
+- [x] Probar la pausa justo antes de la revisión y una caída tras continuar un objetivo. Conservar el trabajo verificable y pedir intervención cuando el efecto anterior sea incierto.
 
 <a id="cliente-legion"></a>
 #### D-023 · Preparación de Legion para el cliente de escritorio

@@ -16,11 +16,12 @@ if sys.argv[1]=='app-server':
    t=int(time.time())
    a=dict(usedPercent=20,resetsAt=t+2 if weekly else t+18000,windowDurationMins=300)
    b=dict(usedPercent=100 if weekly else 10,resetsAt=t+604800,windowDurationMins=10080)
-   print(json.dumps(dict(id=2,result=dict(ordinaryUsageAllowed=True,rateLimits=dict(primary=a,secondary=b)))),flush=True)
+   print(json.dumps(dict(id=2,result=dict(accountId=(None if (p/'unknown').exists() else 'fake-b' if (p/'other').exists() else 'fake-a'),ordinaryUsageAllowed=True,rateLimits=dict(primary=a,secondary=b)))),flush=True)
  sys.exit(0)
 msg=sys.stdin.read()
 if msg.startswith('Planifica'):
  record('plan')
+ if (p/'switch').exists():(p/'other').unlink()
  if (p/'stall').exists():time.sleep(30)
  reply=dict(reason='clock',tasks=[dict(slot=0,task='Fix',files=['src/lib.rs'],after=[])])
 elif msg.startswith('Diagnostica'):
@@ -138,29 +139,64 @@ fn trial(case: &str) {
             "--participate",
         ],
     );
-    run(root, &h.1[2], &["instances", "register", "agent", "codex"]);
-    run(
-        root,
-        &h.1[0],
-        &[
-            "/goal",
-            "Fix value",
-            "--key",
-            "qa",
-            "--coordinator-model",
-            "test",
-            "--worker",
-            "codex",
-            "--worker-model",
-            "test",
-            "--file",
-            "src/lib.rs",
-            "--delegation",
-            "auto",
-            "--quota",
-            "balanced",
-        ],
-    );
+    let mut profile = None;
+    if case == "switch" {
+        let first = run(
+            root,
+            &h.1[2],
+            &[
+                "instances",
+                "register",
+                "agent",
+                "codex",
+                "--current-account",
+            ],
+        );
+        fs::write(root.join("other"), "").unwrap();
+        let second = run(
+            root,
+            &h.1[3],
+            &[
+                "instances",
+                "register",
+                "second",
+                "codex",
+                "--current-account",
+            ],
+        );
+        assert!(!first.contains("fake-a") && !second.contains("fake-b"));
+        let entries: Value = serde_json::from_str(&second).unwrap();
+        assert_ne!(entries[0]["profile"], entries[1]["profile"]);
+        profile = Some(entries[1]["profile"].as_str().unwrap().to_string());
+        fs::write(root.join("switch"), "").unwrap();
+    } else {
+        run(root, &h.1[2], &["instances", "register", "agent", "codex"]);
+        if case == "unknown" {
+            fs::write(root.join("unknown"), "").unwrap();
+        }
+    }
+    let mut args = vec![
+        "/goal",
+        "Fix value",
+        "--key",
+        "qa",
+        "--coordinator-model",
+        "test",
+        "--worker",
+        "codex",
+        "--worker-model",
+        "test",
+        "--file",
+        "src/lib.rs",
+        "--delegation",
+        "auto",
+        "--quota",
+        "balanced",
+    ];
+    if let Some(id) = &profile {
+        args.extend(["--codex-profile", id.as_str()]);
+    }
+    run(root, &h.1[0], &args);
     let calls = || fs::read_to_string(root.join("calls")).unwrap_or_default();
     let state = || {
         let history: Value = serde_json::from_str(&run(root, "", &["history", "1"])).unwrap();
@@ -168,6 +204,17 @@ fn trial(case: &str) {
         assert_ne!(last["state"], "failed", "{history}");
         last.clone()
     };
+    if matches!(case, "switch" | "unknown") {
+        wait(|| state().to_string().contains("sin verificar"));
+        assert_eq!(state()["state"], "paused");
+        assert_eq!(
+            calls().matches("plan").count(),
+            usize::from(case == "switch")
+        );
+        assert!(!calls().contains("429"));
+        assert!(!calls().contains("implement"));
+        return;
+    }
     if case == "crash" {
         wait(|| calls().contains("plan"));
         drop(h);
@@ -193,9 +240,12 @@ fn trial(case: &str) {
     }
     wait(|| state().to_string().contains("Retry-After"));
     if repair {
-        assert_eq!(calls(), "read\nplan\nimplement\ndiagnose\n429\n");
+        assert_eq!(
+            calls().replace("read\n", ""),
+            "plan\nimplement\ndiagnose\n429\n"
+        );
     } else {
-        assert_eq!(calls(), "read\nplan\n429\n");
+        assert_eq!(calls().replace("read\n", ""), "plan\n429\n");
     }
     drop(h);
     let h = boot(root);
@@ -251,4 +301,15 @@ fn quota_repair_without_repeating_diagnosis() {
 #[ignore = "Unix host, mock CLI"]
 fn quota_reconcile_after_crash() {
     trial("crash")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI"]
+fn quota_stops_on_account_change() {
+    trial("switch")
+}
+#[test]
+#[ignore = "Unix host, mock CLI"]
+fn quota_requires_identity() {
+    trial("unknown")
 }

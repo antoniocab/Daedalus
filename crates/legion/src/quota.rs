@@ -281,6 +281,10 @@ pub fn apply(db: &mut Connection, pool: &Pool, now: u64, action: Action) -> Resu
         valid(s)?;
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Independent simulator databases do not have a Legion catalog.
+    if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 0 {
+        tx.execute_batch(include_str!("../migrations/009_ledger.sql"))?;
+    }
     let report = apply_in(&tx, pool, now, action)?;
     tx.commit()?;
     Ok(report)
@@ -291,9 +295,6 @@ pub(crate) fn apply_in(
     now: u64,
     action: Action,
 ) -> Result<Report> {
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS quota_pools (id TEXT PRIMARY KEY, ledger TEXT NOT NULL)",
-    )?;
     let id = serde_json::to_string(pool)?;
     let raw: Option<String> = tx
         .query_row("SELECT ledger FROM quota_pools WHERE id=?1", [&id], |row| {
@@ -305,7 +306,6 @@ pub(crate) fn apply_in(
         .map(serde_json::from_str)
         .transpose()?
         .unwrap_or_default();
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS quota_seen(pool TEXT, request_key TEXT, PRIMARY KEY(pool,request_key)) WITHOUT ROWID")?;
     let archived = if let Action::Reserve { request } = &action {
         tx.prepare("SELECT 1 FROM quota_seen WHERE pool=? AND request_key=?")?
             .exists(params![id, request.key])?

@@ -38,11 +38,38 @@ impl Workspace {
     pub fn instances(&self, root: &Root, project: Uuid, op: Operation) -> Reply {
         let run = || -> Result<Reply> {
             self.authorized_root(root, project)?;
+            let account = if let Operation::Register {
+                current_account: true,
+                target,
+                config_profile,
+                ..
+            } = &op
+            {
+                ensure!(
+                    target.adapter == "codex" && config_profile.is_none(),
+                    E::InvalidRequest
+                );
+                let salt = self.with_store(|s| {
+                    ensure!(
+                        s.select_project(project)? && self.quota_roots.contains(&s.cycle_root()?),
+                        E::PermissionDenied
+                    );
+                    s.identity_salt()
+                })?;
+                let _guard = self.refreshing.try_lock().map_err(|_| E::ProfileBusy)?;
+                let observed =
+                    legion_host::usage::codex_account(&salt).map_err(|_| E::UnsupportedRole)?;
+                self.authorized_root(root, project)?;
+                Some(observed)
+            } else {
+                None
+            };
             self.with_store(|store| {
                 ensure!(store.select_project(project)?, E::UnknownProject);
                 match op {
                     Operation::Register {
                         alias,
+                        current_account: _,
                         target,
                         config_profile,
                         thread,
@@ -61,12 +88,16 @@ impl Workspace {
                             ensure!(configured(&target.adapter, name), E::PermissionDenied);
                         }
                         legion_host::adapters::inspect(&target)?;
-                        store.register_instance(
+                        store.register_account_instance(
                             &alias,
                             &target.adapter,
                             &serde_json::to_string(&(&target, &config_profile))?,
                             thread,
+                            account.as_ref().map(|(key, _)| key.as_str()),
                         )?;
+                        if let Some(observed) = account.as_ref() {
+                            super::usage::record_account(store, Some(observed))?;
+                        }
                     }
                     Operation::List => {}
                     Operation::Reconcile { id, reservation } => {
@@ -106,6 +137,8 @@ impl Workspace {
                         id: b.id,
                         alias: b.alias,
                         profile: b.profile,
+                        default_profile: b.default_profile,
+                        account_bound: b.account_bound,
                         config_profile,
                         thread: b.thread,
                         target,

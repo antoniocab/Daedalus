@@ -131,10 +131,10 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=8).contains(&version),
+            (0..=9).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
-        if (1..8).contains(&version) && path != Path::new(":memory:") {
+        if (1..9).contains(&version) && path != Path::new(":memory:") {
             portable::safety_copy(path, version)?;
         }
         if version == 0 {
@@ -174,25 +174,32 @@ impl Store {
         if version < 8 {
             tx.execute_batch(include_str!("../migrations/008.sql"))?;
         }
-        // Local-only operation journal. Portable exports never include grants.
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS cycle_intents(
-            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
-            token TEXT NOT NULL, expected TEXT
-        );
-        CREATE TABLE IF NOT EXISTS delegation_policy(
-            project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-            mode TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS cycle_time(
-            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
-            charged_ms INTEGER NOT NULL CHECK(charged_ms BETWEEN 0 AND 3600000)
-        );
-        CREATE TABLE IF NOT EXISTS cycle_checkpoints(
-            goal INTEGER PRIMARY KEY REFERENCES goals(id) ON DELETE CASCADE,
-            phase TEXT NOT NULL, payload TEXT
-        )",
-        )?;
+        if version < 9 {
+            // v8 could have any subset of the local tables. Preserve legacy IDs
+            // (including quota pool keys) before validating all references.
+            let legacy=tx.prepare("SELECT 1 FROM pragma_table_info('runtime_instances') WHERE name='adapter'
+                UNION ALL SELECT 1 FROM pragma_table_info('runtime_profiles') WHERE name='adapter'
+                AND NOT EXISTS(SELECT 1 FROM pragma_table_info('runtime_profiles') WHERE name='account_key')")?.exists([])?;
+            if legacy {
+                tx.execute_batch(include_str!("../migrations/009_legacy.sql"))?;
+            }
+            tx.execute_batch(include_str!("../migrations/009.sql"))?;
+            if legacy {
+                tx.execute_batch("INSERT INTO runtime_profiles(id,adapter,is_default) SELECT id,adapter,1 FROM profiles_v8;
+                    INSERT INTO runtime_instances(id,project,alias,profile,spec,thread)
+                    SELECT id,project,alias,profile,spec,thread FROM instances_v8;
+                    UPDATE usage_cache SET failed=1 WHERE profile IN
+                        (SELECT id FROM runtime_profiles WHERE adapter='codex');
+                    DROP TABLE temp.instances_v8;
+                    DROP TABLE temp.profiles_v8;")?;
+            }
+            tx.execute_batch(include_str!("../migrations/009_ledger.sql"))?;
+            ensure!(
+                !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                "Referencias rotas al migrar perfiles"
+            );
+            tx.pragma_update(None, "user_version", 9)?;
+        }
         let project = if let Some(project) = project {
             workspace::register(&tx, &project)?
         } else {

@@ -33,6 +33,15 @@ fn is_go(b: &legion::Binding) -> Result<bool> {
 fn eligible(b: &legion::Binding, source: Source) -> bool {
     b.adapter == source.adapter() && (source != Source::Opencode || is_go(b).unwrap_or(false))
 }
+pub(super) fn record_account(
+    store: &mut legion::Store,
+    observed: Option<&(String, String)>,
+) -> Result<Option<Uuid>> {
+    match observed {
+        Some((key, data)) => store.record_codex_usage(Some(key), Some(data)),
+        None => store.record_codex_usage(None, None),
+    }
+}
 impl Workspace {
     pub fn usage(&self, root: &Root, project: Uuid, refresh: Option<Source>) -> Reply {
         let run = || -> Result<Reply> {
@@ -54,25 +63,38 @@ impl Workspace {
                         .map(|b| b.profile)
                         .ok_or_else(|| E::UnsupportedRole.into())
                 })?;
-                let data = read(source)
-                    .ok()
-                    .map(|s| serde_json::to_string(&s))
-                    .transpose()?;
-                if data.is_none() {
-                    failed = Some(source);
+                if source == Source::Codex {
+                    let salt = self.with_store(|s| s.identity_salt())?;
+                    let observed = legion_host::usage::codex_account(&salt).ok();
+                    self.authorized_root(root, project)?;
+                    let updated = self.with_store(|s| {
+                        ensure!(s.select_project(project)?, E::UnknownProject);
+                        record_account(s, observed.as_ref())
+                    })?;
+                    if updated.is_none() {
+                        failed = Some(source);
+                    }
+                } else {
+                    let data = read(source)
+                        .ok()
+                        .map(|s| serde_json::to_string(&s))
+                        .transpose()?;
+                    if data.is_none() {
+                        failed = Some(source);
+                    }
+                    self.authorized_root(root, project)?;
+                    self.with_store(|store| {
+                        ensure!(
+                            store.select_project(project)?
+                                && store
+                                    .bindings()?
+                                    .iter()
+                                    .any(|b| b.profile == profile && eligible(b, source)),
+                            E::PermissionDenied
+                        );
+                        store.record_usage(profile, data.as_deref())
+                    })?;
                 }
-                self.authorized_root(root, project)?;
-                self.with_store(|store| {
-                    ensure!(
-                        store.select_project(project)?
-                            && store
-                                .bindings()?
-                                .iter()
-                                .any(|b| b.profile == profile && eligible(b, source)),
-                        E::PermissionDenied
-                    );
-                    store.record_usage(profile, data.as_deref())
-                })?;
             }
             self.with_store(|store| {
                 ensure!(store.select_project(project)?, E::UnknownProject);

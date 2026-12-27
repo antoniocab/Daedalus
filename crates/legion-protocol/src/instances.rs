@@ -8,6 +8,8 @@ use uuid::Uuid;
 pub enum Operation {
     Register {
         alias: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        current_account: bool,
         target: Probe,
         config_profile: Option<String>,
         thread: Option<Uuid>,
@@ -27,6 +29,10 @@ pub struct Entry {
     pub id: Uuid,
     pub alias: String,
     pub profile: Uuid,
+    #[serde(default)]
+    pub default_profile: bool,
+    #[serde(default)]
+    pub account_bound: bool,
     pub config_profile: Option<String>,
     pub thread: Option<Uuid>,
     pub target: Probe,

@@ -10,6 +10,8 @@ pub struct Job {
     pub quota: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_cost: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_profile: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub important: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
