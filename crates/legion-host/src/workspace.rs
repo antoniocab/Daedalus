@@ -60,6 +60,13 @@ impl Workspace {
     fn with_store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         work(self.catalog()?.as_mut().ok_or(ErrorCode::StorageError)?)
     }
+    pub(super) fn pin(&self, project: Uuid, profile: &std::path::Path) -> Result<files::Root> {
+        let path = self.with_store(|store| {
+            anyhow::ensure!(store.select_project(project)?, ErrorCode::UnknownProject);
+            store.cycle_root()
+        })?;
+        files::Root::open(&path, profile, &self.path)
+    }
     pub fn handle(&self, command: Command) -> Reply {
         self.with_store(|store| dispatch(store, command))
             .unwrap_or_else(failure)
@@ -103,6 +110,34 @@ fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
             key,
             objective,
         } if !key.is_nil() => goal_add(store, project, &key.to_string(), objective),
+        Command::GoalStatus { project, goal } => {
+            use legion::State;
+            use legion_protocol::session::WaitReason as W;
+            anyhow::ensure!(store.select_project(project)?, ErrorCode::UnknownProject);
+            let status = store.goal_status(goal)?;
+            let waiting = match status.state {
+                State::Queued => Some(W::Queued),
+                State::Paused
+                    if matches!(status.phase.as_deref(), Some("quota" | "quota_hold")) =>
+                {
+                    Some(W::Quota)
+                }
+                State::Paused => Some(W::Paused),
+                State::Review if status.uncertain => Some(W::Uncertain),
+                State::Review if status.applying => Some(W::Applying),
+                State::Review if status.approved => Some(W::Application),
+                State::Review => Some(W::Approval),
+                _ => None,
+            };
+            Ok(Reply::GoalStatus {
+                project,
+                goal,
+                state: status.state.name().into(),
+                last_seq: status.last_seq,
+                waiting,
+                retry_at: status.retry_at,
+            })
+        }
         Command::GoalNext { project, after } => goal_next(store, project, after),
         Command::GoalChange {
             project,

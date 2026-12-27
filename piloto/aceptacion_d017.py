@@ -1,4 +1,4 @@
-"""D-017 · Real Unix sockets, isolated profile. No agents, account or project database."""
+"""D-017 · Real Unix sockets, isolated profile. No external agents, credentials or user databases."""
 import json
 import os
 from pathlib import Path
@@ -158,6 +158,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
             assert "API v1" in probe()
             wait_for(lambda: not endpoint.exists())
             print("OK · cliente Swift y auxiliar integrado sin herramientas en PATH")
+            print(subprocess.check_output([APP, "--probe-session", "--profile", profile],
+                                          env={**os.environ, "PATH": "/nonexistent"},
+                                          text=True, timeout=12).strip())
+            wait_for(lambda: not endpoint.exists())
             if "--window" in sys.argv:
                 host = launch()
                 wait_for(lambda: ready(host.pid))

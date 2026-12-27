@@ -22,6 +22,7 @@ mod permissions;
 mod project;
 mod providers;
 mod recovery;
+mod session;
 mod streaming;
 mod terminal;
 #[cfg(target_os = "macos")]

@@ -15,6 +15,7 @@ pub mod git;
 pub mod instances;
 pub mod project;
 pub mod providers;
+pub mod session;
 pub mod terminal;
 pub mod usage;
 use capabilities::Capabilities;
@@ -51,6 +52,19 @@ pub enum GoalAction {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Hello,
+    SessionStatus {},
+    RequestPermission {
+        project: Uuid,
+        permission: session::Permission,
+    },
+    RevokePermission {},
+    Background {
+        enabled: bool,
+    },
+    GoalStatus {
+        project: Uuid,
+        goal: i64,
+    },
     Providers {},
     Usage {
         project: Uuid,
@@ -174,6 +188,19 @@ pub struct Response {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
+    SessionStatus {
+        granted: Capabilities,
+        active: Option<session::Grant>,
+        background: bool,
+    },
+    GoalStatus {
+        project: Uuid,
+        goal: i64,
+        state: String,
+        last_seq: i64,
+        waiting: Option<session::WaitReason>,
+        retry_at: Option<i64>,
+    },
     Usage {
         project: Uuid,
         report: usage::Report,

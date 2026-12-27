@@ -7,14 +7,15 @@ La ventana AppKit y el comando `legion ipc` consultan la misma API local. Esta v
 Desde la raíz del repositorio en macOS con Rust, las herramientas de Apple y Python 3 para el ensayo.
 
 ```sh
+cargo build --locked --release -p legion-cli
 sh apps/macos/Diagnostic/build.sh
 python3 piloto/aceptacion_d017.py
 python3 piloto/aceptacion_d017.py --window
 ```
 
-El primer ensayo comprueba la aplicación incluida en modo consola, sin buscar herramientas en el PATH. El segundo también abre la ventana, interrumpe el auxiliar temporal que inició la prueba y verifica que la ventana arranca un sustituto. Los perfiles son temporales. No se toca la base de proyectos, se solicitan credenciales ni se invocan modelos.
+El primer ensayo comprueba la aplicación incluida en modo consola, sin buscar herramientas en el PATH. El segundo también abre la ventana, interrumpe el auxiliar temporal que inició la prueba y verifica que la ventana arranca un sustituto. Los perfiles son temporales. El ensayo utiliza una base temporal, sin credenciales de proveedores ni llamadas a modelos.
 
-Para probarlo a mano, abre `target/DaedalusDiagnostic.app` y ejecuta `./target/release/legion ipc` en la terminal. El PID debe coincidir. Al cerrar la última conexión, el auxiliar termina cuando acaba el trabajo y transcurren dos segundos de inactividad. La ventana intenta una reconexión si se pierde el proceso. No hay un servicio instalado.
+Para probarlo a mano, abre `target/DaedalusDiagnostic.app` y ejecuta `./target/release/legion ipc` en la terminal. El PID debe coincidir. Al cerrar la última conexión, el auxiliar termina cuando acaba el trabajo y transcurren dos segundos de inactividad. La ventana comprueba la sesión y vuelve a conectar si se pierde el proceso. No hay un servicio instalado.
 
 ## Panel Proveedores
 
@@ -243,3 +244,22 @@ cargo test --locked -p legion-host --bin legion-host slow_probe -- --nocapture
 cargo test --locked -p legion-host --test contracts saturated_project -- --ignored
 cargo test --locked -p legion --lib store::cycles
 ```
+
+<a id="sesion-persistente"></a>
+## D-023.2 · Sesión persistente
+
+En la pestaña Legion, selecciona una carpeta y pulsa «Probar chat local» para crear un hilo de diagnóstico con Cabra. El cliente conserva el identificador de hilo y la última secuencia leída en memoria. Si se corta el socket, vuelve a leer los eventos posteriores con `chat.event` y `after`. Nunca reenvía el turno. Cerrar la aplicación descarta el cursor de la ventana. El historial permanece en Legion.
+
+Al arrancar el auxiliar, la app recibe por una tubería un comprobante de un solo uso de `--issue-desktop`. El host lo consume en `negotiate`. Pedir `session_control` sin ese comprobante no concede autoridad. La conexión a un host existente permite consultar el estado, sin heredar el control de la sesión anterior. Las credenciales tradicionales de CLI siguen su contrato propio.
+
+| Comando v1 | Resultado |
+| --- | --- |
+| `session_status` | Capacidades negociadas, permiso temporal activo, tiempo restante y segundo plano |
+| `request_permission` | Sustituye el permiso anterior por uno de `approve`, `apply`, `commit` o `publish`, ligado a la raíz del proyecto |
+| `revoke_permission` | Descarta el permiso pendiente de esa conexión |
+| `goal_status` | Estado, última secuencia, motivo de espera y próxima comprobación de cuota cuando existe |
+| `background` | Con control de sesión, amplía el reposo del host local de 2 a 300 segundos o vuelve al valor normal |
+
+Autorizar desde la ventana no ejecuta la operación. El permiso temporal dura 60 segundos como máximo. Una ejecución coincidente lo consume incluso si falla. La previsualización de Git conserva el permiso para confirmar el cambio exacto. Los controles de revisión y las confirmaciones de Git siguen siendo obligatorios. Al desconectar se pierden tanto el permiso como el control de sesión. El reposo comienza al acabar el trabajo y cerrar el último cliente. Los perfiles con permisos de CLI o programación de cuotas conservan sus propias reglas de actividad.
+
+El ensayo de macOS incluye `--probe-session` en un perfil temporal. Para comprobar por separado el rechazo de clientes sin permisos, el aislamiento de proyectos, el commit local y la aplicación y revocación de un parche real, usa `cargo test --locked -p legion-host --test contracts session:: -- --ignored`.

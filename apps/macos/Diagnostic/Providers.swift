@@ -69,6 +69,73 @@ final class Monitor: ObservableObject {
     @Published var probed = false
     @Published var message = "La detección local no inicia agentes."
 
+    private let ipc = DispatchQueue(label:"local.daedalus.diagnostic")
+    @Published var permission = "approve"
+    @Published var authorize = false
+    @Published var goal = ""
+    @Published var controller = false
+    @Published var background = false
+    @Published var access = ""
+    @Published var projectPath = ""
+    @Published var progress = ""
+    @Published var sessionError = ""
+    @Published var updating = false
+
+    func start() {
+        refresh()
+        Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    func refresh(_ action: ((Session) throws -> Void)? = nil) {
+        guard !updating else {return}
+        updating = true
+        ipc.async {
+            do {
+                if !session.connected {
+                    let info = try session.open(profile:profile)
+                    DispatchQueue.main.async {self.diagnostic = info}
+                    if action != nil {throw Failure("Sesión nueva. Confirma la acción de nuevo.")}
+                }
+                try action?(session)
+                let state = try session.call(["op":"session_status"])
+                let active = state["active"] as? Frame
+                let seconds = ((active?["remaining_ms"] as? Int ?? 0) + 999) / 1000
+                let current = active?["permission"] as? String ?? ""
+                let manager = session.controls
+                let result = try session.resume()
+                DispatchQueue.main.async {
+                    self.controller = manager
+                    self.background = state["background"] as? Bool ?? false
+                    self.access = current.isEmpty ? "" : "\(current) · \(seconds) s"
+                    if let result {self.progress = result}
+                    if action != nil {self.sessionError = ""}
+                    self.updating = false
+                }
+            } catch {
+                if !session.connected {session.close()}
+                DispatchQueue.main.async {
+                    self.controller = false
+                    self.access = ""
+                    self.sessionError = error.localizedDescription
+                    self.updating = false
+                }
+            }
+        }
+    }
+
+    func chooseProject() {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        guard picker.runModal() == .OK, let url = picker.url else {return}
+        refresh { client in
+            try client.select(url)
+            DispatchQueue.main.async {self.projectPath = url.path; self.progress = ""}
+        }
+    }
+
     func scan(_ versions: Bool) {
         guard !busy else { return }
         busy = true
@@ -188,10 +255,64 @@ struct Diagnostics: View {
     var body: some View {
         TabView {
             Providers(monitor:monitor).tabItem { Label("Proveedores",systemImage:"square.stack.3d.up") }
-            ScrollView {
-                Text(monitor.diagnostic).font(.system(.body,design:.monospaced)).textSelection(.enabled)
-                    .frame(maxWidth:.infinity,alignment:.leading).padding(24)
-            }.tabItem { Label("Legion",systemImage:"terminal") }
+            VStack(alignment:.leading,spacing:16) {
+                Text("Sesión local").font(.title2.bold())
+                HStack {
+                    Button("Seleccionar proyecto…"){monitor.chooseProject()}
+                    Text(monitor.projectPath).lineLimit(1).truncationMode(.middle)
+                }
+                if monitor.controller {
+                    Toggle("Mantener Legion hasta 5 minutos sin clientes",isOn:Binding(
+                        get:{monitor.background},set:{ enabled in
+                            monitor.refresh { _ = try $0.call(["op":"background","enabled":enabled]) }
+                        }))
+                    HStack {
+                        Picker("Permiso",selection:$monitor.permission){
+                            Text("Aprobar propuesta").tag("approve")
+                            Text("Aplicar parche").tag("apply")
+                            Text("Crear commit").tag("commit")
+                            Text("Publicar").tag("publish")
+                        }.frame(width:250)
+                        Button("Autorizar una vez…"){monitor.authorize = true}.disabled(monitor.projectPath.isEmpty)
+                        Button("Revocar"){
+                            monitor.refresh { _ = try $0.call(["op":"revoke_permission"]) }
+                        }.disabled(monitor.access.isEmpty)
+                        Text(monitor.access)
+                    }.alert(isPresented:$monitor.authorize){
+                        Alert(title:Text("¿Autorizar una operación durante 60 segundos?"),
+                              message:Text("\(monitor.permission) · \(monitor.projectPath)\nSustituye el permiso anterior. No ejecuta la operación."),
+                              primaryButton:.default(Text("Autorizar")){
+                                let operation = monitor.permission
+                                monitor.refresh {client in
+                                    guard let id = client.project else {throw Failure("Proyecto desconocido.")}
+                                    _ = try client.call(["op":"request_permission","project":id,"permission":operation])
+                                }
+                              },secondaryButton:.cancel(Text("Cancelar")))
+                    }
+                } else {
+                    Text("Conexión sin control de permisos. Solo la sesión que inició el auxiliar puede autorizarlos.").foregroundColor(.secondary)
+                }
+                HStack {
+                    Button("Probar chat local"){monitor.refresh {try $0.startTest()}}
+                    TextField("ID del objetivo",text:$monitor.goal).frame(width:140)
+                    Button("Consultar estado"){
+                        let number = Int(monitor.goal)
+                        monitor.refresh {client in
+                            guard let id=client.project, let number, number > 0 else {throw Failure("ID de objetivo incorrecto.")}
+                            let info = try client.call(["op":"goal_status","project":id,"goal":number])
+                            let label = [info["state"] as? String, info["waiting"] as? String].compactMap{$0}.joined(separator:" · ")
+                            DispatchQueue.main.async {monitor.progress = "Objetivo \(number) · \(label)"}
+                        }
+                    }
+                }.disabled(monitor.projectPath.isEmpty)
+                Text(monitor.progress)
+                Text(monitor.sessionError).foregroundColor(.orange)
+                Divider()
+                ScrollView {
+                    Text(monitor.diagnostic).font(.system(.body,design:.monospaced)).textSelection(.enabled)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.disabled(monitor.updating).padding(24).tabItem { Label("Legion",systemImage:"terminal") }
         }.padding(12).frame(minWidth:760,minHeight:550)
     }
 }

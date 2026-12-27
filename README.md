@@ -139,6 +139,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-023.1 · [Project concurrency](piloto/IPC.md#concurrencia).** The host bounds concurrent work per project. Provider inspection and Git patch checks release the catalog lock so another project can keep working. The host checks approval and the file base again before applying changes.
 
+**D-023.2 · [Persistent diagnostic client](piloto/IPC.md#sesion-persistente).** The macOS client starts or joins the local host and resumes chat events from its cursor. The launching session can authorize one approval, patch application, commit or push for one project. Grants expire after 60 seconds and disappear on disconnect. Optional background mode extends idle time to five minutes.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
 **D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.

@@ -5,6 +5,16 @@ use rusqlite::{OptionalExtension, params};
 use std::{fmt, path::Path};
 use uuid::Uuid;
 
+pub struct GoalStatus {
+    pub state: State,
+    pub last_seq: i64,
+    pub retry_at: Option<i64>,
+    pub phase: Option<String>,
+    pub approved: bool,
+    pub applying: bool,
+    pub uncertain: bool,
+}
+
 #[derive(Debug)]
 pub enum GoalError {
     Conflict,
@@ -79,6 +89,34 @@ impl Store {
                 read_goal,
             )
             .optional()?)
+    }
+
+    /// One project-scoped snapshot. No prompts, patches or provider output.
+    pub fn goal_status(&self, id: i64) -> Result<GoalStatus> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT g.state,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),
+            q.wake,c.phase,i.goal IS NOT NULL,i.expected IS NOT NULL,
+            EXISTS(SELECT 1 FROM events WHERE goal=g.id AND detail='operation_uncertain')
+            FROM goals g LEFT JOIN quota_schedule q ON q.goal=g.id
+            LEFT JOIN cycle_checkpoints c ON c.goal=g.id LEFT JOIN cycle_intents i ON i.goal=g.id
+            WHERE g.project=? AND g.id=?",
+                params![self.project, id],
+                |row| {
+                    Ok(GoalStatus {
+                        state: State::from_db(row.get(0)?)?,
+                        last_seq: row.get(1)?,
+                        retry_at: row.get(2)?,
+                        phase: row.get(3)?,
+                        approved: row.get(4)?,
+                        applying: row.get(5)?,
+                        uncertain: row.get(6)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(GoalError::Missing)?)
     }
 
     pub fn next_event(&self, goal: i64, after: i64) -> Result<Option<Event>> {

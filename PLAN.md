@@ -663,12 +663,12 @@ D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta va
 
 ##### D-023.2 · Cliente persistente y permisos dinámicos
 
-Usar el cliente de diagnóstico para validar el protocolo antes de construir la interfaz compartida. El host conserva la propiedad de SQLite y de la cola.
+Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persistente) y contratos sobre sockets Unix. La sesión que arranca el auxiliar controla los permisos. Una reconexión conserva los datos y pierde esa autoridad. El host conserva la propiedad de SQLite y de la cola.
 
-- [ ] Arrancar el auxiliar desde el cliente o conectar con el proceso existente. Probar el cierre junto con la app y la continuidad en segundo plano cuando el usuario la habilite.
-- [ ] Solicitar y revocar permisos durante la sesión sin reiniciar el host. Restringirlos por proyecto y operación. Comprobar que un cliente sin autorización no puede concederse permisos, aprobar, aplicar, confirmar ni publicar.
-- [ ] Exponer por el protocolo las capacidades disponibles, los estados de tareas, los motivos de espera y los errores tipados que necesita la interfaz.
-- [ ] Desconectar el cliente durante una tarea y recuperar el hilo y los eventos desde `last_seq`. Verificar que el trabajo continúa sin duplicar llamadas ni recuperar permisos caducados.
+- [x] Arrancar el auxiliar desde el cliente o conectar con el proceso existente. Probar el cierre junto con la app y la continuidad en segundo plano cuando el usuario la habilite.
+- [x] Solicitar y revocar permisos durante la sesión sin reiniciar el host. Restringirlos por proyecto y operación. Comprobar que un cliente sin autorización no puede concederse permisos, aprobar, aplicar, confirmar ni publicar.
+- [x] Exponer por el protocolo las capacidades disponibles, los estados de tareas, los motivos de espera y los errores tipados que necesita la interfaz.
+- [x] Desconectar el cliente durante una tarea y recuperar el hilo y los eventos desde `last_seq`. Verificar que el trabajo continúa sin duplicar llamadas ni recuperar permisos caducados.
 
 <a id="aceptacion-legion"></a>
 #### D-024 · Aceptación integral del motor

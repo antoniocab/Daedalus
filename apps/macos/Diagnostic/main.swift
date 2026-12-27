@@ -9,25 +9,18 @@ struct Failure: LocalizedError {
     init(_ reason: String) { self.reason = reason }
     var errorDescription: String? { reason }
 }
-struct Hello: Encodable {
-    let version = 1
-    let request = UUID()
-    let command = ["op": "hello"]
-}
-struct Response: Decodable {
-    struct Ready: Decodable {
-        let type: String
-        let pid: Int
-        let capabilities: [String]
-    }
-    let version: Int
-    let request: UUID
-    let result: Ready
-}
+typealias Frame = [String:Any]
 
+// Confined to a serial queue. Only the launching process receives the
+// bootstrap ticket. Never persist it or retry a mutation after an I/O error.
 final class Session {
     private var connection: FileHandle?
     private var helper: Process?
+    private(set) var controls = false
+    private(set) var project: String?
+    private(set) var title = ""
+    private var threadID: String?
+    private(set) var lastSeq = 0
 
     private func connectSocket(_ path: String) throws -> FileHandle? {
         var address = sockaddr_un()
@@ -55,14 +48,79 @@ final class Session {
         return handle
     }
 
-    // After hello the socket stays quiet. A hangup wakes the client without polling.
-    func waitForClose() {
-        guard let handle = connection else { return }
-        var channel = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
-        while poll(&channel, 1, -1) < 0 && errno == EINTR {}
-        try? handle.close()
+    var connected: Bool { connection != nil }
+
+    func close() {
+        try? connection?.close()
         connection = nil
+        controls = false
         helper = nil
+    }
+
+    func call(_ command: Frame) throws -> Frame {
+        guard let handle = connection else { throw Failure("Sin conexión.") }
+        let id = UUID()
+        let request: Frame = ["version":1,"request":id.uuidString,"command":command]
+        let bytes = try JSONSerialization.data(withJSONObject:request)
+        guard bytes.count <= 16384 else { throw Failure("Mensaje demasiado largo.") }
+        var result: Frame
+        do {
+            try handle.write(contentsOf:bytes + Data([10]))
+            var data = Data()
+            var buffer = [UInt8](repeating:0,count:4096)
+            while data.last != 10 && data.count <= 16384 {
+                let n = Darwin.recv(handle.fileDescriptor,&buffer,4096,0)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw Failure("Conexión interrumpida.") }
+                data.append(contentsOf:buffer.prefix(n))
+            }
+            guard data.count <= 16385, data.last == 10,
+                  let reply = try JSONSerialization.jsonObject(with:data) as? Frame,
+                  reply["version"] as? Int == 1, let key = reply["request"] as? String,
+                  UUID(uuidString:key) == id, let payload = reply["result"] as? Frame
+            else { throw Failure("Respuesta incompatible.") }
+            result = payload
+        } catch { close(); throw error }
+        if let code = result["code"] as? String { throw Failure(code) }
+        return result
+    }
+
+    func select(_ url: URL) throws {
+        if controls { _ = try call(["op":"revoke_permission"]) }
+        let reply = try call(["op":"project_open","root":url.path])
+        guard let id = reply["project"] as? String else { throw Failure("Proyecto desconocido.") }
+        project = id
+        threadID = nil
+        lastSeq = 0
+    }
+
+    func startTest() throws {
+        guard let project else {throw Failure("Selecciona un proyecto.")}
+        let created = try call(["op":"chat","project":project,"operation":["action":"create","title":"Diagnóstico local"]])
+        guard let id = created["thread"] as? String else {throw Failure("Hilo desconocido.")}
+        threadID = id
+        lastSeq = 0
+        let send:Frame = ["action":"send_local","key":UUID().uuidString,"thread":id,"text":"Prueba local de continuidad"]
+        _ = try call(["op":"chat","project":project,"operation":send])
+    }
+
+    // Reading a cursor is safe to repeat. Sending a turn is always explicit.
+    func resume() throws -> String? {
+        guard let project, let threadID else {return nil}
+        for _ in 0..<32 {
+            let op:Frame = ["action":"event","thread":threadID,"after":lastSeq]
+            let frame = try call(["op":"chat","project":project,"operation":op])
+            if frame["type"] as? String == "end" { break }
+            guard frame["thread"] as? String == threadID, frame["project"] as? String == project,
+                  frame["seq"] as? Int == lastSeq + 1, let body = frame["body"] as? Frame,
+                  let kind = body["kind"] as? String else {throw Failure("Secuencia incorrecta.")}
+            lastSeq += 1
+            if ["completed","failed","cancelled"].contains(kind) {
+                self.threadID = nil
+                return "Cabra · \(kind) · \(lastSeq) eventos"
+            }
+        }
+        return "Cabra · \(lastSeq) eventos"
     }
 
     func open(profile: URL) throws -> String {
@@ -75,37 +133,44 @@ final class Session {
               let mode = attrs[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0
         else { throw Failure("El perfil debe ser privado y pertenecer al usuario.") }
         let path = profile.appendingPathComponent("host.sock").path
+        var proof: String?
         for _ in 0..<100 {
             if let handle = try connectSocket(path) {
                 connection = handle
-                let hello = Hello()
-                try handle.write(contentsOf: JSONEncoder().encode(hello) + Data([10]))
-                var data = Data()
-                while data.count <= 16384, let chunk = try handle.read(upToCount: 1), !chunk.isEmpty {
-                    if chunk.first == 10 {
-                        let reply = try JSONDecoder().decode(Response.self, from: data)
-                        guard reply.version == hello.version, reply.request == hello.request,
-                              reply.result.type == "ready" else { throw Failure("Protocolo incompatible.") }
-                        return "Legion · PID \(reply.result.pid) · API v\(reply.version)\n\n" +
-                            reply.result.capabilities.joined(separator: "\n")
-                    }
-                    data.append(chunk)
+                var hello:Frame = ["op":"negotiate","requested":["engine":["workspace","chat","tasks","session_control"]]]
+                if let proof { hello["proof"] = proof }
+                let ready = try call(hello)
+                guard let pid = ready["pid"] as? Int, let caps = ready["capabilities"] as? [String],
+                      caps.contains("session.status") else {
+                    close()
+                    throw Failure("Host incompatible. Actualiza Legion.")
                 }
-                throw Failure("Respuesta incompleta.")
+                controls = caps.contains("session.request_permission")
+                title = "Legion · PID \(pid) · API v1"
+                return title + "\n" + caps.joined(separator:" · ")
             }
             if helper == nil {
                 let process = Process()
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion-host")
-                process.arguments = ["--profile", profile.path]
+                process.arguments = ["--profile", profile.path, "--issue-desktop"]
+                if CommandLine.arguments.contains("--probe-session") {
+                    process.arguments?.append(contentsOf:["--cabra-delay-ms","300"])
+                }
+                let pipe = Pipe()
                 process.standardInput = FileHandle.nullDevice
-                process.standardOutput = FileHandle.nullDevice
+                process.standardOutput = pipe
                 process.standardError = FileHandle.nullDevice
                 try process.run()
                 helper = process
+                let source = pipe.fileHandleForReading
+                var event = pollfd(fd:source.fileDescriptor,events:Int16(POLLIN),revents:0)
+                guard poll(&event,1,4000) > 0 else {close(); throw Failure("Arranque agotado.")}
+                let line = String(decoding:source.availableData,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+                proof = UUID(uuidString:line)?.uuidString
             }
             Thread.sleep(forTimeInterval: 0.03)
         }
-        throw Failure("Legion no respondió al inicio.")
+        close(); throw Failure("Legion no respondió al inicio.")
     }
 }
 
@@ -119,6 +184,34 @@ if CommandLine.arguments.contains("--probe-providers") {
     guard rows.count==5,Installation.status(installed:"2.9.9",latest:"2.10.0")=="Estable más reciente",
         Installation.status(installed:"0.1.0-alpha",latest:"0.2.0")=="Canal distinto" else {exit(1)}
     for row in rows {print(row.name,row.origin,row.version ?? "—")}
+} else if CommandLine.arguments.contains("--probe-session") {
+    guard CommandLine.arguments.contains("--profile") else {exit(2)}
+    do {
+        let first = try session.open(profile:profile)
+        guard session.controls else {throw Failure("La prueba requiere un perfil nuevo.")}
+        let repo = profile.appendingPathComponent("temporary-project")
+        try FileManager.default.createDirectory(at:repo,withIntermediateDirectories:false)
+        try session.select(repo)
+        guard let id = session.project else {exit(1)}
+        let grant = try session.call(["op":"request_permission","project":id,"permission":"apply"])
+        guard grant["active"] is Frame else {exit(1)}
+        try session.startTest()
+        _ = try session.resume()
+        let cursor = session.lastSeq
+        session.close()
+        _ = try session.open(profile:profile)
+        guard first.hasPrefix(session.title), !session.controls, cursor > 0,
+              try session.call(["op":"session_status"])["active"] is NSNull else {exit(1)}
+        for _ in 0..<50 {
+            if let state = try session.resume(), state.contains("completed"), session.lastSeq > cursor {
+                print("OK · mismo PID, cursor recuperado y permiso descartado")
+                session.close()
+                exit(0)
+            }
+            Thread.sleep(forTimeInterval:0.03)
+        }
+        exit(1)
+    } catch {print(error.localizedDescription);exit(1)}
 } else if CommandLine.arguments.contains("--probe") {
     do { print(try session.open(profile: profile)) }
     catch { FileHandle.standardError.write(Data(error.localizedDescription.utf8)); exit(1) }
@@ -136,19 +229,6 @@ if CommandLine.arguments.contains("--probe-providers") {
     app.activate(ignoringOtherApps: true)
     _ = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
         object: window, queue: .main) { _ in NSApplication.shared.terminate(nil) }
-    DispatchQueue.global().async {
-        for attempt in 0...1 {
-            do {
-                let message = try session.open(profile: profile)
-                DispatchQueue.main.async { monitor.diagnostic = message }
-                session.waitForClose()
-                let status = attempt == 0 ? "Reconectando con Legion…" : "Legion se ha desconectado. Vuelve a abrir la ventana."
-                DispatchQueue.main.async { monitor.diagnostic = status }
-            } catch {
-                DispatchQueue.main.async { monitor.diagnostic = error.localizedDescription }
-                break
-            }
-        }
-    }
+    monitor.start()
     app.run()
 }

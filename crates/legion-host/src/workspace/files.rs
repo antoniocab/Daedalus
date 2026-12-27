@@ -58,7 +58,7 @@ impl Root {
 }
 
 impl Workspace {
-    pub(super) fn authorized_root(&self, root: &Root, project: Uuid) -> Result<PathBuf> {
+    pub(crate) fn authorized_root(&self, root: &Root, project: Uuid) -> Result<PathBuf> {
         let path = self.with_store(|store| {
             ensure!(store.select_project(project)?, UnknownProject);
             store.cycle_root()

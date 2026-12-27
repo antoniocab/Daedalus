@@ -25,6 +25,7 @@ pub enum EngineCapability {
     RunCycles,
     Decisions,
     Terminal,
+    SessionControl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

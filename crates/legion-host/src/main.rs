@@ -53,6 +53,9 @@ fn run() -> anyhow::Result<()> {
         /// Autoriza lecturas y reanudaciones automáticas de /goal --quota en esta raíz
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         quota_root: Vec<std::path::PathBuf>,
+        /// Print a single-use controller ticket to the launching desktop's private pipe.
+        #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
+        issue_desktop: bool,
         /// Pace local Cabra chunks for streaming and reconnection exercises.
         #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u64).range(0..=500))]
         cabra_delay_ms: u64,
@@ -126,6 +129,19 @@ fn run() -> anyhow::Result<()> {
     };
     use legion_protocol::capabilities::{Capabilities, EngineCapability};
     let mut tickets = std::collections::HashMap::new();
+    if args.issue_desktop {
+        use std::os::{fd::AsFd, unix::fs::FileTypeExt};
+        let output = std::fs::File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
+        anyhow::ensure!(
+            output.metadata()?.file_type().is_fifo(),
+            "El cliente debe capturar el permiso por una tubería privada"
+        );
+        let key = uuid::Uuid::new_v4();
+        let mut grant = Capabilities::default();
+        grant.engine.insert(EngineCapability::SessionControl);
+        tickets.insert(key, (grant, None));
+        println!("{key}");
+    }
     if args.issue_approval {
         let mut grant = Capabilities::default();
         grant.permissions.approve = true;

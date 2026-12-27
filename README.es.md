@@ -134,6 +134,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-023.1 · [Concurrencia entre proyectos](piloto/IPC.md#concurrencia).** El host limita el trabajo simultáneo por proyecto. Otro proyecto puede seguir trabajando durante la inspección de proveedores y la comprobación de parches de Git. Antes de aplicar un cambio se vuelven a validar la aprobación y la base de archivos.
 
+**D-023.2 · [Cliente de diagnóstico persistente](piloto/IPC.md#sesion-persistente).** En macOS el cliente inicia el host o se conecta al existente y recupera el chat desde el último evento leído. La sesión que lo arranca puede autorizar una aprobación, aplicación de parche, commit o publicación por proyecto. El permiso caduca a los 60 segundos y se pierde al desconectar. El modo opcional en segundo plano amplía la espera en reposo a cinco minutos.
+
 **D-022.4 · [Gestión automática de cuotas](piloto/CUOTAS.md#automatic).** Actívala por proyecto con `--quota-root` en el host y por objetivo con `--quota balanced|saving|night`. Legion comprueba todas las ventanas disponibles antes de cada llamada. Puede pausar y retomar el trabajo tras reiniciar. Las subtareas del objetivo se ejecutan en serie y aplicar los cambios sigue requiriendo aprobación.
 
 **D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Con un permiso de actualización y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.

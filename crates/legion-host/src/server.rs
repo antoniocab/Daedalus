@@ -1,3 +1,4 @@
+mod control;
 use crate::{journal::Journal, workspace::Workspace};
 use anyhow::Result;
 use legion_client::transport::{Channel, Transport};
@@ -99,7 +100,10 @@ fn serve(
     scope: Scope,
     ticket: Ticket,
     workspace: Arc<Workspace>,
+    background: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<()> {
+    let mut control = control::Control::default();
+    control.background = background;
     let mut reader = BufReader::new(stream);
     let mut file_root = None;
     let mut refreshed = false;
@@ -312,6 +316,19 @@ fn serve(
                     }
                 }
             }
+            if granted.engine.contains(&EngineCapability::Workspace) {
+                capabilities.extend(["session.status", "goal.status"].map(String::from));
+            }
+            if granted.engine.contains(&EngineCapability::SessionControl) {
+                capabilities.extend(
+                    [
+                        "session.request_permission",
+                        "session.revoke_permission",
+                        "session.background",
+                    ]
+                    .map(String::from),
+                );
+            }
             reply(Reply::Ready {
                 pid: std::process::id(),
                 capabilities,
@@ -325,6 +342,33 @@ fn serve(
             reply(Reply::error(ErrorCode::HelloRequired))?;
             break;
         };
+        if let Some(result) = control.handle(
+            &req.command,
+            granted,
+            &workspace,
+            path.parent().ok_or(ErrorCode::StorageError)?,
+        ) {
+            reply(result)?;
+            continue;
+        }
+        if granted.engine.contains(&EngineCapability::SessionControl)
+            && matches!(
+                &req.command,
+                Command::GitChange { .. }
+                    | Command::Cycle {
+                        operation: legion_protocol::cycle::CycleOp::Approve { .. }
+                            | legion_protocol::cycle::CycleOp::Apply { .. },
+                        ..
+                    }
+            )
+        {
+            if !granted.engine.contains(&EngineCapability::Workspace) {
+                reply(Reply::error(ErrorCode::PermissionDenied))?;
+            } else {
+                reply(control.execute(req.command, &workspace, granted))?;
+            }
+            continue;
+        }
         if scope.is_some() && matches!(req.command, Command::Memory { .. }) {
             reply(Reply::error(ErrorCode::PermissionDenied))?;
             continue;
@@ -341,7 +385,11 @@ fn serve(
             continue;
         }
         let required = match req.command {
-            Command::Desktop { .. } => unreachable!(),
+            Command::SessionStatus {}
+            | Command::RequestPermission { .. }
+            | Command::RevokePermission {}
+            | Command::Background { .. }
+            | Command::Desktop { .. } => unreachable!(),
             Command::Providers {} | Command::ProviderCheck { .. } => EngineCapability::Providers,
             Command::Usage {
                 refresh: Some(_), ..
@@ -363,6 +411,7 @@ fn serve(
             | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
+            | Command::GoalStatus { .. }
             | Command::GoalNext { .. }
             | Command::GoalEvent { .. } => EngineCapability::Workspace,
             Command::Approve { .. }
@@ -376,7 +425,11 @@ fn serve(
             continue;
         }
         match req.command {
-            Command::Desktop { .. } => unreachable!(),
+            Command::SessionStatus {}
+            | Command::RequestPermission { .. }
+            | Command::RevokePermission {}
+            | Command::Background { .. }
+            | Command::Desktop { .. } => unreachable!(),
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::ProviderCheck { query } => {
                 reply(match legion_runtime::adapters::inspect(&query) {
@@ -471,6 +524,7 @@ fn serve(
             | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
+            | Command::GoalStatus { .. }
             | Command::GoalNext { .. }
             | Command::GoalEvent { .. }) => reply(workspace.handle(command))?,
             Command::Approve { project, task } if granted.permissions.approve => {
@@ -545,14 +599,18 @@ pub fn run(
     let workspace = Arc::new(ws);
     workspace.start_scheduler()?;
     // Give the launching client time to review a proposal and redeem its tickets.
-    let idle = if proof
-        .values()
-        .any(|(grant, _)| !grant.engine.is_empty() || !grant.desktop.is_empty())
-    {
+    let idle = if proof.values().any(|(grant, _)| {
+        grant
+            .engine
+            .iter()
+            .any(|c| *c != EngineCapability::SessionControl)
+            || !grant.desktop.is_empty()
+    }) {
         Duration::from_secs(120)
     } else {
         IDLE
     };
+    let background = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let ticket = Arc::new(Mutex::new(proof));
     let state: Shared = Arc::new(Mutex::new(None));
     let mut last = Instant::now();
@@ -568,8 +626,10 @@ pub fn run(
                     let scope = scope.clone();
                     let ticket = Arc::clone(&ticket);
                     let workspace = Arc::clone(&workspace);
+                    let background = background.clone();
                     thread::spawn(move || {
-                        if let Err(e) = serve(stream, client, &path, scope, ticket, workspace)
+                        if let Err(e) =
+                            serve(stream, client, &path, scope, ticket, workspace, background)
                             && !matches!(
                                 e.downcast_ref::<std::io::Error>().map(|err| err.kind()),
                                 Some(ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)
@@ -594,7 +654,12 @@ pub fn run(
         if active || Arc::strong_count(&state) > 1 || Arc::strong_count(&workspace) > 1 {
             last = Instant::now()
         }
-        if last.elapsed() >= idle {
+        let timeout = if background.load(std::sync::atomic::Ordering::Acquire) {
+            Duration::from_secs(300)
+        } else {
+            idle
+        };
+        if last.elapsed() >= timeout {
             break;
         }
     }
