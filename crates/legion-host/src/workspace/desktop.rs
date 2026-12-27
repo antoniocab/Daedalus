@@ -50,6 +50,46 @@ impl Session {
                     );
                     if capability == DesktopCapability::OpenExternal {
                         ensure!(meta.st_mode & 0o111 == 0, PermissionDenied);
+                        if let Some((_, ext)) = name.rsplit_once('.') {
+                            ensure!(
+                                matches!(
+                                    ext.to_ascii_lowercase().as_str(),
+                                    "txt"
+                                        | "md"
+                                        | "rs"
+                                        | "toml"
+                                        | "json"
+                                        | "yaml"
+                                        | "yml"
+                                        | "lock"
+                                        | "log"
+                                        | "csv"
+                                        | "pdf"
+                                        | "png"
+                                        | "jpeg"
+                                        | "jpg"
+                                        | "webp"
+                                        | "gif"
+                                        | "py"
+                                        | "js"
+                                        | "ts"
+                                        | "tsx"
+                                        | "jsx"
+                                        | "go"
+                                        | "css"
+                                        | "swift"
+                                        | "c"
+                                        | "h"
+                                        | "cpp"
+                                        | "java"
+                                        | "xml"
+                                        | "sql"
+                                        | "ini"
+                                        | "conf"
+                                ),
+                                PermissionDenied
+                            );
+                        }
                     }
                     self.dispatched = true;
                     Ok(Reply::DesktopTarget {

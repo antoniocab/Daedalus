@@ -51,7 +51,7 @@ Cada comando de la tabla solicita una revisión al host. Para ejecutar, repite e
 |---|---|---|
 | `stage -- RUTA` | `--issue-stage` | Prepara una ruta concreta, incluida la eliminación de un archivo. Para confirmar, coloca `--confirm HUELLA` antes de `--`. |
 | `unstage -- RUTA` | `--issue-unstage` | Retira del índice el cambio seleccionado. En un renombrado usa el nombre nuevo y revisa ambos nombres. Conserva la copia de trabajo. |
-| `commit -m "Mensaje"` | `--issue-commit` | Crea un commit local a partir de una copia verificada del índice. Respeta los hooks y la configuración de firma. |
+| `commit -m "Mensaje"` | `--issue-commit` | Crea un commit local a partir de una copia verificada del índice. Respeta los hooks y la configuración de firma. Autoriza esta acción solo si confías en los hooks y en la configuración local. Un hook puede modificar el índice privado durante el commit. |
 | `publish` | `--issue-publish` | Envía el commit revisado a la misma rama de origin. No fuerza el envío ni publica etiquetas adicionales. |
 
 ### Ejemplo en zsh

@@ -263,3 +263,10 @@ Al arrancar el auxiliar, la app recibe por una tubería un comprobante de un sol
 Autorizar desde la ventana no ejecuta la operación. El permiso temporal dura 60 segundos como máximo. Una ejecución coincidente lo consume incluso si falla. La previsualización de Git conserva el permiso para confirmar el cambio exacto. Los controles de revisión y las confirmaciones de Git siguen siendo obligatorios. Al desconectar se pierden tanto el permiso como el control de sesión. El reposo comienza al acabar el trabajo y cerrar el último cliente. Los perfiles con permisos de CLI o programación de cuotas conservan sus propias reglas de actividad.
 
 El ensayo de macOS incluye `--probe-session` en un perfil temporal. Para comprobar por separado el rechazo de clientes sin permisos, el aislamiento de proyectos, el commit local y la aplicación y revocación de un parche real, usa `cargo test --locked -p legion-host --test contracts session:: -- --ignored`.
+
+
+## D-024.1 · Esperas y desconexiones
+
+El cliente reserva 25 segundos para Usage y 180 para consultas o cambios Git. Una respuesta completa, incluido un error de protocolo tipado, restaura la espera original. Si falla el transporte o no se puede restaurar el plazo, se descarta la conexión. Un cambio Git confirmado que pierde la respuesta devuelve `operation_uncertain`. Reconecta y consulta el estado antes de decidir sobre otra operación. La reconexión requiere permisos nuevos.
+
+En el modo de diagnóstico con `--chat-db`, un turno activo envía `chat_pending` cada dos segundos de silencio. El cursor permanece en el último evento entregado. Un lector desconectado no cancela el turno.

@@ -23,11 +23,15 @@ const TICK: Duration = Duration::from_millis(500);
 const IDLE: Duration = Duration::from_secs(2);
 
 fn access<T>(state: &Shared, path: &Path, f: impl FnOnce(&Journal) -> Result<T>) -> Result<T> {
-    let mut guard = state.lock().unwrap();
+    let mut guard = state
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Catálogo interrumpido"))?;
     if guard.is_none() {
         *guard = Some(Journal::open(path)?)
     }
-    f(guard.as_ref().unwrap())
+    f(guard
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("Catálogo ausente"))?)
 }
 
 type Scope = Option<(std::path::PathBuf, uuid::Uuid)>;
@@ -85,8 +89,16 @@ fn watch_chat(
                         Some("user" | "recall" | "delta" | "tool")
                     )
                 });
-            if !active || idle.elapsed() > Duration::from_secs(5) {
+            if !active {
                 return reply(Reply::End);
+            }
+            if idle.elapsed() >= Duration::from_secs(2) {
+                reply(Reply::ChatPending {
+                    project,
+                    thread,
+                    after,
+                })?;
+                idle = Instant::now();
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -159,7 +171,10 @@ fn serve(
                         ]);
                     }
                     if let Some(key) = proof {
-                        let grant = ticket.lock().unwrap().remove(&key);
+                        let grant = ticket
+                            .lock()
+                            .map_err(|_| anyhow::anyhow!("Permisos interrumpidos"))?
+                            .remove(&key);
                         let Some((grant, root)) = grant else {
                             reply(Reply::error(ErrorCode::PermissionDenied))?;
                             break;
@@ -643,7 +658,9 @@ pub fn run(
             None => thread::sleep(Duration::from_millis(15)),
         }
         if tick.elapsed() >= TICK {
-            let guard = state.lock().unwrap();
+            let guard = state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Catálogo interrumpido"))?;
             active = if let Some(j) = guard.as_ref() {
                 j.tick()?
             } else {
@@ -663,5 +680,64 @@ pub fn run(
             break;
         }
     }
+    Ok(())
+}
+
+#[test]
+fn poisoned_catalog_returns_error_before_open() {
+    let shared: Shared = Arc::new(Mutex::new(None));
+    let state = shared.clone();
+    assert!(
+        thread::spawn(move || {
+            let _guard = state.lock().unwrap();
+            panic!("simulated failure")
+        })
+        .join()
+        .is_err()
+    );
+    let result = access(&shared, Path::new(":memory:"), |_| Ok(()));
+    assert!(result.unwrap_err().to_string().contains("interrumpido"));
+}
+
+#[test]
+#[ignore = "Local SQLite, waits for three heartbeat intervals"]
+fn legacy_watch_survives_six_seconds_of_silence() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("chat.db");
+    let mut store = legion::Store::open(&db, dir.path())?;
+    let project = store.project_id().parse()?;
+    let id = store.new_thread("local".into(), None)?;
+    use legion::chat::{Body, Draft};
+    store.chat_append(
+        id,
+        &Body::User {
+            request: uuid::Uuid::new_v4(),
+            provider: "local".into(),
+            message: Draft {
+                text: "hello".into(),
+                attachments: vec![],
+            },
+            history: false,
+            shared_files: false,
+            revision: None,
+        },
+    )?;
+    let mut heartbeats = 0;
+    let mut ended = false;
+    watch_chat(&db, project, id, 1, &mut |reply| {
+        match reply {
+            Reply::ChatPending { after: 1, .. } => {
+                heartbeats += 1;
+                if heartbeats == 3 {
+                    store.chat_append(id, &Body::Cancelled)?;
+                }
+            }
+            Reply::ChatEvent { seq: 2, .. } => {}
+            Reply::End => ended = true,
+            _ => anyhow::bail!("unexpected frame"),
+        }
+        Ok(())
+    })?;
+    assert!(ended && heartbeats == 3);
     Ok(())
 }

@@ -1,6 +1,6 @@
 (version 1)
 (deny default)
-(allow process* sysctl-read file-read-metadata mach-lookup)
+(allow process* sysctl-read file-read-metadata)
 (allow file-read*
     (literal "/") (subpath "/usr") (subpath "/System") (subpath "/opt/homebrew")
     (subpath "/Library/Developer") (subpath "/Applications/Xcode.app")

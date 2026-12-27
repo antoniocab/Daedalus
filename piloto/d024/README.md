@@ -1,0 +1,47 @@
+# D-024 · Aceptación integral de Legion en macOS
+
+El ensayo usa los binarios de producción de Daedalus, dos proyectos Rust generados en una carpeta temporal y tres ejecutables de prueba que imitan los protocolos de OpenCode, Codex y Claude Code. Ninguno necesita una cuenta. El entorno del host limita PATH al directorio temporal de los simuladores. Los permisos se entregan por tuberías. La compilación, Clippy, las pruebas de Rust, la generación de parches y SQLite son reales.
+
+## Reproducción
+
+Ejecutar desde la raíz en macOS con las herramientas de línea de comandos de Apple, Rust, Git, Python 3.9 o posterior y las dependencias de Cargo en caché. Los ensayos requieren procesos hijos, sockets Unix, PTY y las utilidades de macOS ps, lsof, nc y sandbox-exec.
+
+```sh
+export CARGO_NET_OFFLINE=true
+cargo fmt --all --check
+cargo build --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast -- --include-ignored --test-threads=1
+cargo build --release --locked -p legion-host -p legion-cli
+python3 piloto/d024/run.py --rounds 50
+python3 piloto/d024/run.py --rounds 2 --interactive
+```
+
+El modo interactivo muestra los dos parches de la primera ronda. Escribir `yes` autoriza aplicar A y rechazar B solo en los proyectos temporales. Cualquier otra respuesta interrumpe el ensayo antes de modificar las fuentes. El resto de rondas automatiza las decisiones para medir la repetibilidad. La carpeta se descarta al terminar.
+
+## Qué debe cumplirse
+
+1. Un único host mantiene dos proyectos con las mismas rutas relativas y la misma clave de idempotencia por ronda. Cada proyecto requiere un resultado distinto. El planificador divide el trabajo entre dos ejecutores. Una barrera comprueba que los cuatro procesos están vivos a la vez antes de dejarlos avanzar.
+2. Los ejecutores solo reciben el archivo asignado. El revisor exige el diff y evidencia de pruebas. Reenviar la solicitud debe devolver el mismo objetivo sin repetir llamadas. La carpeta original permanece intacta hasta autorizar y aplicar por separado.
+3. En cada ronda ordinaria se aplica A una sola vez y se rechaza B. El segundo intento de aplicación debe devolver `not_active`. En la última se cancela A con los ejecutores activos y se aplica B. Se verifican los archivos finales, el historial y los estados de SQLite.
+4. Cada ronda debe volver a un único proceso. Se comprueba la salida de los ejecutores conocidos y, al cerrar el host, de todos los PID observados. Se revisan la integridad y las claves externas de SQLite, la ausencia de permisos en el volcado y el registro de errores del host.
+
+## Recuperación en pruebas separadas
+
+La batería del workspace incluye estas interrupciones en perfiles temporales distintos del ensayo de carga. La separación permite comprobar los efectos de una caída sin confundirlos con las métricas de un host continuo.
+
+| Prueba | Criterio |
+| --- | --- |
+| `quota_restart_once` | Tras un 429 y un reinicio, conservar la pausa mientras la cuota siga bloqueada. Reanudar una sola vez al recuperarla. |
+| `quota_reconcile_after_crash` | Marcar la reserva incierta y exigir reconciliación sin repetir la llamada interrumpida. |
+| `crash_stops_worker_and_does_not_repeat` | Detener el trabajador y evitar el reenvío tras una caída. |
+| `slash_goal_recovers_local_check_without_replaying_children` | Recuperar una verificación local sin volver a delegar. |
+| `slash_goal_crash_never_replays_repair` | No volver a facturar una reparación de resultado desconocido. |
+
+## Alcance de las mediciones
+
+El muestreo de ps suma la memoria residente, el porcentaje de CPU indicado por macOS y los procesos del árbol del host. El tiempo acumulado de CPU corresponde al host. lsof cuenta descriptores numéricos y detecta sockets IPv4 o IPv6. Los picos muestreados pueden omitir procesos cortos y la suma de memoria puede contar páginas compartidas varias veces. Las CLI de control y el propio observador quedan fuera del árbol. Las lecturas de reposo se toman tras 600 ms al final de cada ronda. Al terminar se repiten cien consultas de historial sin crear objetivos y se compara el tamaño de la base.
+
+El bloqueo de IP se calibra con nc en loopback y se aplica a los adaptadores simulados. La verificación de Rust conserva su propio sandbox sin acceso a red. macOS rechazó anidar ese sandbox en otro aplicado al host. En el recorrido completo, el control del host se limita a muestras de sockets. El contrato separado [D-021.6](../ACEPTACION.md) ejecuta el host con bloqueo de conexiones y un receptor local de control. Estos ensayos no permiten descartar conexiones muy breves entre muestras ni describir el tráfico de proveedores reales.
+
+La revisión del código distingue las llamadas del [adaptador de API](../../crates/legion-runtime/src/api.rs), la [consulta de cuota de OpenCode Go](../../crates/legion-runtime/src/usage.rs) y las [publicaciones de Git](../../crates/legion-host/src/workspace/git/change.rs). Ninguna de esas operaciones se solicita durante el ensayo de carga. La [prueba con cuentas reales](RESULTADOS.md#trafico-real) se hizo aparte con autorización explícita. Los comandos de este documento solo ejecutan los simuladores. Repetir la prueba real consume cuota.

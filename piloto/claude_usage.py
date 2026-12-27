@@ -21,11 +21,14 @@ def capture(destination: Path, payload: dict) -> None:
         if type(reset) is int and reset > 0:
             row["resets_at"] = reset
         clean[name] = row
+    if not clean:
+        return
     with tempfile.NamedTemporaryFile(mode="w", dir=destination.parent, delete=False) as out:
         temp = Path(out.name)
         try:
             json.dump({"rate_limits": clean}, out, allow_nan=False)
             out.flush()
+            os.fsync(out.fileno())
             os.replace(temp, destination)
         finally:
             temp.unlink(missing_ok=True)

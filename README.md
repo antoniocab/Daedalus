@@ -141,6 +141,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-023.2 · [Persistent diagnostic client](piloto/IPC.md#sesion-persistente).** The macOS client starts or joins the local host and resumes chat events from its cursor. The launching session can authorize one approval, patch application, commit or push for one project. Grants expire after 60 seconds and disappear on disconnect. Optional background mode extends idle time to five minutes.
 
+**D-024 · [Engine acceptance on macOS](piloto/d024/RESULTADOS.md).** Two temporary Rust projects ran side by side for 50 rounds with simulated providers. The host applied 50 patches exactly once, rejected 49 and cancelled one task while the other project finished. A separate human-approved run applied A once and left B unchanged after rejection. A [live traffic check](piloto/d024/RESULTADOS.md#trafico-real) sampled one low-effort turn each with Codex and OpenCode Go. Only the external clients showed IP sockets during sampling.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
 **D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.

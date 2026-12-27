@@ -1,5 +1,6 @@
 use super::{Blob, MAX, check_path, read_file};
 use anyhow::{Context, Result, ensure};
+use legion::local::scratch as tempdir;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -8,7 +9,6 @@ use std::{
     path::Path,
     process::{Command, Stdio},
 };
-use tempfile::tempdir;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +82,13 @@ pub fn head(root: &Path) -> Result<Option<String>> {
 // No repository-supplied scanner settings or ignore files.
 pub fn scan(args: &[&str], root: &Path, input: Option<&[u8]>) -> Result<()> {
     let dir = tempdir()?;
+    #[cfg(target_os = "macos")]
+    let mut c = {
+        let mut cmd = Command::new("/usr/bin/timeout");
+        cmd.args(["-k", "5", "120", "gitleaks"]);
+        cmd
+    };
+    #[cfg(not(target_os = "macos"))]
     let mut c = Command::new("gitleaks");
     let config = dir.path().join("rules.toml");
     fs::write(&config, "[extend]\nuseDefault = true\n")?;
@@ -121,7 +128,12 @@ pub fn scan(args: &[&str], root: &Path, input: Option<&[u8]>) -> Result<()> {
     Ok(())
 }
 
-pub fn capture(root: &Path, extras: &[String], revision: &Option<String>) -> Result<Code> {
+pub fn capture(
+    work: &Path,
+    root: &Path,
+    extras: &[String],
+    revision: &Option<String>,
+) -> Result<Code> {
     let mut data = Code {
         bundle: None,
         branch: None,
@@ -134,8 +146,6 @@ pub fn capture(root: &Path, extras: &[String], revision: &Option<String>) -> Res
             revision.is_some(),
             "El repositorio necesita al menos un commit para incluir su historial"
         );
-        let dir = tempdir()?;
-        let bundle = dir.path().join("history.bundle");
         let branch = git(root).args(["symbolic-ref", "-q", "HEAD"]).output()?;
         if branch.status.success() {
             data.branch = Some(String::from_utf8(branch.stdout)?.trim().into());
@@ -155,12 +165,10 @@ pub fn capture(root: &Path, extras: &[String], revision: &Option<String>) -> Res
             );
             check_path(entry.split_once('\t').context("Índice inválido")?.1)?;
         }
-        output(git(root).args(["bundle", "create"]).arg(&bundle).args([
-            "HEAD",
-            "--branches",
-            "--tags",
-        ]))?;
-        data.bundle = Some(Blob::new(&read_file(&bundle, MAX)?));
+        let bundle_bytes =
+            output(git(root).args(["bundle", "create", "-", "HEAD", "--branches", "--tags"]))?;
+        data.bundle = Some(Blob::new(&bundle_bytes));
+        drop(bundle_bytes);
         let diff = |staged: bool| -> Result<Blob> {
             let mut c = git(root);
             c.args([
@@ -218,8 +226,8 @@ pub fn capture(root: &Path, extras: &[String], revision: &Option<String>) -> Res
             "Archivo repetido"
         );
     }
-    let test = tempdir()?;
-    unpack(&data, revision, test.path())?;
+    let test = tempfile::tempdir_in(work)?;
+    unpack(work, &data, revision, test.path())?;
     if data.bundle.is_some() {
         scan(&["git", "--log-opts=--all"], test.path(), None)?;
         scan(&["git", "--pre-commit", "--staged"], test.path(), None)?;
@@ -243,14 +251,14 @@ fn apply(dir: &Path, root: &Path, blob: &Blob, staged: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn unpack(code: &Code, revision: &Option<String>, root: &Path) -> Result<()> {
+pub fn unpack(work: &Path, code: &Code, revision: &Option<String>, root: &Path) -> Result<()> {
     if let Some(blob) = &code.bundle {
         let head = revision.as_deref().context("Falta HEAD")?;
         ensure!(
             [40, 64].contains(&head.len()) && head.bytes().all(|b| b.is_ascii_hexdigit()),
             "HEAD inválido"
         );
-        let tmp = tempdir()?;
+        let tmp = tempfile::tempdir_in(work)?;
         let bundle = tmp.path().join("history.bundle");
         fs::write(&bundle, blob.decode()?)?;
         output(git(root).args(["init", "-q", "--template="]))?;

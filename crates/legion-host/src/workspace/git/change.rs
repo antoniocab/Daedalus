@@ -107,10 +107,13 @@ fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
                 .ok_or(InvalidRequest)?;
             if kind != Kind::Deleted {
                 use std::os::unix::fs::MetadataExt;
-                let info = dir.join(path).symlink_metadata()?;
+                let file = legion::local::regular(&dir.join(path)).map_err(|_| PermissionDenied)?;
+                let info = file.metadata()?;
                 ensure!(info.is_file() && info.nlink() == 1, PermissionDenied);
                 hash.update(info.mode().to_le_bytes());
-                hash.update(run(dir, &["hash-object", "--", path], false)?);
+                let mut contents = Sha256::new();
+                std::io::copy(&mut &file, &mut contents)?;
+                hash.update(contents.finalize());
             } else {
                 ensure!(!dir.join(path).try_exists()?, InvalidRequest);
             }
@@ -172,8 +175,10 @@ fn execute(dir: &Path, r: &Review) -> Result<()> {
                 .tempdir_in(dir.join(".git"))?;
             let index = snapshot.path().join("index");
             let source = dir.join(".git/index");
-            ensure!(source.symlink_metadata()?.is_file(), PermissionDenied);
-            std::fs::copy(source, &index)?;
+            let mut original = legion::local::regular(&source).map_err(|_| PermissionDenied)?;
+            let mut private = std::fs::File::create_new(&index)?;
+            std::io::copy(&mut original, &mut private)?;
+            drop(private);
             let mut verify = trusted(dir);
             verify
                 .env("GIT_INDEX_FILE", &index)

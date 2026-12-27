@@ -1,0 +1,61 @@
+# D-024 · Resultados locales en macOS arm64
+
+Motor `0.1.0-dev` de [cc0f644](https://github.com/antoniocab/Daedalus/commit/cc0f644). [Procedimiento reproducible](README.md). Ejecución automática de 50 rondas con binarios release, dos proyectos simultáneos y adaptadores simulados.
+
+- 252 pruebas del workspace superadas, incluidas las de recuperación e integridad que se omiten por defecto. Sin fallos ni pruebas omitidas.
+- 100 objetivos distintos, 50 aplicaciones únicas, 49 rechazos y una cancelación. Los 50 intentos de aplicar por segunda vez fueron denegados. Cada solicitud repetida conservó su identificador.
+- Se observaron cuatro ejecutores concurrentes por ronda. Ningún PID muestreado seguía vivo tras finalizar el ensayo. El registro de errores del host quedó vacío. SQLite pasó los controles de integridad, referencias y ausencia de los comprobantes emitidos.
+- 467 muestras en 119.33 segundos, incluidas las cien lecturas finales. Ninguna muestra detectó un socket IP del árbol del host. El ensayo separado con bloqueo de red y receptor de control también pasó.
+
+## Recursos
+
+Máximos muestreados del árbol, posiblemente en instantes distintos. 422144 KiB de RSS, 38.7 % de CPU según ps, 13 procesos y 104 descriptores. Las filas siguientes corresponden al reposo.
+
+| Ronda | RSS (KiB) | SQLite (KiB) | CPU (%) | CPU acumulada (min:s) | Procesos | Descriptores |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 7264 | 204 | 0.2 | 0:00.01 | 1 | 9 |
+| 1 | 8352 | 212 | 0.1 | 0:00.04 | 1 | 9 |
+| 5 | 8656 | 280 | 0.1 | 0:00.19 | 1 | 9 |
+| 10 | 8848 | 372 | 0.1 | 0:00.36 | 1 | 9 |
+| 20 | 9072 | 524 | 0.1 | 0:00.72 | 1 | 9 |
+| 30 | 9312 | 676 | 0.1 | 0:01.08 | 1 | 9 |
+| 40 | 9536 | 836 | 0.1 | 0:01.45 | 1 | 9 |
+| 45 | 9632 | 912 | 0.1 | 0:01.63 | 1 | 9 |
+| 50 | 9744 | 996 | 0.1 | 0:01.81 | 1 | 9 |
+| 100 lecturas | 9744 | 996 | 0.1 | 0:01.90 | 1 | 9 |
+
+## Investigación de memoria
+
+Tras diez rondas exploratorias se observó una subida del RSS en reposo. Se repitió el ensayo desde cero durante 50 rondas y se añadieron cien consultas de historial sin nuevas tareas. El RSS creció 2480 KiB entre el inicio y la última ronda. Entre las rondas 10 y 50 aumentó 896 KiB, mientras SQLite creció 624 KiB. Las cien consultas adicionales dejaron ambos valores sin cambios. En todos los reposos hubo un proceso y nueve descriptores.
+
+La subida coincide con la acumulación de historial y podría incluir páginas de la caché SQLite. Las mediciones no atribuyen la memoria a una causa concreta ni demuestran que se estabilice en sesiones largas. Antes de declarar estable el motor conviene repetir con una base mayor que la caché y comparar las asignaciones retenidas.
+
+## Límites de aceptación
+
+Las 50 rondas anteriores fueron automáticas. En una ejecución aparte se aisló en memoria la primera ronda interactiva y se ajustó el recuento esperado a dos objetivos. Se omitió la ronda de cancelación para evitar aplicar B. Ambas propuestas superaron sus pruebas. Tras la decisión del usuario, Legion aplicó A una vez (4 + 3 = 7), denegó repetirla con `not_active` y rechazó B (5 + 3 = 8). Los dos archivos de B conservaron su contenido inicial. SQLite registró un objetivo aplicado y uno rechazado.
+
+Los ensayos anteriores usaron simuladores sin credenciales de proveedores. La prueba siguiente se ejecutó por separado con las cuentas autorizadas.
+
+<a id="trafico-real"></a>
+## Tráfico real de Codex y OpenCode Go
+
+Se utilizó el host de Legion en modo release de la misma revisión. Cada cliente recibió un turno con esfuerzo `low` en un proyecto temporal vacío, sin historial, archivos, herramientas ni fuentes de memoria. El mensaje pedía responder únicamente `CABRA OK`. Ambos turnos produjeron la secuencia `user → delta → completed` y la respuesta exacta. Cada ejecutable se lanzó una vez. Legion no reenvió ninguna petición.
+
+| Cliente y modelo | Tiempo hasta completar | Muestras del host / trabajador / cliente | Destinos compatibles con el DNS local |
+| --- | ---: | ---: | --- |
+| Codex CLI 0.180.0-alpha.5.1 · `gpt-6-luna` | 3,26 s | 76 / 58 / 55 | Dos IP públicas TCP 443 compatibles con `chatgpt.com` y `ab.chatgpt.com` |
+| OpenCode CLI 2.5.1 · `opencode-go/deepseek-v4.1-flash-fast` | 2,23 s | 59 / 41 / 38 | Una IP pública TCP 443 compartida por `opencode.ai` y `api.opencode.ai`, además de sockets no públicos del cliente |
+
+### Interpretación
+
+- **Legion.** Ninguna muestra mostró sockets IP del host o del trabajador de chat. El cliente de prueba se comunicó con Legion mediante socket Unix. Los registros de error del host quedaron vacíos y el comprobante de sesión no apareció en el volcado SQLite de ninguno de los ensayos.
+- **Codex.** El destino de ChatGPT es compatible con el servicio del modelo. El ejecutable instalado contiene referencias a inicialización y métricas bajo `ab.chatgpt.com`. El muestreo no permite determinar si se enviaron métricas, qué ruta se utilizó ni el contenido de esa conexión adicional.
+- **OpenCode Go.** El catálogo local identifica `opencode.ai` como destino de inferencia de Go. La IP también coincidió con `api.opencode.ai`. Los sockets no públicos son compatibles con el modo `--standalone`, que inicia un servidor privado. No se determinó su propósito exacto.
+
+### Método y límites
+
+Se calibró el observador con un puerto local por simulador. En la prueba real se usó un perfil nuevo por proveedor, un permiso `--issue-chat` y una única orden `send_provider`. Un lanzador temporal comprobó el esfuerzo y bloqueó segundas invocaciones. Se usó Codex efímero en modo de solo lectura y OpenCode con título fijo, sesión archivada y actualización automática y descarga del catálogo desactivadas.
+
+Se agruparon los procesos por parentesco con `ps` y se muestrearon los sockets TCP y UDP con `lsof` durante el turno y unos 650 ms después. Las direcciones se contrastaron con resoluciones DNS antes y después del ensayo. Los dominios son atribuciones probables, ya que varios servicios pueden compartir una dirección. No se interceptó TLS. Una muestra puede omitir conexiones breves y no cubre envíos diferidos fuera de la ventana. El recuento corresponde a turnos de Legion, sin visibilidad de eventuales reintentos internos o peticiones auxiliares de cada cliente. No se midió el saldo facturado.
+
+La aceptación local de D-024 queda cerrada con estas limitaciones. La segunda auditoría independiente D-024.1 sigue pendiente.

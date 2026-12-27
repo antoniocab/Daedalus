@@ -237,3 +237,4 @@ impl std::str::FromStr for Effort {
             .ok_or_else(|| "Elige low, medium, high, xhigh o max".into())
     }
 }
+pub mod local;

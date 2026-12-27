@@ -383,7 +383,7 @@ fn query_providers(profile: &Path, db: Option<&Path>, command: Command) -> Resul
 
 /// Client of an already running host. Never spawn a process or retry a command.
 pub struct Live {
-    stream: BufReader<UnixStream>,
+    stream: Option<BufReader<UnixStream>>,
     project: Uuid,
 }
 
@@ -459,7 +459,10 @@ impl Live {
             Reply::Error { code } => return Err(code.into()),
             _ => anyhow::bail!("Respuesta de proyecto incompatible"),
         };
-        Ok(Self { stream, project })
+        Ok(Self {
+            stream: Some(stream),
+            project,
+        })
     }
     pub fn project(&self) -> Uuid {
         self.project
@@ -479,9 +482,13 @@ impl Live {
             thread,
             after,
         });
-        send(self.stream.get_mut(), &req)?;
+        let mut stream = self
+            .stream
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
+        send(stream.get_mut(), &req)?;
         loop {
-            let frame = receive(&mut self.stream, req.request)?.result;
+            let frame = receive(&mut stream, req.request)?.result;
             match &frame {
                 Reply::ChatEvent {
                     project,
@@ -508,15 +515,21 @@ impl Live {
     }
 
     pub fn call(&mut self, command: Command) -> Result<Reply> {
-        if matches!(command, Command::Usage { .. }) {
-            self.stream
-                .get_ref()
-                .set_read_timeout(Some(Duration::from_secs(25)))?;
-        }
-        if matches!(command, Command::GitChange { .. } | Command::Git { .. }) {
-            self.stream
-                .get_ref()
-                .set_read_timeout(Some(Duration::from_secs(180)))?;
+        // A transport failure may leave a partial frame or a late reply.
+        // Return the socket to the session only after a complete exchange.
+        let mut stream = self
+            .stream
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
+        let timeout = match &command {
+            Command::Usage { .. } => Some(Duration::from_secs(25)),
+            Command::GitChange { .. } | Command::Git { .. } => Some(Duration::from_secs(180)),
+            _ => None,
+        };
+        let mut previous = None;
+        if let Some(duration) = timeout {
+            previous = stream.get_ref().read_timeout()?;
+            stream.get_ref().set_read_timeout(Some(duration))?;
         }
         let write = matches!(
             command,
@@ -525,10 +538,19 @@ impl Live {
                 ..
             }
         );
-        let response = match call(&mut self.stream, command) {
+        let result = call(&mut stream, command);
+        let restored = if timeout.is_some() {
+            stream.get_ref().set_read_timeout(previous)
+        } else {
+            Ok(())
+        };
+        let response = match result {
             Err(_) if write => return Err(legion_protocol::ErrorCode::OperationUncertain.into()),
             other => other?,
         };
+        if restored.is_ok() {
+            self.stream = Some(stream);
+        }
         match response.result {
             Reply::Error { code } => Err(code.into()),
             reply => Ok(reply),
@@ -556,4 +578,81 @@ pub fn watch_barrier() -> Result<std::sync::mpsc::Receiver<()>> {
         let _ = kill_process_group(group, Signal::KILL);
     });
     Ok(rx)
+}
+
+#[test]
+fn audit_usage_timeout() -> Result<()> {
+    let (a, b) = UnixStream::pair()?;
+    a.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let project = Uuid::new_v4();
+    let mut live = Live {
+        stream: Some(BufReader::new(a)),
+        project,
+    };
+    let peer = thread::spawn(move || {
+        let mut reader = BufReader::new(b);
+        for i in 0..3 {
+            let req: Request =
+                serde_json::from_slice(&line(&mut reader).unwrap().unwrap()).unwrap();
+            send(
+                reader.get_mut(),
+                &Response {
+                    version: VERSION,
+                    request: Some(req.request),
+                    result: if i == 1 {
+                        Reply::error(legion_protocol::ErrorCode::PermissionDenied)
+                    } else {
+                        Reply::End
+                    },
+                },
+            )
+            .unwrap();
+        }
+    });
+    live.call(Command::Usage {
+        project,
+        refresh: None,
+    })?;
+    let err = live
+        .call(Command::Git {
+            project,
+            operation: legion_protocol::git::GitOp::Status { cursor: None },
+        })
+        .unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<legion_protocol::ErrorCode>(),
+        Some(&legion_protocol::ErrorCode::PermissionDenied)
+    );
+    live.call(Command::Providers {})?;
+    peer.join().unwrap();
+    assert_eq!(
+        live.stream.as_ref().unwrap().get_ref().read_timeout()?,
+        Some(Duration::from_secs(5))
+    );
+    Ok(())
+}
+
+#[test]
+fn git_disconnect_discards_stream_without_retry() -> Result<()> {
+    let (a, b) = UnixStream::pair()?;
+    let project = Uuid::new_v4();
+    let mut live = Live {
+        stream: Some(BufReader::new(a)),
+        project,
+    };
+    let peer = thread::spawn(move || {
+        let mut reader = BufReader::new(b);
+        assert!(line(&mut reader).unwrap().is_some());
+    });
+    assert!(
+        live.call(Command::Git {
+            project,
+            operation: legion_protocol::git::GitOp::Status { cursor: None }
+        })
+        .is_err()
+    );
+    peer.join().unwrap();
+    assert!(live.stream.is_none());
+    assert!(live.call(Command::Providers {}).is_err());
+    Ok(())
 }

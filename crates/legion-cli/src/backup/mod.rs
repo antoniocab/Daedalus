@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
-    aead::{Aead, AeadCore, OsRng},
+    aead::{AeadCore, AeadInPlace, OsRng},
 };
 use clap::{Args, Subcommand};
 use legion::{ProjectData, Store};
@@ -16,10 +16,11 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tempfile::{NamedTempFile, tempdir_in};
+use tempfile::NamedTempFile;
 use uuid::Uuid;
 use zeroize::Zeroizing;
-const MAGIC: &[u8] = b"DAEDALUS\x01";
+const LEGACY: &[u8] = b"DAEDALUS\x01";
+const MAGIC: &[u8] = b"DAEDALUS\x02";
 const MAX: usize = 128 * 1024 * 1024;
 const CONFIG: &str = ".daedalus/legion.json";
 
@@ -94,17 +95,16 @@ fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
-    let meta = path
-        .symlink_metadata()
+    let file = legion::local::regular(path)?;
+    let meta = file
+        .metadata()
         .with_context(|| format!("No se puede leer {}", path.display()))?;
     ensure!(
         meta.is_file() && meta.len() <= max as u64,
         "Fichero inválido, enlace o tamaño excesivo"
     );
     let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(max as u64 + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(max as u64 + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= max, "Fichero demasiado grande");
     Ok(bytes)
 }
@@ -205,7 +205,7 @@ impl Package {
             &serde_json::json!({"version":self.version,"created_unix":self.created,"projects":list}),
         )
     }
-    fn capture(store: &Store, scope: &Scope) -> Result<Self> {
+    fn capture(db: &Path, store: &Store, scope: &Scope) -> Result<Self> {
         let mut entries = vec![];
         for (root, project) in store.export(scope.all)? {
             ensure!(
@@ -218,15 +218,15 @@ impl Package {
             let config = if config.try_exists()? {
                 ensure!(config.canonicalize()? == config, "Configuración enlazada");
                 let bytes = read_file(&config, 1024 * 1024)?;
-                serde_json::from_slice::<serde_json::Value>(&bytes)?;
-                repo::scan(&["stdin"], &root, Some(&bytes))?;
+                scan_json(&root, &serde_json::from_slice::<serde_json::Value>(&bytes)?)?;
                 Some(Blob::new(&bytes))
             } else {
                 None
             };
-            repo::scan(&["stdin"], &root, Some(&serde_json::to_vec(&project)?))?;
+            scan_json(&root, &project)?;
             let code = if scope.code {
-                Some(repo::capture(&root, &scope.extra, &revision)?)
+                let work = workspace(db)?;
+                Some(repo::capture(work.path(), &root, &scope.extra, &revision)?)
             } else {
                 None
             };
@@ -256,16 +256,56 @@ impl Scope {
         )
     }
 }
-fn cipher(file: &Path) -> Result<XChaCha20Poly1305> {
+// The CLI owns the database lease for the whole operation. Only reclaim
+// marked work directories for this database, never a restore destination.
+fn workspace(db: &Path) -> Result<tempfile::TempDir> {
+    let db = db.canonicalize()?;
+    let dir = db.with_file_name(format!(
+        ".legion-backup-{}",
+        &hash(db.as_os_str().as_encoded_bytes())[..24]
+    ));
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        ensure!(
-            file.metadata()?.permissions().mode() & 0o077 == 0,
-            "Restringe la clave a su propietario (chmod 600)"
-        );
+    legion_client::unix::private_dir(&dir)?;
+    #[cfg(not(unix))]
+    fs::create_dir_all(&dir)?;
+    for item in fs::read_dir(&dir)? {
+        let item = item?;
+        let path = item.path();
+        if item.file_type()?.is_dir()
+            && item.file_name().to_string_lossy().starts_with("job-")
+            && legion::local::regular(&path.join(".legion-work"))
+                .is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() == 0))
+        {
+            fs::remove_dir_all(path)?;
+        }
     }
-    let raw = Zeroizing::new(read_file(file, 32)?);
+    let tmp = tempfile::Builder::new().prefix("job-").tempdir_in(dir)?;
+    fs::File::create_new(tmp.path().join(".legion-work"))?;
+    Ok(tmp)
+}
+fn scan_json(root: &Path, value: &impl Serialize) -> Result<()> {
+    // Separate fields and scan decoded text too, including embedded newlines.
+    let json = serde_json::to_value(value)?;
+    let mut data = Zeroizing::new(serde_json::to_vec_pretty(&json)?);
+    fn append(v: &serde_json::Value, out: &mut Vec<u8>) {
+        match v {
+            serde_json::Value::String(s) => {
+                out.push(b'\n');
+                out.extend_from_slice(s.as_bytes());
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| append(x, out)),
+            serde_json::Value::Object(o) => o.values().for_each(|x| append(x, out)),
+            _ => {}
+        }
+    }
+    append(&json, &mut data);
+    repo::scan(&["stdin"], root, Some(&data))
+}
+fn cipher(file: &Path) -> Result<XChaCha20Poly1305> {
+    let mut raw = Zeroizing::new(Vec::with_capacity(33));
+    legion::local::private(file)?
+        .take(33)
+        .read_to_end(&mut raw)?;
     XChaCha20Poly1305::new_from_slice(&raw)
         .map_err(|_| anyhow::anyhow!("La clave requiere 32 bytes aleatorios"))
 }
@@ -285,16 +325,20 @@ fn keygen(file: &Path) -> Result<()> {
     Ok(())
 }
 fn open(file: &Path, cipher: &XChaCha20Poly1305) -> Result<(Package, String)> {
-    let data = read_file(file, MAX + 64)?;
-    let raw = data
-        .strip_prefix(MAGIC)
-        .context("Formato o versión no compatible")?;
-    ensure!(raw.len() >= 40, "Paquete truncado");
-    let plain = Zeroizing::new(
-        cipher
-            .decrypt(XNonce::from_slice(&raw[..24]), &raw[24..])
-            .map_err(|_| anyhow::anyhow!("Clave incorrecta o copia dañada"))?,
-    );
+    let mut plain = Zeroizing::new(read_file(file, MAX + MAGIC.len() + 40)?);
+    let aad: &[u8] = if plain.starts_with(MAGIC) {
+        MAGIC
+    } else {
+        ensure!(plain.starts_with(LEGACY), "Formato o versión no compatible");
+        &[]
+    };
+    let n = MAGIC.len();
+    ensure!(plain.len() >= n + 40, "Paquete truncado");
+    let nonce = XNonce::clone_from_slice(&plain[n..n + 24]);
+    plain.drain(..n + 24);
+    cipher
+        .decrypt_in_place(&nonce, aad, &mut *plain)
+        .map_err(|_| anyhow::anyhow!("Clave incorrecta o copia dañada"))?;
     let package: Package = serde_json::from_slice(&plain)?;
     ensure!(
         package.version == 1 && !package.entries.is_empty(),
@@ -313,19 +357,21 @@ fn open(file: &Path, cipher: &XChaCha20Poly1305) -> Result<(Package, String)> {
     Ok((package, hash(&plain)))
 }
 fn save(package: &Package, dest: &Path, cipher: &XChaCha20Poly1305) -> Result<()> {
-    let bytes = Zeroizing::new(serde_json::to_vec(package)?);
+    let mut bytes = Zeroizing::new(serde_json::to_vec(package)?);
     ensure!(bytes.len() <= MAX, "El paquete supera 128 MiB");
     let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
-    let sealed = cipher
-        .encrypt(&nonce, bytes.as_slice())
+    let expected = hash(&bytes);
+    cipher
+        .encrypt_in_place(&nonce, MAGIC, &mut *bytes)
         .map_err(|_| anyhow::anyhow!("Fallo de cifrado"))?;
     let mut temp = NamedTempFile::new_in(dest)?;
     temp.write_all(MAGIC)?;
     temp.write_all(&nonce)?;
-    temp.write_all(&sealed)?;
+    temp.write_all(&bytes)?;
+    drop(bytes);
     temp.as_file().sync_all()?;
     ensure!(
-        open(temp.path(), cipher)?.1 == hash(&bytes),
+        open(temp.path(), cipher)?.1 == expected,
         "La verificación de escritura falló"
     );
     let final_path = dest.join(format!(
@@ -380,8 +426,15 @@ fn restore(
         .find(|e| id.is_none_or(|id| e.project.id == id))
         .context("Proyecto ausente en la copia")?;
     let identity = format!("{digest}:{}:{fork}:{code}:{config}", e.project.id);
-    let mut store = Store::open(db, root)?;
-    if store.imported(&identity)? {
+    let mut store = Store::open_catalog(db)?;
+    let canonical = root.canonicalize()?;
+    if let Some((id, _)) = store
+        .projects()?
+        .into_iter()
+        .find(|(_, path)| path == &canonical)
+        && store.select_project(id.parse()?)?
+        && store.imported(&identity)?
+    {
         println!("Copia ya importada · {}", store.project_id());
         return Ok(());
     }
@@ -391,9 +444,17 @@ fn restore(
             "Se requiere una carpeta de destino vacía"
         );
         let parent = root.parent().context("Destino no permitido")?;
-        let tmp = tempdir_in(parent)?;
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let tmp = builder.tempdir_in(parent)?;
         if code {
+            let work = workspace(db)?;
             repo::unpack(
+                work.path(),
                 e.code.as_ref().context("Esta copia no incluye código")?,
                 &e.revision,
                 tmp.path(),
@@ -432,7 +493,7 @@ fn restore(
         None
     };
     let mut installed = false;
-    let result = store.import(&e.project, &identity, fork, || {
+    let result = store.import_into(Some(root), &e.project, &identity, fork, || {
         if let Some(tmp) = &stage {
             ensure!(root.read_dir()?.next().is_none(), "Destino modificado");
             fs::rename(tmp.path(), root)?;
@@ -483,7 +544,7 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
                 Cmd::List => super::show(&store.projects()?),
                 Cmd::Move { id } => store.relocate(id),
                 Cmd::Preview(scope) => {
-                    let p = Package::capture(&store, &scope)?;
+                    let p = Package::capture(db, &store, &scope)?;
                     p.summary()?;
                     println!(
                         "Se excluyen credenciales, cachés y ficheros nuevos no seleccionados. Sin --code recupera el código por separado."
@@ -512,7 +573,7 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
                             }
                         }
                     }
-                    let cipher = cipher(&key)?;
+                    let cipher = cipher(&key_file)?;
                     let mut tag = format!("auto-{}", scope.tag(&store));
                     if scheduled && scope.all {
                         let mut ids = store
@@ -536,7 +597,7 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
                         println!("Ya existe una copia reciente verificada.");
                         return Ok(());
                     }
-                    let mut p = Package::capture(&store, &scope)?;
+                    let mut p = Package::capture(db, &store, &scope)?;
                     if scheduled {
                         p.scope = tag;
                     }
@@ -575,4 +636,74 @@ mod tests {
         assert!(!old.exists() && boundary.exists() && manual.exists());
         Ok(())
     }
+}
+
+#[test]
+fn legacy_and_current_restore_are_atomic() -> Result<()> {
+    let dir = legion::local::scratch()?;
+    let key = dir.path().join("key");
+    keygen(&key)?;
+    let c = cipher(&key)?;
+    let package = Package {
+        version: 1,
+        created: 1,
+        scope: "fixture".into(),
+        entries: vec![Entry {
+            project: Store::open(Path::new(":memory:"), dir.path())?
+                .export(false)?
+                .pop()
+                .unwrap()
+                .1,
+            revision: None,
+            config: None,
+            code: None,
+        }],
+    };
+    let mut body = serde_json::to_vec(&package)?;
+    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+    c.encrypt_in_place(&nonce, b"", &mut body).unwrap();
+    let path = dir.path().join("legacy");
+    fs::write(&path, [LEGACY, &nonce, &body].concat())?;
+    let (old, digest) = open(&path, &c)?;
+    save(&old, dir.path(), &c)?;
+    let current = previous(dir.path(), "fixture", &c)?.pop().unwrap().1;
+    assert_eq!(open(&current, &c)?.1, digest);
+    let mut bytes = fs::read(&current)?;
+    bytes[..MAGIC.len()].copy_from_slice(LEGACY);
+    fs::write(&current, bytes)?;
+    assert!(open(&current, &c).is_err());
+    let mut db = Store::open_catalog(Path::new(":memory:"))?;
+    let project = &old.entries[0].project;
+    assert!(
+        db.import_into(Some(dir.path()), project, &digest, false, || bail!(
+            "fallo simulado"
+        ))
+        .is_err()
+    );
+    assert!(db.projects()?.is_empty());
+    assert!(db.import_into(Some(dir.path()), project, &digest, false, || Ok(()))?);
+    assert!(
+        !db.import_into(Some(dir.path()), project, &digest, false, || bail!(
+            "repetido"
+        ))?
+    );
+    Ok(())
+}
+
+#[test]
+fn abandoned_backup_is_reclaimed_only_for_its_catalog() -> Result<()> {
+    let dir = legion::local::scratch()?;
+    let db = dir.path().join("db");
+    let other = dir.path().join("other");
+    fs::write(&db, [])?;
+    fs::write(&other, [])?;
+    let orphan = workspace(&db)?.keep();
+    fs::write(orphan.join("fixture"), "data")?;
+    let unrelated = orphan.parent().unwrap().join("job-unrelated");
+    fs::create_dir(&unrelated)?;
+    let _peer = workspace(&other)?;
+    assert!(orphan.exists());
+    let _next = workspace(&db)?;
+    assert!(!orphan.exists() && unrelated.exists());
+    Ok(())
 }

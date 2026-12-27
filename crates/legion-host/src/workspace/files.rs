@@ -64,7 +64,11 @@ impl Workspace {
             store.cycle_root()
         })?;
         ensure!(
-            path == root.path && same(&root.dir, &File::open(&path)?)?,
+            path == root.path
+                && same(
+                    &root.dir,
+                    &File::from(fs::open(&path, flags() | OFlags::DIRECTORY, Mode::empty())?)
+                )?,
             PermissionDenied
         );
         Ok(path)
@@ -233,6 +237,7 @@ fn document(
             PatchConflict
         );
         fs::renameat(&dir, tmp.as_str(), &dir, name)?;
+        dir.sync_all().map_err(|_| OperationUncertain)?;
         Ok(())
     })();
     if result.is_err() {

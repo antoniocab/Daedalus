@@ -39,7 +39,7 @@ fn parse(line: &str) -> Option<&str> {
 }
 
 fn read_version(path: &Path) -> Option<String> {
-    let dir = tempfile::tempdir().ok()?;
+    let dir = legion::local::scratch().ok()?;
     let mut output = tempfile::tempfile().ok()?;
     let mut child = Command::new(path)
         .arg("--version")

@@ -104,7 +104,7 @@ pub fn stream(
     if target.provider == Provider::Api {
         return emit(&crate::api::ask(model, prompt)?);
     }
-    let dir = tempfile::tempdir()?;
+    let dir = legion::local::scratch()?;
     let mut input = tempfile::tempfile()?;
     input.write_all(prompt.as_bytes())?;
     input.rewind()?;

@@ -28,7 +28,7 @@ unset permiso
 - `files list [carpeta]` devuelve hasta 64 entradas por página. Si `more` es verdadero, pasa el último nombre a `--after`. El listado se vuelve a calcular en cada petición.
 - Solo se admiten rutas relativas a la raíz concedida. Se rechazan enlaces simbólicos, archivos con varios enlaces físicos, rutas con `..` y componentes `.git`. La apertura externa y revelar en el sistema corresponden al cliente.
 - El documento debe caber en una trama JSON de 16 KiB, incluidos metadatos y escapes. El host reserva 512 bytes para la respuesta. Acepta texto UTF-8 sin bytes nulos. No hay creación, borrado ni edición de archivos grandes.
-- La revisión incluye UUID del proyecto, ruta y contenido. Ante `patch_conflict`, conserva el borrador y vuelve a leer antes de decidir. El host serializa sus guardados, escribe un temporal en la misma carpeta, comprueba de nuevo el archivo y lo sustituye mediante renombrado atómico. Un proceso externo podría escribir entre la última comprobación y el renombrado. Se conservan los bits de permisos ordinarios. No se garantiza conservar ACL, atributos extendidos o propietario.
+- La revisión incluye UUID del proyecto, ruta y contenido. Ante `patch_conflict`, conserva el borrador y vuelve a leer antes de decidir. El host serializa sus guardados, escribe un temporal en la misma carpeta, comprueba de nuevo el archivo y lo sustituye mediante renombrado atómico. Un proceso externo podría escribir entre la última comprobación y el renombrado. Se sincronizan el archivo y el directorio. Si falla la sincronización posterior al renombrado, el host devuelve `operation_uncertain`. Vuelve a leer antes de intentar guardar otra vez. Se conservan los bits de permisos ordinarios. No se garantiza conservar ACL, atributos extendidos o propietario.
 - Los permisos de sesión y el contenido de los archivos se usan localmente. La prueba no requiere ningún proveedor.
 
 ## Pruebas de contrato
@@ -38,3 +38,6 @@ cargo test --locked -p legion-host --test contracts -- files:: --ignored --test-
 ```
 
 Las pruebas usan perfiles y repositorios temporales. Cubren dos README con el mismo contenido, conflicto externo, índice Git, permisos, sustitución de raíz, paginación y entradas no admitidas. La aceptación visual de D-007 y D-008 queda pendiente.
+
+
+La apertura externa admite archivos sin extensión y una lista de extensiones de documentos, imágenes y código en `workspace/desktop.rs`. El host rechaza archivos ejecutables y extensiones desconocidas. Para el resto se puede usar el permiso independiente de revelar en carpeta. La aplicación asociada por el sistema sigue formando parte de la decisión de confianza.

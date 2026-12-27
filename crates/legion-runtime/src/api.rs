@@ -98,15 +98,7 @@ fn config() -> Result<Config> {
                 path.is_absolute() && path.is_file(),
                 "LEGION_API_KEY_FILE requiere un archivo absoluto"
             );
-            let file = fs::File::open(path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                ensure!(
-                    file.metadata()?.permissions().mode() & 0o077 == 0,
-                    "Protege LEGION_API_KEY_FILE con chmod 600"
-                );
-            }
+            let file = legion::local::private(&path)?;
             let mut s = String::new();
             file.take(8193).read_to_string(&mut s)?;
             ensure!(

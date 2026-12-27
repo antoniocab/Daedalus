@@ -178,8 +178,14 @@ fn read_codex() -> Result<Value> {
     let exe = crate::adapters::locate("codex")
         .context("missing codex")?
         .canonicalize()?;
-    let tmp = tempfile::tempdir()?;
-    let mut child = Command::new(exe)
+    let tmp = legion::local::scratch()?;
+    let mut command = Command::new(exe);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command
         .current_dir(tmp.path())
         .args([
             "app-server",
@@ -201,6 +207,15 @@ fn read_codex() -> Result<Value> {
         let _ = tx.send(exchange(input, output));
     });
     let result = rx.recv_timeout(Duration::from_secs(15));
+    #[cfg(unix)]
+    {
+        use rustix::process::{Pid, Signal, kill_process_group};
+        if let Ok(id) = i32::try_from(child.id())
+            && let Some(group) = Pid::from_raw(id)
+        {
+            let _ = kill_process_group(group, Signal::KILL);
+        }
+    }
     let _ = child.kill();
     let _ = child.wait();
     started?;
@@ -212,17 +227,9 @@ fn private_input(variable: &str) -> Result<(Vec<u8>, u64)> {
         path.is_absolute() && path.symlink_metadata()?.is_file(),
         "expected local file"
     );
-    let file = std::fs::File::open(path)?;
+    let file = legion::local::private(&path)?;
     let meta = file.metadata()?;
-    ensure!(meta.is_file() && meta.len() <= 65536, "invalid file");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            meta.mode() & 0o077 == 0 && meta.uid() == rustix::process::geteuid().as_raw(),
-            "private file required"
-        );
-    }
+    ensure!(meta.len() <= 65536, "invalid file");
     let at = meta.modified()?.duration_since(UNIX_EPOCH)?.as_secs();
     let mut data = Vec::new();
     file.take(65537).read_to_end(&mut data)?;

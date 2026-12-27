@@ -18,20 +18,8 @@ fn input_command(cmd: &mut Command, bytes: &[u8]) -> Result<Output> {
 }
 
 pub fn digest(bytes: &[u8]) -> Result<String> {
-    let out = input_command(
-        Command::new("/usr/bin/shasum")
-            .env_clear()
-            .args(["-a", "256"]),
-        bytes,
-    )?;
-    ensure!(out.status.success(), "No se pudo calcular SHA-256");
-    let hash = String::from_utf8(out.stdout)?;
-    let hash = hash.split_whitespace().next().context("Huella vacía")?;
-    ensure!(
-        hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit()),
-        "Huella incorrecta"
-    );
-    Ok(hash.into())
+    use sha2::{Digest, Sha256};
+    Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
 pub fn language(path: &str) -> Option<&'static str> {
@@ -66,6 +54,10 @@ pub fn snapshot(root: &Path) -> Result<Sources> {
     Ok(result)
 }
 fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Result<()> {
+    ensure!(
+        dir.strip_prefix(root)?.components().count() <= 64,
+        "Árbol demasiado profundo"
+    );
     for item in fs::read_dir(dir)? {
         let item = item?;
         let path = item.path();
@@ -74,7 +66,7 @@ fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Res
         if (name.starts_with('.') && !(dir == root && name == ".daedalus"))
             || (dir == root.join(".daedalus") && name != "legion.json")
             || matches!(
-                name,
+                name.to_ascii_lowercase().as_str(),
                 "__pycache__" | "venv" | "target" | "node_modules" | "vendor" | "dist"
             )
         {
@@ -122,7 +114,9 @@ fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Res
             "Proyecto demasiado grande para el ciclo local"
         );
         *left -= size;
-        result.insert(rel.into(), fs::read_to_string(&path)?);
+        let content =
+            fs::read_to_string(&path).with_context(|| format!("Se requiere UTF-8 en {rel}"))?;
+        result.insert(rel.into(), content);
     }
     Ok(())
 }
@@ -140,6 +134,7 @@ pub fn scope(base: &Sources, paths: &[String], writable: bool) -> Result<Sources
             "Ruta de fuente no válida · {name}"
         );
         if writable {
+            let name = name.to_ascii_lowercase();
             ensure!(
                 (name.split('/').any(|s| s == "src") || !name.ends_with(".rs"))
                     && !name.split('/').any(|s| matches!(
@@ -200,9 +195,16 @@ pub fn edit(base: &Sources, edits: &[Edit]) -> Result<Sources> {
 
 pub fn materialize(root: &Path, files: &Sources) -> Result<()> {
     for (name, text) in files {
+        ensure!(
+            !name.is_empty()
+                && Path::new(name)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))),
+            "Ruta inválida"
+        );
         let path = root.join(name);
         fs::create_dir_all(path.parent().context("Falta directorio")?)?;
-        fs::write(path, text)?;
+        fs::File::create_new(path)?.write_all(text.as_bytes())?;
     }
     Ok(())
 }
@@ -220,7 +222,11 @@ fn git(root: &Path) -> Command {
 
 /// Also bind proposals to the branch and commit when the chosen root is a repository.
 pub fn base_digest(root: &Path, sources: &Sources) -> Result<String> {
-    if !root.join(".git").exists() {
+    let git_path = root.join(".git");
+    if let Ok(meta) = git_path.symlink_metadata() {
+        ensure!(!meta.is_symlink(), "Metadatos Git enlazados");
+    }
+    if !git_path.try_exists()? {
         return digest(&serde_json::to_vec(sources)?);
     }
     let head = git(root)
@@ -235,7 +241,7 @@ pub fn base_digest(root: &Path, sources: &Sources) -> Result<String> {
 }
 
 pub fn diff(before: &Sources, after: &Sources) -> Result<String> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::local::scratch()?;
     materialize(&tmp.path().join("a"), before)?;
     materialize(&tmp.path().join("b"), after)?;
     let out = git(tmp.path())
@@ -328,7 +334,7 @@ fn rejects_ambiguous_edits_and_out_of_scope_paths() {
 #[cfg(unix)]
 #[test]
 fn symlink_cannot_replace_a_source() {
-    let d = tempfile::tempdir().unwrap();
+    let d = crate::local::scratch().unwrap();
     let root = d.path();
     for name in ["Cargo.toml", "Cargo.lock"] {
         fs::write(root.join(name), "").unwrap();
@@ -356,7 +362,7 @@ pub fn expected(root: &Path, receipt: &Receipt) -> Result<String> {
         base_digest(root, &before)? == receipt.base,
         "La base cambió desde la revisión. Genera un ciclo nuevo"
     );
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::local::scratch()?;
     materialize(tmp.path(), &before)?;
     apply_diff(tmp.path(), &receipt.result.diff)?;
     let after = snapshot(tmp.path())?;
@@ -376,4 +382,22 @@ pub fn expected(root: &Path, receipt: &Receipt) -> Result<String> {
         "Diff fuera del alcance revisado"
     );
     base_digest(root, &after)
+}
+
+#[test]
+fn mixed_case_tests_and_ambiguous_destinations_are_rejected() -> Result<()> {
+    let name = "src/Tests/fixture.rs".to_owned();
+    let files = Sources::from([(name.clone(), "fn fixture(){}".to_owned())]);
+    assert!(scope(&files, &[name], true).is_err());
+    let dir = crate::local::scratch()?;
+    materialize(dir.path(), &files)?;
+    assert!(materialize(dir.path(), &files).is_err());
+    assert!(
+        materialize(
+            dir.path(),
+            &Sources::from([("../bad".into(), String::new())])
+        )
+        .is_err()
+    );
+    Ok(())
 }

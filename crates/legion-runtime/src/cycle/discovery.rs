@@ -247,9 +247,31 @@ pub fn plan(
                     && tool
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-                    && !matches!(
+                    && matches!(
                         tool.as_str(),
-                        "sh" | "zsh" | "bash" | "env" | "sudo" | "curl" | "wget"
+                        "cargo"
+                            | "rustfmt"
+                            | "python3"
+                            | "pytest"
+                            | "node"
+                            | "npm"
+                            | "go"
+                            | "pnpm"
+                            | "yarn"
+                            | "bun"
+                            | "deno"
+                            | "mvn"
+                            | "gradle"
+                            | "dotnet"
+                            | "make"
+                            | "cmake"
+                            | "ctest"
+                            | "swift"
+                            | "ruff"
+                            | "uv"
+                            | "vitest"
+                            | "jest"
+                            | "tsc"
                     ),
                 "Comando no permitido"
             );

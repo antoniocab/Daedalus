@@ -26,7 +26,7 @@ pub struct Lab {
 impl Lab {
     pub fn new(base: &Sources) -> Result<Self> {
         files::supported()?;
-        let tmp = tempfile::tempdir()?;
+        let tmp = legion::local::scratch()?;
         let root = tmp.path().canonicalize()?;
         let src = root.join("src");
         let cache = root.join("cache");

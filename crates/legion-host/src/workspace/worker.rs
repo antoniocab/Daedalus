@@ -76,6 +76,24 @@ pub(super) fn chat(
     .map(|_| ())
 }
 
+fn deliver(
+    writer: &mut impl Write,
+    mut data: &[u8],
+    mut check: impl FnMut() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    while !data.is_empty() {
+        check()?;
+        match writer.write(data) {
+            Ok(0) => anyhow::bail!("Entrada cerrada"),
+            Ok(n) => data = &data[n..],
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(POLL_INTERVAL),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 fn supervise(
     mode: &str,
     input: &[u8],
@@ -130,8 +148,19 @@ fn supervise(
     // The sibling immediately reads a single bounded request. Keep the writer
     // alive after the newline so EOF signals loss of the host.
     tick()?;
-    stdin.write_all(input)?;
-    stdin.write_all(b"\n")?;
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    fcntl_setfl(&stdin, fcntl_getfl(&stdin)? | OFlags::NONBLOCK)?;
+    let send = |stdin: &mut std::process::ChildStdin,
+                data: &[u8],
+                tick: &mut dyn FnMut() -> anyhow::Result<()>| {
+        deliver(stdin, data, || {
+            anyhow::ensure!(!cancelled(), "Cancelado");
+            anyhow::ensure!(started.elapsed() < MAX_RUNTIME, "Tiempo agotado");
+            tick()
+        })
+    };
+    send(&mut stdin, input, &mut tick)?;
+    send(&mut stdin, b"\n", &mut tick)?;
     let mut completed = None;
     loop {
         anyhow::ensure!(!cancelled(), "Cancelado");
@@ -153,7 +182,7 @@ fn supervise(
                 WorkerEvent::Barrier(point) => {
                     verified(&point)?;
                     tick()?;
-                    stdin.write_all(&[1])?;
+                    send(&mut stdin, &[1], &mut tick)?;
                 }
                 WorkerEvent::Progress(line) => progress(&line)?,
                 WorkerEvent::Complete(receipt, edges) => completed = Some((receipt, edges)),
@@ -166,4 +195,18 @@ fn supervise(
             Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Worker terminó sin completar"),
         }
     }
+}
+
+#[test]
+fn blocked_input_remains_cancellable() {
+    let (mut writer, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    writer.set_nonblocking(true).unwrap();
+    let mut polls = 0;
+    let err = deliver(&mut writer, &vec![0; 4 * 1024 * 1024], || {
+        polls += 1;
+        anyhow::ensure!(polls < 3, "Cancelado");
+        Ok(())
+    })
+    .unwrap_err();
+    assert_eq!(err.to_string(), "Cancelado");
 }

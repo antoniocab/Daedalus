@@ -673,14 +673,18 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 <a id="aceptacion-legion"></a>
 #### D-024 · Aceptación integral del motor
 
-Ejecutar en macOS un ensayo reproducible con dos proyectos simultáneos y proveedores distintos. Guardar los resultados y las limitaciones sin credenciales ni contenido privado.
+[Ensayo reproducible](piloto/d024/README.md) y [resultados en macOS arm64](piloto/d024/RESULTADOS.md). Ejecución local sobre dos proyectos con OpenCode, Codex y Claude Code simulados.
 
-- [ ] Recorrer planificación, delegación, ejecución, pruebas, revisión y aprobación humana. Confirmar que cada parche se aplica una sola vez al proyecto correcto y que rechazarlo deja intactos los archivos.
-- [ ] Interrumpir el host durante una espera por cuota y durante una tarea activa. Recuperar los pasos seguros, detener los de resultado incierto y comprobar que cancelar un proyecto deja operativo el otro.
-- [ ] Auditar conexiones y registros. Con agentes simulados, verificar cero tráfico externo. Con proveedores reales, justificar los destinos observados y comprobar que Legion no envía telemetría.
-- [ ] Medir memoria, CPU, procesos y descriptores durante ejecuciones repetidas. Documentar la duración, comparar con el reposo inicial e investigar cualquier crecimiento sostenido o proceso huérfano.
+- [x] Validar planificación, delegación paralela, ejecución, pruebas, revisión y decisión automática. Verificar aplicación única en el proyecto correcto y rechazo sin alterar las fuentes.
+- [x] Decisión humana verificada en una ronda separada. A se aplicó una sola vez y B se rechazó sin modificar sus archivos.
+- [x] Interrumpir el host durante una espera por cuota y durante una tarea activa. Recuperar los pasos seguros, detener los de resultado incierto y comprobar que cancelar un proyecto deja operativo el otro.
+- [x] Revisar conexiones y registros con simuladores. Separar el contrato con bloqueo de red del muestreo durante los ciclos de carga.
+- [x] [Observar el tráfico de dos turnos reales](piloto/d024/RESULTADOS.md#trafico-real) con Codex y OpenCode Go. Sin conexiones IP observadas en los procesos de Legion. Se documentan por separado los destinos de los ejecutables externos y los límites del muestreo.
+- [x] Medir memoria, CPU, procesos y descriptores durante 50 rondas y 100 lecturas adicionales. Comparar con el reposo inicial y registrar las limitaciones de la medición.
 
 #### D-024.1 · Segunda auditoría independiente
+
+- [x] Preparar la revisión local en macOS. Comprobar [esperas y desconexiones](piloto/IPC.md#d-0241--esperas-y-desconexiones), cancelación con entrada bloqueada, credenciales, guardado de archivos y [recuperación de copias v1 y v2](piloto/PORTABILIDAD.md). El ensayo incluye un fallo de publicación simulado y la restauración repetida de un repositorio con cambios preparados y pendientes.
 
 - [ ] Revisar el commit candidato y repetir los casos de regresión. Documentar para cada hallazgo si está corregido, descartado con evidencia o pendiente, con su impacto y entrega prevista.
 - [ ] Resolver los bloqueos de integridad, privacidad, aislamiento y recuperación antes de iniciar la interfaz. Registrar qué pruebas requieren otros sistemas o proveedores.

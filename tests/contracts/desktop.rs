@@ -86,6 +86,13 @@ fn file_grants_are_separate_one_shot_and_confined() {
         ] {
             assert_eq!(c.call(target(bad))["type"], "error", "{bad}");
         }
+        if cap == "open_external" {
+            fs::write(root.join("active.command"), "fixture").unwrap();
+            assert_eq!(
+                c.call(target("active.command"))["code"],
+                "permission_denied"
+            );
+        }
         let path = if cap == "reveal" {
             "sub"
         } else {

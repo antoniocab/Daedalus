@@ -1,11 +1,12 @@
 """D-015: self-contained disaster recovery test. No network or live agents."""
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
 
-BIN = Path("target/release/legion").resolve()
+BIN = (Path(os.environ.get("CARGO_TARGET_DIR","target")) / "release" / "legion").resolve()
 
 
 def git(path, *args):
@@ -74,6 +75,18 @@ with tempfile.TemporaryDirectory() as work:
     code = ["--code", "--extra", "nuevo.txt"]
     create = ["backup", "create", dest, "--key-file", key]
     cli("backup", "preview", *code)
+    alias = tmp / "key-alias"
+    alias.symlink_to(key)
+    rejected = subprocess.run([BIN, "--project", source, "--db", db, "backup", "create",
+                               dest, "--key-file", alias], capture_output=True, timeout=30)
+    assert rejected.returncode and not list(dest.iterdir())
+    # Exercise decoded multiline fields without putting a credential in the repository.
+    config = source / ".daedalus/legion.json"
+    previous = config.read_bytes()
+    marker = "gh" + "p_" + "abcdefghijklmno1234567890ABCDEFGHIJK"
+    config.write_text(json.dumps({"note": "fixture\n" + marker + "\nend"}))
+    cli("backup", "preview", fail="Gitleaks")
+    config.write_bytes(previous)
     cli(*create, "--code", "--extra", ".env", fail="sensible")
     cli(*create, "--code", "--extra", "../otro", fail="sensible")
     cli(*create, *code)
@@ -109,7 +122,7 @@ with tempfile.TemporaryDirectory() as work:
     opts = dict(root=restored, database=clean)
     new_token = approval(**opts)
     assert old_token != new_token
-    cli("cycle", "approve", review, old_token, fail="Huella incorrecta", **opts)
+    cli("cycle", "approve", review, old_token, fail="La huella o la base cambió desde la revisión", **opts)
     cli("cycle", "approve", review, new_token, fail="base cambió", **opts)
     with sqlite3.connect(clean) as con:
         assert con.execute("SELECT state FROM goals ORDER BY id").fetchall() == [

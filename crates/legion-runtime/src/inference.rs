@@ -120,7 +120,7 @@ fn fallback(raw: &str) -> &'static str {
 pub(crate) const DENY_TOOLS: &str =
     r#"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#;
 pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Result<String> {
-    let temp = tempfile::tempdir()?;
+    let temp = legion::local::scratch()?;
     if opencode {
         // OpenCode 2.x permissions. This config exists only in the temporary location.
         fs::write(temp.path().join("opencode.jsonc"), DENY_TOOLS)?;

@@ -250,18 +250,36 @@ impl Store {
         fork: bool,
         publish: impl FnOnce() -> Result<()>,
     ) -> Result<bool> {
+        self.import_into(None, data, digest, fork, publish)
+    }
+
+    /// Register a new restore target only inside the import transaction.
+    pub fn import_into(
+        &mut self,
+        root: Option<&Path>,
+        data: &ProjectData,
+        digest: &str,
+        fork: bool,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<bool> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let previous: Option<String> = tx.query_row(
-            "SELECT imported FROM projects WHERE id=?",
-            [&self.project],
-            |r| r.get(0),
-        )?;
+        let target = if let Some(root) = root {
+            let path = root.canonicalize()?;
+            ensure!(path.is_dir(), "Destino inválido");
+            super::workspace::register(&tx, path.to_str().context("Ruta inválida")?)?
+        } else {
+            self.project.clone()
+        };
+        let previous: Option<String> =
+            tx.query_row("SELECT imported FROM projects WHERE id=?", [&target], |r| {
+                r.get(0)
+            })?;
         if previous.as_deref() == Some(digest) {
             return Ok(false);
         }
-        vacant(&tx, &self.project)?;
+        vacant(&tx, &target)?;
         let id = if fork { Uuid::new_v4() } else { data.id }.to_string();
         ensure!(
             !tx.prepare("SELECT 1 FROM projects WHERE id=?")?
@@ -270,7 +288,7 @@ impl Store {
         );
         tx.execute(
             "UPDATE projects SET id=?,imported=?,approval_salt=? WHERE id=?",
-            params![id, digest, Uuid::new_v4().to_string(), self.project],
+            params![id, digest, Uuid::new_v4().to_string(), target],
         )?;
         for session in &data.sessions {
             super::chat::restore(&tx, &id, session)?;
@@ -338,6 +356,6 @@ impl Store {
     }
 }
 fn vacant(db: &Connection, id: &str) -> Result<()> {
-    ensure!(!db.prepare("SELECT 1 FROM chat_sessions WHERE project=?1 UNION ALL SELECT 1 FROM goals WHERE project=?1 UNION ALL SELECT 1 FROM facts WHERE project=?1 UNION ALL SELECT 1 FROM project_settings WHERE project=?1 UNION ALL SELECT 1 FROM effort_settings WHERE project=?1 UNION ALL SELECT 1 FROM projects WHERE id=?1 AND imported IS NOT NULL")?.exists([id])?,"El proyecto de destino ya contiene datos");
+    ensure!(!db.prepare("SELECT 1 FROM chat_sessions WHERE project=?1 UNION ALL SELECT 1 FROM goals WHERE project=?1 UNION ALL SELECT 1 FROM facts WHERE project=?1 UNION ALL SELECT 1 FROM project_settings WHERE project=?1 UNION ALL SELECT 1 FROM effort_settings WHERE project=?1 UNION ALL SELECT 1 FROM runtime_instances WHERE project=?1 UNION ALL SELECT 1 FROM delegation_policy WHERE project=?1 UNION ALL SELECT 1 FROM projects WHERE id=?1 AND imported IS NOT NULL")?.exists([id])?,"El proyecto de destino ya contiene datos");
     Ok(())
 }

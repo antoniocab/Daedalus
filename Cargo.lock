@@ -492,8 +492,10 @@ version = "0.1.0-dev"
 dependencies = [
  "anyhow",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "uuid",
 ]
