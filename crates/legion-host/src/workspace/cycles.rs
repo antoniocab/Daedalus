@@ -17,7 +17,7 @@ fn unchanged(store: &Store, job: &Job, mode: &Mode) -> Result<bool> {
         return Ok(false);
     };
     Ok(
-        legion_host::routing::task_mode(current, job.participate, job.worker.as_deref())
+        legion_runtime::routing::task_mode(current, job.participate, job.worker.as_deref())
             .as_ref()
             .ok()
             == Some(mode),
@@ -52,7 +52,7 @@ fn validate_split(job: &Job, mode: &Mode) -> Result<()> {
     );
     for entry in &job.agents {
         let (id, model) = entry.split_once('/').ok_or(ErrorCode::InvalidRequest)?;
-        legion_host::adapters::cycle(
+        legion_runtime::adapters::cycle(
             mode,
             job.coordinator_model.as_deref(),
             Some(id),
@@ -101,7 +101,7 @@ impl Workspace {
                         return Ok(Reply::Accepted { duplicate: false });
                     }
                     validate_split(&job, &mode)?;
-                    legion_host::adapters::cycle(
+                    legion_runtime::adapters::cycle(
                         &mode,
                         job.coordinator_model.as_deref(),
                         job.worker.as_deref(),
@@ -146,7 +146,7 @@ impl Workspace {
                             == coordinator.split_once('/').map(|x| x.0)),
                         ErrorCode::PermissionDenied
                     );
-                    let route = legion_host::relay::replacement(
+                    let route = legion_runtime::relay::replacement(
                         &mode,
                         &point.worker,
                         &coordinator,
@@ -220,7 +220,7 @@ impl Workspace {
             ErrorCode::InvalidRequest
         );
         self.managed(store, &job)?;
-        let mode = legion_host::routing::task_mode(
+        let mode = legion_runtime::routing::task_mode(
             store.mode()?.ok_or(ErrorCode::InvalidRequest)?,
             job.participate,
             job.worker.as_deref(),
@@ -266,13 +266,13 @@ impl Workspace {
             if split || adaptive {
                 validate_split(&job, &mode)?;
             }
-            let worker = legion_host::adapters::cycle(
+            let worker = legion_runtime::adapters::cycle(
                 &mode,
                 job.coordinator_model.as_deref(),
                 job.worker.as_deref(),
                 job.worker_model.as_deref(),
             )?;
-            legion_host::relay::review_route(
+            legion_runtime::relay::review_route(
                 &mode,
                 &worker,
                 job.reviewer.as_deref(),
@@ -390,7 +390,7 @@ impl Workspace {
                             .refreshing
                             .lock()
                             .map_err(|_| ErrorCode::StorageError)?;
-                        legion_host::usage::codex_account(&salt).ok()
+                        legion_runtime::usage::codex_account(&salt).ok()
                     } else {
                         None
                     };

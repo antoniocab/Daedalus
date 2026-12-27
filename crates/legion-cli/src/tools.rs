@@ -1,12 +1,13 @@
 use anyhow::{Context, Result, ensure};
-use legion::{Mode, Role};
+use legion::Mode;
+use legion_runtime::native::configure_claude;
 use std::{
     env,
     path::{Path, PathBuf},
     process::Command,
 };
 
-use legion_host::adapters::{executable, locate};
+use legion_runtime::adapters::{executable, locate};
 pub fn doctor() {
     println!(
         "Legion {} · {} / {}",
@@ -93,42 +94,4 @@ pub fn launch(
         .with_context(|| format!("No se pudo abrir {}", path.display()))?;
     ensure!(status.success(), "{name} terminó con {status}");
     Ok(())
-}
-
-pub fn configure_claude(command: &mut Command, roles: &legion::NativeRoles, test: bool) {
-    command.arg("--model").arg(&roles.model);
-    if roles.effort.is_some() || roles.executor_effort.is_some() {
-        command.env_remove("CLAUDE_CODE_EFFORT_LEVEL");
-    }
-    if let Some(level) = roles.effort {
-        command.arg("--effort").arg(level.name());
-    }
-    if let Some(executor) = &roles.executor {
-        let mut agents = serde_json::json!({"legion-executor":{
-            "description":"Realiza las tareas de implementación y pruebas delegadas por el modelo principal.",
-            "prompt":"Ejecuta solo la tarea asignada. Respeta los permisos y el alcance del proyecto. Informa de cambios, pruebas y límites.",
-            "model":executor
-        }});
-        if let Some(level) = roles.executor_effort {
-            agents["legion-executor"]["effort"] = level.name().into();
-        }
-        if test {
-            agents["legion-executor"]["tools"] = serde_json::json!([]);
-        }
-        let instruction = match roles.role {
-            Role::CoordinateOnly => {
-                "Para encargos de implementación, planifica, delega los cambios y las pruebas al subagente legion-executor y revisa el resultado. No implementes por tu cuenta. Si no está disponible, avisa al usuario. Responde directamente a preguntas normales."
-            }
-            Role::Participate => {
-                "Para encargos de implementación, reparte el trabajo con el subagente legion-executor. Puedes implementar también. Evita cambios concurrentes en los mismos archivos. Responde directamente a preguntas normales."
-            }
-        };
-        command
-            .arg("--agents")
-            .arg(agents.to_string())
-            .arg("--append-system-prompt")
-            .arg(instruction);
-    } else if !test {
-        command.args(["--disallowedTools", "Agent"]);
-    }
 }

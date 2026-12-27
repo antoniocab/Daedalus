@@ -18,7 +18,7 @@ Para probarlo a mano, abre `target/DaedalusDiagnostic.app` y ejecuta `./target/r
 
 ## Panel Proveedores
 
-La ventana incorpora el ejecutable `legion` junto a `legion-host`. El inventario es local al entorno de la app. Un host iniciado desde otra terminal puede tener un PATH distinto. El sondeo de arranque solo localiza archivos. La lectura explícita de versiones ejecuta binarios de confianza en carpetas temporales con un límite de cinco segundos por herramienta. El botón de novedades requiere confirmación, consulta npm por nombre de paquete y no envía rutas ni código. No comprueba actualizaciones de la aplicación contenedora. Antigravity queda sin comparación remota.
+La ventana incorpora únicamente `legion-host` como auxiliar. El panel consulta su inventario con `providers --installed` y las versiones con `providers --versions`. El inventario es local al entorno de la app. Un host iniciado desde otra terminal puede tener un PATH distinto. El sondeo de arranque solo localiza archivos. La lectura explícita de versiones ejecuta binarios de confianza en carpetas temporales con un límite de cinco segundos por herramienta. El botón de novedades requiere confirmación, consulta npm por nombre de paquete y no envía rutas ni código. No comprueba actualizaciones de la aplicación contenedora. Antigravity queda sin comparación remota.
 
 ```sh
 target/DaedalusDiagnostic.app/Contents/MacOS/DaedalusDiagnostic --probe-providers
@@ -65,7 +65,7 @@ El cliente nativo puede seguir enviando `hello` v1. La CLI nueva envía `negotia
 {"version":1,"request":"00000000-0000-4000-8000-000000000002","command":{"op":"negotiate","requested":{"engine":["tasks"],"desktop":[],"permissions":{}}}}
 ```
 
-El [contrato de capacidades](../crates/legion-protocol/src/capabilities.rs) separa las operaciones del motor de las del escritorio. Definir una capacidad no implica que exista el servicio. El [transporte](../crates/legion-host/src/transport.rs) se implementa en el host, fuera del protocolo. Solo se ha validado el socket Unix local de macOS.
+El [contrato de capacidades](../crates/legion-protocol/src/capabilities.rs) separa las operaciones del motor de las del escritorio. Definir una capacidad no implica que exista el servicio. El [transporte](../crates/legion-client/src/transport.rs) se comparte entre el host y los clientes, fuera del protocolo. Solo se ha validado el socket Unix local de macOS.
 
 - Las decisiones de aprobar, aplicar, confirmar y publicar se deniegan de forma predeterminada. El parámetro de laboratorio `--issue-approval` imprime una credencial efímera al iniciar el host. Se consume una vez como `proof` al negociar y solo habilita `approve` para reconocer diagnósticos completados en esa sesión. No registrar ni compartir esa salida. `apply` se rechaza incluso con ese permiso.
 - En v1, `request` identifica cada petición, `project`, `thread` y `task` son UUID y el par proyecto y tarea evita ejecuciones duplicadas. `after` corresponde al último `seq` recibido. El evento lleva `time_ms` en milisegundos Unix.
@@ -93,7 +93,9 @@ Tras compilar el workspace en modo release, ejecuta `python3 piloto/aceptacion_d
 
 ## Ciclos de proyecto
 
-El host local y el binario `legion` deben estar juntos. Cada ciclo tiene una clave de idempotencia por proyecto. El host confirma el alta antes de lanzar el proceso de trabajo. Este recibe la configuración, el encargo y los recuerdos solicitados por una tubería privada. El host conserva la conexión a SQLite y registra el progreso aunque el cliente se desconecte.
+Desde D-023.0, el host inicia una copia de su propio ejecutable como trabajador aislado de chat o ciclo. Los dos modos internos usan `legion-runtime`. La CLI de usuario es opcional. Para probar el aislamiento del chat basta con `cargo test --locked -p legion-host --test contracts standalone_chat_without_cli -- --ignored`. La prueba de ciclo usa la CLI como cliente externo y copia el host a una carpeta independiente.
+
+Cada ciclo tiene una clave de idempotencia por proyecto. El host confirma el alta antes de lanzar el proceso de trabajo. Este recibe la configuración, el encargo y los recuerdos solicitados por una tubería privada. El host conserva la conexión a SQLite y registra el progreso aunque el cliente se desconecte.
 
 ### Permisos
 

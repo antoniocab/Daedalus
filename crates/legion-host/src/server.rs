@@ -1,6 +1,6 @@
 use crate::{journal::Journal, workspace::Workspace};
 use anyhow::Result;
-use legion_host::transport::{Channel, Transport};
+use legion_client::transport::{Channel, Transport};
 use legion_protocol::ErrorCode;
 use legion_protocol::{
     Command, Reply, Request, Response, VERSION,
@@ -379,7 +379,7 @@ fn serve(
             Command::Desktop { .. } => unreachable!(),
             Command::Hello | Command::Negotiate { .. } => unreachable!(),
             Command::ProviderCheck { query } => {
-                reply(match legion_host::adapters::inspect(&query) {
+                reply(match legion_runtime::adapters::inspect(&query) {
                     Ok(availability) => Reply::ProviderCheck { availability },
                     Err(e) => Reply::error(e),
                 })?

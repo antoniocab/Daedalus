@@ -130,6 +130,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-022.6 · [SQLite y cuentas de Codex](piloto/CUOTAS.md#perfiles).** El esquema 9 conserva los identificadores de instancia y crea una copia local antes de migrar un catálogo versionado. Usa `instances register NOMBRE codex --current-account` con un host autorizado y `/goal … --quota balanced --codex-profile UUID` para exigir un perfil concreto. El objetivo se pausa si cambia la cuenta de Codex o falta la identidad. Probado con cuentas simuladas.
 
+**D-023.0 · Host autónomo.** La app de diagnóstico de macOS incluye solo `legion-host` como auxiliar. El host ejecuta el chat y los ciclos en procesos separados con [legion-runtime](crates/legion-runtime/src/lib.rs). [legion-client](crates/legion-client/src/lib.rs) comparte la comunicación local y el bloqueo de perfil. La CLI opcional conserva la administración en frío. El host necesita acceso a las herramientas de los proveedores elegidos.
+
 **D-022.4 · [Gestión automática de cuotas](piloto/CUOTAS.md#automatic).** Actívala por proyecto con `--quota-root` en el host y por objetivo con `--quota balanced|saving|night`. Legion comprueba todas las ventanas disponibles antes de cada llamada. Puede pausar y retomar el trabajo tras reiniciar. Las subtareas del objetivo se ejecutan en serie y aplicar los cambios sigue requiriendo aprobación.
 
 **D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Con un permiso de actualización y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.

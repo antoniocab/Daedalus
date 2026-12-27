@@ -135,6 +135,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-022.6 · [SQLite and Codex accounts](piloto/CUOTAS.md#perfiles).** Schema 9 preserves existing instance IDs and creates a local backup before upgrading a versioned catalog. Use `instances register NAME codex --current-account` with an authorized host and `/goal … --quota balanced --codex-profile UUID` to require a specific profile. Managed Codex calls pause if the active account changes or cannot be identified. Tested with simulated accounts.
 
+**D-023.0 · Standalone host.** The macOS diagnostic app bundles only `legion-host`. It runs chat and cycle workers in separate processes using [legion-runtime](crates/legion-runtime/src/lib.rs). [legion-client](crates/legion-client/src/lib.rs) provides local IPC and profile locking. The optional CLI still handles offline administration. Provider tools must be available to the host.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
 **D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.

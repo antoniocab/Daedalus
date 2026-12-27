@@ -653,8 +653,8 @@ D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta va
 
 ##### D-023.0 · Separación de CLI, ejecución y host
 
-- [ ] Extraer la ejecución compartida y los adaptadores de la CLI. Conservar el aislamiento del proceso trabajador. Probar que el host atiende chat y ciclos sin instalar la CLI de usuario.
-- [ ] Comparar el contrato de ambos clientes con los mismos casos de contexto, memoria, errores, duplicados y cancelación.
+- [x] Compartir adaptadores y ejecución en `legion-runtime` y transporte local en `legion-client`. La app de diagnóstico incluye únicamente el host. Probados chat y ciclo en procesos aislados sin la CLI junto al host.
+- [x] Comparar la conversión del contexto de ciclo y el contrato de CLI y protocolo para memoria por proyecto, errores, duplicados y cancelación. Ver [pruebas](tests/contracts/project.rs).
 
 ##### D-023.1 · Concurrencia entre proyectos
 

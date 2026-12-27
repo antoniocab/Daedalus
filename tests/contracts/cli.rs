@@ -9,7 +9,7 @@ pub(super) fn cli(h: &Host) -> Command {
         .arg(h.dir.path());
     c
 }
-fn run(h: &Host, args: &[&str]) -> Value {
+pub(super) fn run(h: &Host, args: &[&str]) -> Value {
     let out = cli(h).args(args).output().unwrap();
     assert!(
         out.status.success(),

@@ -1,6 +1,6 @@
 use crate::{Action, GoalCmd, show};
 use anyhow::{Result, bail, ensure};
-use legion_host::unix::Live;
+use legion_client::unix::Live;
 use legion_protocol::{Command, GoalAction, Reply, project::MemoryOp};
 use serde_json::json;
 

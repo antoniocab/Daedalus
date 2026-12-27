@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use legion::{Edge, Mode, Role, State, Store, Team};
-use legion_host::relay::{Adapter, Packet, Registry, Request, Step};
 use legion_protocol::providers::{BUILTIN, Catalog, Tools};
+use legion_runtime::relay::{Adapter, Packet, Registry, Request, Step};
 use std::cell::Cell;
 use uuid::Uuid;
 
@@ -275,8 +275,8 @@ fn partial_team_participation_requires_both_permission_and_verified_capability()
 
 #[test]
 fn production_review_requires_consent_membership_and_single_attempt() {
-    use legion_host::relay::review_route;
     use legion_protocol::ErrorCode as E;
+    use legion_runtime::relay::review_route;
     let team = mode("opencode", &["codex", "claude"], Role::CoordinateOnly);
     let target = Some("claude/sonnet");
     for (worker, destination, share, attempts, error) in [
@@ -318,11 +318,11 @@ fn production_review_requires_consent_membership_and_single_attempt() {
 
 #[test]
 fn team_cycles_are_capability_based_and_participation_is_scoped() {
-    use legion_host::{check_cycle_roles, routing::task_mode};
     use legion_protocol::{
         ErrorCode as E,
         providers::{BUILTIN, Role as Capability},
     };
+    use legion_runtime::{check_cycle_roles, routing::task_mode};
     let peers = ["codex", "opencode", "claude", "api"];
     for leader in peers {
         for worker in peers {

@@ -2,7 +2,7 @@
 use super::{Cmd, attachments};
 use crate::show;
 use anyhow::{Result, bail, ensure};
-use legion_host::unix::Live;
+use legion_client::unix::Live;
 use legion_protocol::{Command, Reply, chat::ChatOp as Op};
 use serde_json::json;
 use std::path::Path;

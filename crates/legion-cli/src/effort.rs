@@ -1,8 +1,8 @@
 use crate::show;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::{Args, Subcommand};
 use legion::{
-    Agent, Effort, Mode, Store,
+    Effort, Mode, Store,
     effort::{Decision, Levels, Scale},
 };
 
@@ -105,32 +105,4 @@ pub fn decide(
 ) -> Result<Decision> {
     resolve(&store.effort_policy()?, mode, task, overrides)
 }
-pub fn resolve(
-    policy: &legion::effort::Policy,
-    mode: Option<&Mode>,
-    task: &str,
-    overrides: Levels,
-) -> Result<Decision> {
-    let (profile, has_executor) = match mode {
-        Some(Mode::Direct {
-            agent: Agent::Claude,
-            native: Some(r),
-        }) => (
-            Levels {
-                effort: r.effort,
-                executor_effort: r.executor_effort,
-            },
-            r.executor.is_some(),
-        ),
-        Some(Mode::Direct {
-            agent: Agent::Claude,
-            native: None,
-        }) => (Levels::default(), false),
-        Some(Mode::Direct { .. }) => {
-            bail!("Este adaptador directo no admite ajustes de esfuerzo en Legion")
-        }
-        Some(Mode::Team { team }) => (Levels::default(), !team.eligible()?.is_empty()),
-        None => (Levels::default(), false),
-    };
-    policy.decide(task, profile, overrides, has_executor)
-}
+pub use legion_runtime::effort::resolve;

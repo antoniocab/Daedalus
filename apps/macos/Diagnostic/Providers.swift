@@ -32,7 +32,7 @@ struct Installation: Decodable, Identifiable {
     // Only the bundled helper decides which executables Legion would use.
     static func scan(versions: Bool) throws -> [Installation] {
         let process = Process()
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion")
+        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion-host")
         process.arguments = ["providers", versions ? "--versions" : "--installed"]
         let pipe = Pipe()
         process.standardOutput = pipe

@@ -1,5 +1,5 @@
 use anyhow::{Result, bail, ensure};
-use legion_host::unix::Live;
+use legion_client::unix::Live;
 use legion_protocol::{Command, Reply, capabilities::DesktopCapability as Cap, desktop::*};
 use serde_json::json;
 use std::{os::unix::fs::MetadataExt, path::Path};

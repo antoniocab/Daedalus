@@ -555,3 +555,51 @@ fn project_relay_shares_only_the_selected_turn_context() {
     assert_eq!(saved["events"][4]["body"]["provider"], "claude/sonnet#low");
     assert_eq!(saved["events"][8]["body"]["provider"], "codex/test#low");
 }
+
+#[test]
+#[ignore = "Unix socket, standalone host with a simulated provider"]
+fn standalone_chat_without_cli() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    let path = dir.path();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    let host = path.join("legion-host");
+    fs::copy(env!("CARGO_BIN_EXE_legion-host"), &host).unwrap();
+    assert!(!path.join("legion").exists());
+    fs::write(path.join("codex"), FAKE).unwrap();
+    fs::set_permissions(path.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Command::new(host)
+        .arg("--profile")
+        .arg(path)
+        .arg("--issue-chat")
+        .env("PATH", path)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ticket = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let h = Host { dir, child, ticket };
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","proof":h.ticket,"requested":{"engine":["workspace","chat","external_chat"]}}));
+    let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t = c.call(
+        json!({"op":"chat","project":p,"operation":{"action":"create","title":"standalone"}}),
+    )["thread"]
+        .clone();
+    let ack=c.call(json!({"op":"chat","project":p,"operation":{"action":"send_provider","target":{"provider":"codex","model":"test","effort":"low"},"text":"hello","history":false,"key":Uuid::new_v4(),"thread":t}}));
+    let first = c.call(json!({"op":"chat_watch","project":p,"thread":t,"after":ack["seq"]}));
+    assert_eq!(first["body"]["text"], "uno", "{first}");
+    assert_eq!(c.read()["body"]["text"], " dos");
+    assert_eq!(c.read()["body"]["kind"], "completed");
+    assert_eq!(c.read()["type"], "end");
+    let actual: Value =
+        serde_json::from_slice(&fs::read(h.dir.path().join("calls")).unwrap()).unwrap();
+    assert_eq!(
+        actual,
+        json!({"message":"hello","history":[],"sources":[],"files":[]})
+    );
+}

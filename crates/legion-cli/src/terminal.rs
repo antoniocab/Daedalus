@@ -2,7 +2,7 @@
 //! The grant is read separately from stdin and is never sent to the shell.
 use anyhow::{Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use legion_host::unix::Live;
+use legion_client::unix::Live;
 use legion_protocol::{
     Command, Reply,
     terminal::{CHUNK, TerminalOp},

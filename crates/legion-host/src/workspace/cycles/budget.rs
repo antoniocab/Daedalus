@@ -7,11 +7,11 @@ use legion::{
     cycle::Admission,
     quota::{Decision, Instance, Policy, Pool, Priority, Request, Window},
 };
-use legion_host::usage::{now, read};
 use legion_protocol::{
     providers::Probe,
     usage::{Snapshot, Source},
 };
+use legion_runtime::usage::{now, read};
 
 pub(super) struct Charge {
     binding: Uuid,
@@ -293,7 +293,7 @@ impl Workspace {
                 return Ok(());
             };
             let salt = self.with_store(|s| s.identity_salt())?;
-            let observed = legion_host::usage::codex_account(&salt).ok();
+            let observed = legion_runtime::usage::codex_account(&salt).ok();
             let updated = self.with_store(|s| {
                 select(s, w.project)?;
                 super::super::usage::record_account(s, observed.as_ref())

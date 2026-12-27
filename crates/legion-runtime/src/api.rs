@@ -257,7 +257,7 @@ impl Session {
         let lease = if config.local {
             let home =
                 env::home_dir().ok_or_else(|| anyhow!("No se encontró la carpeta personal"))?;
-            let file = crate::profile::open_lock(&home.join(".legion-local-api.lock"))?;
+            let file = legion_client::profile::open_lock(&home.join(".legion-local-api.lock"))?;
             match file.try_lock() {
                 Ok(()) => Some(file),
                 Err(fs::TryLockError::WouldBlock) => {

@@ -78,7 +78,7 @@ fn read_version(path: &Path) -> Option<String> {
 
 pub fn inspect(agent: Agent, probe: bool) -> Installation {
     let id = agent.adapter_id();
-    let path = legion_host::adapters::locate(agent.executable());
+    let path = crate::adapters::locate(agent.executable());
     let version = if probe {
         path.as_deref().and_then(read_version)
     } else {

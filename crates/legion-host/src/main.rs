@@ -7,6 +7,31 @@ mod server;
 mod workspace;
 #[cfg(unix)]
 fn main() -> anyhow::Result<()> {
+    // Workers are isolated processes with a private stdin channel. Dispatch
+    // before acquiring a lease so a child never opens its parent's catalog.
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    let second = args.next();
+    match (
+        first.as_deref().and_then(|a| a.to_str()),
+        second.as_deref().and_then(|a| a.to_str()),
+        args.next(),
+    ) {
+        (Some("cycle-worker"), None, None) if second.is_none() => {
+            return legion_runtime::cycle::worker();
+        }
+        (Some("chat-worker"), None, None) if second.is_none() => {
+            return legion_runtime::chat::worker();
+        }
+        (Some("providers"), Some(probe @ ("--installed" | "--versions")), None) => {
+            serde_json::to_writer(
+                std::io::stdout().lock(),
+                &legion_runtime::versions::inventory(probe == "--versions"),
+            )?;
+            return Ok(());
+        }
+        _ => {}
+    }
     match run() {
         Err(e)
             if e.downcast_ref::<legion_protocol::ErrorCode>()
@@ -92,7 +117,7 @@ fn run() -> anyhow::Result<()> {
         issue_publish: Vec<std::path::PathBuf>,
     }
     let args = Args::parse();
-    let Some(transport) = legion_host::unix::Local::bind(
+    let Some(transport) = legion_client::unix::Local::bind(
         &args.profile,
         args.db.as_deref().or(args.chat_db.as_deref()),
     )?

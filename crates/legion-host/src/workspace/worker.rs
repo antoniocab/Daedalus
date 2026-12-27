@@ -92,7 +92,7 @@ fn supervise(
     tick()?;
     let exe = std::env::current_exe()
         .map_err(|_| anyhow!("No se pudo localizar el ejecutable actual"))?;
-    let mut command = Command::new(exe.with_file_name("legion"));
+    let mut command = Command::new(exe);
     command
         .arg(mode)
         .stdin(Stdio::piped())

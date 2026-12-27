@@ -8,7 +8,8 @@ publish.workspace = true
 [dependencies]
 legion = { path = "../legion" }
 anyhow.workspace = true
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+legion-client = { path = "../legion-client" }
+legion-runtime = { path = "../legion-runtime" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

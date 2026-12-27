@@ -2,8 +2,8 @@
 use crate::{pilot, show};
 use anyhow::{Result, ensure};
 use legion::{Edge, Mode, Role, State, Store, Team, TextWorker};
-use legion_host::relay::{Adapter, Packet, Registry, Request, Step};
 use legion_protocol::providers::{BUILTIN, Tools};
+use legion_runtime::relay::{Adapter, Packet, Registry, Request, Step};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

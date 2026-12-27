@@ -1,9 +1,9 @@
 use crate::{Action, ModeCmd, effort, show, tools};
 use anyhow::{Context, Result, ensure};
 use legion::{Agent, Mode, Role, Store, Team, effort::Policy};
-use legion_host::profile::DatabaseLease;
+use legion_client::profile::DatabaseLease;
 #[cfg(unix)]
-use legion_host::unix::Live;
+use legion_client::unix::Live;
 #[cfg(unix)]
 use legion_protocol::{Command, Reply, project::SettingsOp};
 use std::path::Path;
@@ -100,7 +100,7 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                         .snapshot()?
                         .0
                         .context("Configura el proyecto con mode direct o mode team")?;
-                    return show(&legion_host::routing::plan(&mode)?);
+                    return show(&legion_runtime::routing::plan(&mode)?);
                 }
                 ModeCmd::Show => store.snapshot()?.0,
                 ModeCmd::Direct {
@@ -143,7 +143,7 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                 }),
             };
             if saving && let Some(m) = &mode {
-                legion_host::routing::validate(m)?;
+                legion_runtime::routing::validate(m)?;
                 store.set_mode(m)?;
             }
             if let Some(Mode::Team { team }) = &mode {

@@ -160,3 +160,47 @@ fn stale_effort_edit_cannot_overwrite_another_client() {
     assert_eq!(other.call(stale)["code"], "task_conflict");
     assert_eq!(other.call(get)["effort"], updated);
 }
+
+#[test]
+#[ignore = "Requiere la CLI y el socket local"]
+fn cli_and_protocol_share_project_contract() {
+    let h = host();
+    let mut c = client(&h, &["workspace", "memory"]);
+    let p = open(&mut c, h.dir.path());
+    let other = tempfile::tempdir().unwrap();
+    let q = open(&mut c, other.path());
+    let run = |args: &[&str]| cli::run(&h, args);
+    run(&["remember", "Daedalus", "uses", "Legion"]);
+    let recall = |project| {
+        memory(
+            project,
+            json!({"action":"recall","query":"Daedalus","limit":10,"hops":1,"bytes":2048}),
+        )
+    };
+    let facts = run(&["recall", "Daedalus"]);
+    assert_eq!(facts.as_array().unwrap().len(), 1);
+    assert_eq!(c.call(recall(p))["facts"], facts);
+    assert_eq!(c.call(recall(q))["facts"], json!([]));
+    let goal = run(&["goal", "add", "demo", "--key", "same"])["id"].clone();
+    let create = |objective: &str| json!({"op":"goal_create","project":p,"key":"same","objective":objective});
+    let duplicate = c.call(create("demo"));
+    assert_eq!(duplicate["goal"], goal);
+    assert_eq!(duplicate["duplicate"], true);
+    assert_eq!(c.call(create("other"))["code"], "task_conflict");
+    let conflict = cli::cli(&h)
+        .args(["goal", "add", "other", "--key", "same"])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("task_conflict"));
+    let cancelled = c.call(json!({"op":"goal_change","project":p,"goal":goal,"action":"cancel"}));
+    assert_eq!(cancelled["state"], "cancelled");
+    assert_eq!(run(&["goal", "list"])[0]["state"], cancelled["state"]);
+    assert_eq!(
+        run(&["history", &goal.to_string()])
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

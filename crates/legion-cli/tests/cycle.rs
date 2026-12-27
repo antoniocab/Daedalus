@@ -925,8 +925,11 @@ else:
         }
     }
     fn host(root: &Path, grants: &[&str]) -> Host {
-        let mut cmd =
-            Command::new(Path::new(env!("CARGO_BIN_EXE_legion")).with_file_name("legion-host"));
+        let host_path = Path::new(env!("CARGO_BIN_EXE_legion")).with_file_name("legion-host");
+        launch_host(root, grants, &host_path)
+    }
+    fn launch_host(root: &Path, grants: &[&str], path: &Path) -> Host {
+        let mut cmd = Command::new(path);
         cmd.arg("--profile")
             .arg(root.join("ipc"))
             .arg("--db")
@@ -1000,11 +1003,21 @@ else:
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fixture(root);
-        let h = host(
+        // The CLI drives the socket from outside this simulated installation.
+        let install = tempfile::tempdir().unwrap();
+        let executable = install.path().join("legion-host");
+        fs::copy(
+            Path::new(env!("CARGO_BIN_EXE_legion")).with_file_name("legion-host"),
+            &executable,
+        )
+        .unwrap();
+        assert!(!install.path().join("legion").exists());
+        let h = launch_host(
             root,
             &[
                 "run", "run", "approve", "apply", "approve", "apply", "apply", "apply",
             ],
+            &executable,
         );
         let t = &h.1;
         call(root, &t[0], RUN, true);
@@ -1079,7 +1092,7 @@ time.sleep(60)
         };
         let mut caps = Capabilities::default();
         caps.engine.insert(EngineCapability::Workspace);
-        let mut live = legion_host::unix::Live::open(
+        let mut live = legion_client::unix::Live::open(
             &root.join("test.sqlite3"),
             Some(&root.join("ipc")),
             root,

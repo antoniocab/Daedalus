@@ -1,89 +1,13 @@
 //! Claude Code's native Agent tool. Keep only routing metadata and the verified expression.
-use crate::{adapters, delegate, pilot, tools};
+use crate::{delegate, pilot};
 use anyhow::{Context, Result, bail, ensure};
 use legion::{Agent, Edge, Mode, NativeRoles, State, Store, TextWorker};
-use serde_json::Value;
-use std::{cell::RefCell, process::Command};
-
-#[derive(Default, Debug)]
-struct Trace {
-    main: String,
-    child: String,
-    call: String,
-    child_text: String,
-    answer: String,
-    finished: bool,
+use legion_runtime::native::{Trace, matches_model, validated_trace};
+use std::cell::RefCell;
+trait ClockTrace {
+    fn verify(&self, roles: &NativeRoles) -> Result<String>;
 }
-
-fn matches_model(actual: &str, wanted: &str) -> bool {
-    actual == wanted
-        || (matches!(wanted, "opus" | "sonnet" | "haiku" | "fable")
-            && actual.starts_with(&format!("claude-{wanted}-")))
-}
-
-impl Trace {
-    fn parse(raw: &str) -> Result<Self> {
-        let mut t = Self::default();
-        for line in raw.lines().filter(|s| !s.trim().is_empty()) {
-            let v: Value = serde_json::from_str(line).context("Evento de Claude inválido")?;
-            let parent = v["parent_tool_use_id"].as_str();
-            match v["type"].as_str() {
-                Some("assistant") => {
-                    let msg = &v["message"];
-                    let model = msg["model"].as_str().context("Falta el modelo")?;
-                    ensure!(
-                        model.len() < 128
-                            && model
-                                .bytes()
-                                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
-                        "Modelo no verificable"
-                    );
-                    let dest = if let Some(id) = parent {
-                        ensure!(
-                            !t.call.is_empty() && id == t.call,
-                            "Respuesta de otro subagente"
-                        );
-                        &mut t.child
-                    } else {
-                        &mut t.main
-                    };
-                    ensure!(
-                        dest.is_empty() || dest == model,
-                        "Cambio de modelo durante el piloto"
-                    );
-                    model.clone_into(dest);
-                    for block in msg["content"].as_array().context("Mensaje sin contenido")? {
-                        match block["type"].as_str() {
-                            Some("tool_use") => {
-                                ensure!(
-                                    parent.is_none()
-                                        && t.call.is_empty()
-                                        && block["name"] == "Agent"
-                                        && block["input"]["subagent_type"] == "legion-executor",
-                                    "Herramienta o destino no permitido"
-                                );
-                                t.call =
-                                    block["id"].as_str().context("Falta id del encargo")?.into();
-                            }
-                            Some("text") if parent.is_some() => t
-                                .child_text
-                                .push_str(block["text"].as_str().unwrap_or_default()),
-                            _ => {}
-                        }
-                    }
-                }
-                Some("result") if parent.is_none() => {
-                    t.finished = v["subtype"] == "success" && v["is_error"] == false;
-                    if !t.finished {
-                        return Err(adapters::failure(line));
-                    }
-                    t.answer = v["result"].as_str().unwrap_or_default().into();
-                }
-                _ => {}
-            }
-        }
-        Ok(t)
-    }
+impl ClockTrace for Trace {
     fn verify(&self, roles: &NativeRoles) -> Result<String> {
         ensure!(
             self.finished && matches_model(&self.main, &roles.model),
@@ -119,26 +43,15 @@ impl TextWorker for Native<'_> {
         self.roles.executor.as_deref().unwrap_or(&self.roles.model)
     }
     fn propose(&self, objective: &str, source: &str) -> Result<String> {
-        let mut command = restricted(self.roles)?;
         let instruction = if self.roles.executor.is_some() {
-            command.args([
-                "--tools",
-                "Agent",
-                "--allowedTools",
-                "Agent(legion-executor)",
-                "--max-turns",
-                "3",
-            ]);
             "Delega este ejercicio exactamente una vez mediante Agent en legion-executor en primer plano. No cambies el modelo ni el esfuerzo. Pásale el enunciado, la función y el formato de respuesta. Revisa y reproduce literalmente su expresión como respuesta final."
         } else {
-            command.args(["--tools", "", "--max-turns", "1"]);
             "Resuelve el ejercicio directamente y sin herramientas."
         };
         let prompt = format!(
             "{instruction}\nEjercicio de texto, sin editar archivos ni ejecutar comandos. {objective}. Devuelve solo la expresión JavaScript que sustituye al último String(resto), una llamada a padStart sobre String(resto) con ancho y carácter adecuados. Sin markdown ni explicaciones.\n{source}"
         );
-        let raw = adapters::invoke(command, &prompt, false)?;
-        let t = Trace::parse(&raw)?;
+        let t = validated_trace(self.roles, &prompt)?;
         (self.record)(&format!(
             "Principal observado · {} · llamada Agent · {} · ejecutor observado · {}",
             t.main,
@@ -204,71 +117,6 @@ pub fn run(store: &mut Store, key: &str, overrides: legion::effort::Levels) -> R
     }
     ensure!(goal.state == State::Review, "No se verificó la prueba");
     Ok(())
-}
-
-pub(crate) fn restricted(roles: &NativeRoles) -> Result<Command> {
-    let mut command = Command::new(legion_host::adapters::resolve(
-        "claude",
-        legion_protocol::providers::Role::Executor,
-        Some(&roles.model),
-    )?);
-    tools::configure_claude(&mut command, roles, true);
-    command.args([
-        "-p",
-        "--setting-sources",
-        "",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
-        "--strict-mcp-config",
-        "--disable-slash-commands",
-        "--no-session-persistence",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--forward-subagent-text",
-        "--permission-mode",
-        "dontAsk",
-    ]);
-
-    Ok(command)
-}
-
-pub(crate) fn exchange(
-    roles: &NativeRoles,
-    prompt: &str,
-) -> Result<(String, String, String, String)> {
-    let mut command = restricted(roles)?;
-    if roles.executor.is_some() {
-        command.args([
-            "--tools",
-            "Agent",
-            "--allowedTools",
-            "Agent(legion-executor)",
-            "--max-turns",
-            "3",
-        ]);
-    } else {
-        command.args(["--tools", "", "--max-turns", "1"]);
-    }
-    let raw = adapters::invoke(command, prompt, false)?;
-    let t = Trace::parse(&raw)?;
-    ensure!(
-        t.finished && matches_model(&t.main, &roles.model),
-        "No se confirmó el modelo principal"
-    );
-    match &roles.executor {
-        Some(worker) => ensure!(
-            !t.call.is_empty()
-                && matches_model(&t.child, worker)
-                && !t.child_text.trim().is_empty(),
-            "No se confirmó el ejecutor"
-        ),
-        None => ensure!(
-            t.call.is_empty() && t.child.is_empty(),
-            "Revisión con delegación inesperada"
-        ),
-    }
-    Ok((t.main, t.child, t.child_text, t.answer))
 }
 
 #[cfg(test)]

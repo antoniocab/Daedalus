@@ -507,8 +507,9 @@ dependencies = [
  "chacha20poly1305",
  "clap",
  "legion",
- "legion-host",
+ "legion-client",
  "legion-protocol",
+ "legion-runtime",
  "rustix",
  "serde",
  "serde_json",
@@ -516,6 +517,18 @@ dependencies = [
  "tempfile",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "legion-client"
+version = "0.1.0-dev"
+dependencies = [
+ "anyhow",
+ "legion-protocol",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]
@@ -535,8 +548,10 @@ dependencies = [
  "clap",
  "filedescriptor",
  "legion",
+ "legion-client",
  "legion-computer-use",
  "legion-protocol",
+ "legion-runtime",
  "portable-pty",
  "rusqlite",
  "rustix",
@@ -544,7 +559,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "ureq",
  "uuid",
 ]
 
@@ -555,6 +569,24 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "legion-runtime"
+version = "0.1.0-dev"
+dependencies = [
+ "anyhow",
+ "legion",
+ "legion-client",
+ "legion-protocol",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
  "uuid",
 ]
 

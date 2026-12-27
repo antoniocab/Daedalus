@@ -1,0 +1,22 @@
+[package]
+name = "legion-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+legion-protocol = { path = "../legion-protocol" }
+legion = { path = "../legion" }
+legion-client = { path = "../legion-client" }
+serde.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+rusqlite.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }

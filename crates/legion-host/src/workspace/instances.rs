@@ -58,7 +58,7 @@ impl Workspace {
                 })?;
                 let _guard = self.refreshing.try_lock().map_err(|_| E::ProfileBusy)?;
                 let observed =
-                    legion_host::usage::codex_account(&salt).map_err(|_| E::UnsupportedRole)?;
+                    legion_runtime::usage::codex_account(&salt).map_err(|_| E::UnsupportedRole)?;
                 self.authorized_root(root, project)?;
                 Some(observed)
             } else {
@@ -87,7 +87,7 @@ impl Workspace {
                         if let Some(name) = &config_profile {
                             ensure!(configured(&target.adapter, name), E::PermissionDenied);
                         }
-                        legion_host::adapters::inspect(&target)?;
+                        legion_runtime::adapters::inspect(&target)?;
                         store.register_account_instance(
                             &alias,
                             &target.adapter,
@@ -109,7 +109,7 @@ impl Workspace {
                 for b in store.bindings()? {
                     let (target, config_profile): (_, Option<String>) =
                         serde_json::from_str(&b.spec)?;
-                    let availability = legion_host::adapters::inspect(&target)?;
+                    let availability = legion_runtime::adapters::inspect(&target)?;
                     let mut reservation = None;
                     let state = match store.reservation(&b)? {
                         Some((true, key)) => {

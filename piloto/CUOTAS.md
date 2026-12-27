@@ -126,7 +126,7 @@ SQLite guarda la última lectura normalizada por referencia de perfil. Una cuent
 
 ```sh
 cargo build --workspace --locked
-cargo test --locked -p legion-host usage::
+cargo test --locked -p legion-runtime usage::
 cargo test --locked -p legion-host --test contracts -- usage:: --ignored
 ```
 

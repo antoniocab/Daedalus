@@ -1,7 +1,7 @@
+use crate::adapters::resolve;
 use anyhow::{Context, Result, bail, ensure};
 use legion::cycle::Failure;
 use legion::delegation::{Assignment, Coordinator, Worker};
-use legion_host::adapters::resolve;
 use legion_protocol::providers::Role;
 use serde_json::{Value, json};
 use std::{

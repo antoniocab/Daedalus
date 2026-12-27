@@ -118,13 +118,13 @@ fn fixed_cycles_check_both_roles_and_the_project_allowlist() {
             workers: vec!["codex".into()],
         },
     };
-    assert!(legion_host::check_cycle_roles(&mode, true, Some("codex")).is_ok());
+    assert!(legion_runtime::check_cycle_roles(&mode, true, Some("codex")).is_ok());
     assert_eq!(
-        legion_host::check_cycle_roles(&mode, true, Some("claude")),
+        legion_runtime::check_cycle_roles(&mode, true, Some("claude")),
         Err(E::PermissionDenied)
     );
     assert_eq!(
-        legion_host::check_cycle_roles(&mode, true, Some("opencode")),
+        legion_runtime::check_cycle_roles(&mode, true, Some("opencode")),
         Err(E::PermissionDenied)
     );
     assert_eq!(
@@ -244,13 +244,13 @@ fn passive_checks_fail_closed_before_discovery() {
             model: model.map(String::from),
             effort: effort.map(String::from),
         };
-        assert_eq!(legion_host::adapters::inspect(&q).unwrap_err(), expected);
+        assert_eq!(legion_runtime::adapters::inspect(&q).unwrap_err(), expected);
     }
 }
 
 #[test]
 fn team_selection_never_guesses_or_promotes_a_launcher() {
-    use legion_host::{
+    use legion_runtime::{
         check_cycle_roles,
         routing::{plan, validate},
     };

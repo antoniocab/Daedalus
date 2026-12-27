@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-mod adapters;
+use legion_runtime::inference as adapters;
 mod backup;
 mod cycle;
 mod delegate;
@@ -18,7 +18,7 @@ mod settings;
 mod terminal;
 mod thread;
 mod tools;
-mod versions;
+use legion_runtime::versions;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -75,12 +75,6 @@ enum Action {
     /// Hilos persistentes de Legion con historial local
     #[command(subcommand)]
     Thread(thread::Cmd),
-    #[cfg(unix)]
-    #[command(hide = true)]
-    CycleWorker,
-    #[cfg(unix)]
-    #[command(hide = true)]
-    ChatWorker,
     /// Consulta el proceso local sin abrir la base del proyecto ni invocar modelos
     #[cfg(unix)]
     Ipc {
@@ -323,7 +317,7 @@ enum GoalCmd {
     },
 }
 
-use legion_host::profile::{DatabaseLease, default_db};
+use legion_client::profile::{DatabaseLease, default_db};
 
 fn show(value: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
@@ -346,14 +340,6 @@ fn main() -> Result<()> {
         return relay_demo::run();
     }
     #[cfg(unix)]
-    if matches!(cli.command, Action::ChatWorker) {
-        return thread::provider::worker();
-    }
-    #[cfg(unix)]
-    if matches!(cli.command, Action::CycleWorker) {
-        return cycle::worker();
-    }
-    #[cfg(unix)]
     if let Action::Ipc {
         profile,
         check_stream,
@@ -363,7 +349,7 @@ fn main() -> Result<()> {
             Some(path) => path,
             None => default_db()?.with_file_name("ipc"),
         };
-        return show(&legion_host::unix::diagnose(
+        return show(&legion_client::unix::diagnose(
             &path,
             cli.db.as_deref(),
             check_stream,
@@ -401,20 +387,20 @@ fn main() -> Result<()> {
             };
             #[cfg(unix)]
             if let Some(p) = cli.host_profile.as_deref() {
-                return show(&legion_host::unix::check_provider(
+                return show(&legion_client::unix::check_provider(
                     p,
                     cli.db.as_deref(),
                     query,
                 )?);
             }
-            return show(&legion_host::adapters::inspect(&query)?);
+            return show(&legion_runtime::adapters::inspect(&query)?);
         }
         use legion_protocol::providers::BUILTIN;
         #[cfg(unix)]
         let remote = cli
             .host_profile
             .as_deref()
-            .map(|p| legion_host::unix::providers(p, cli.db.as_deref()))
+            .map(|p| legion_client::unix::providers(p, cli.db.as_deref()))
             .transpose()?;
         #[cfg(not(unix))]
         let remote: Option<legion_protocol::providers::Catalog> = None;
@@ -458,7 +444,7 @@ fn main() -> Result<()> {
         Some(p) => p,
         #[cfg(unix)]
         None if cli.host_profile.is_some() => {
-            legion_host::unix::selected_db(cli.host_profile.as_deref().unwrap(), None)?
+            legion_client::unix::selected_db(cli.host_profile.as_deref().unwrap(), None)?
         }
         None => default_db()?,
     };
@@ -510,9 +496,7 @@ fn main() -> Result<()> {
         | Action::Terminal { .. }
         | Action::Git(_)
         | Action::Files(_)
-        | Action::Ipc { .. }
-        | Action::CycleWorker
-        | Action::ChatWorker => {
+        | Action::Ipc { .. } => {
             unreachable!()
         }
         Action::Backup(_)
