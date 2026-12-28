@@ -750,3 +750,65 @@ echo "private"
         5
     );
 }
+
+#[cfg(unix)]
+#[test]
+#[ignore = "Unix process group signals outside the verification sandbox"]
+fn provider_descendants_stop_on_bad_chat_and_version_timeout() {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mock = dir.join("opencode");
+    fs::write(
+        &mock,
+        r#"#!/bin/sh
+root="$0"
+root=${root%/*}
+(
+    i=0
+    while [ ! -f "$root/released" ] && [ "$i" -lt 160 ]; do
+        /bin/sleep 0.05
+        i=$((i+1))
+    done
+    echo late > "$root/late"
+) </dev/null >/dev/null 2>&1 &
+echo ready > "$root/started"
+echo malformed
+exec /bin/sleep 9
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&mock, fs::Permissions::from_mode(0o700)).unwrap();
+    let thread = cli(dir).args(["thread", "new", "audit"]).output().unwrap();
+    let id: String = serde_json::from_slice(&thread.stdout).unwrap();
+    for version in [false, true] {
+        let mut sibling = Command::new("/bin/sleep").arg("12").spawn().unwrap();
+        let mut command = cli(dir);
+        command.env("PATH", dir);
+        if version {
+            command.args(["providers", "--versions"]);
+        } else {
+            command.args([
+                "thread",
+                "send",
+                &id,
+                "test",
+                "--provider",
+                "opencode",
+                "--model",
+                "opencode/mock",
+            ]);
+        }
+        let output = command.output().unwrap();
+        let alive = sibling.try_wait().unwrap().is_none();
+        let _ = sibling.kill();
+        sibling.wait().unwrap();
+        assert!(alive && dir.join("started").exists());
+        assert_eq!(output.status.success(), version);
+        fs::write(dir.join("released"), "").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!dir.join("late").exists(), "version={version}");
+        fs::remove_file(dir.join("released")).unwrap();
+        fs::remove_file(dir.join("started")).unwrap();
+    }
+}

@@ -48,41 +48,81 @@ fn read_output(mut file: File) -> Result<String> {
     Ok(output)
 }
 
-pub(crate) fn failure(raw: &str) -> anyhow::Error {
-    for line in raw.lines() {
+// A diagnostic can contain several responses. Only the last status is
+// authoritative, and its delay must come from its own contiguous headers.
+fn retry_after(lines: std::str::Lines<'_>) -> Option<u64> {
+    let mut delay = None;
+    for line in lines {
+        let Some((key, value)) = line.split_once(':') else {
+            break;
+        };
+        if key.is_empty() || key.bytes().any(|b| b.is_ascii_whitespace()) {
+            break;
+        }
+        if key.eq_ignore_ascii_case("retry-after") {
+            let value = value.trim();
+            if delay.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            delay = Some(value.parse().ok()?);
+        }
+    }
+    delay
+}
+
+fn response_status(raw: &str) -> Option<(u64, Option<u64>)> {
+    let mut status = None;
+    let mut lines = raw.lines();
+    while let Some(line) = lines.next() {
         let mut words = line.split_whitespace();
         if matches!(
             words.next(),
             Some("HTTP" | "HTTP/1.0" | "HTTP/1.1" | "HTTP/2" | "HTTP/3")
-        ) && words.next() == Some("429")
+        ) && let Some(code) = words
+            .next()
+            .filter(|s| s.len() == 3)
+            .and_then(|s| s.parse::<u64>().ok())
+            && (100..600).contains(&code)
         {
-            if let Some(delay) = raw.lines().find_map(|header| {
-                let (key, value) = header.split_once(':')?;
-                key.trim()
-                    .eq_ignore_ascii_case("retry-after")
-                    .then(|| value.trim().parse::<u64>().ok())
-                    .flatten()
-            }) {
-                return legion::cycle::Throttle(Some(delay)).into();
-            }
-            return Failure::Quota.into();
-        }
-        // OpenCode APIError events carry the response status separately from text.
-        if line.trim_start().starts_with('{')
+            status = Some((
+                code,
+                if code == 429 {
+                    retry_after(lines.clone())
+                } else {
+                    None
+                },
+            ));
+        } else if line.trim_start().starts_with('{')
             && let Ok(json) = serde_json::from_str::<Value>(line)
-            && [
+            && let Some(code) = [
                 "/statusCode",
                 "/error/statusCode",
                 "/error/data/statusCode",
                 "/response/status",
             ]
             .iter()
-            .any(|path| json.pointer(path).and_then(Value::as_u64) == Some(429))
+            .find_map(|path| {
+                json.pointer(path)?
+                    .as_u64()
+                    .filter(|n| (100..600).contains(n))
+            })
         {
-            return Failure::Quota.into();
+            status = Some((code, None));
         }
     }
-    if let Some(reason) = Failure::from_diagnostic(raw) {
+    status
+}
+
+pub(crate) fn failure(raw: &str) -> anyhow::Error {
+    let status = response_status(raw);
+    match status {
+        Some((429, Some(delay))) => return legion::cycle::Throttle(Some(delay)).into(),
+        Some((429, None)) => return Failure::Quota.into(),
+        _ => {}
+    }
+    if let Some(reason) = Failure::from_diagnostic(raw)
+        && (reason != Failure::Quota || status.is_none())
+    {
         return reason.into();
     }
     anyhow::anyhow!(fallback(raw))
@@ -135,7 +175,28 @@ pub(crate) const DENY_TOOLS: &str =
 #[cfg(unix)]
 mod process;
 #[cfg(unix)]
-pub(crate) use process::cancel_providers;
+pub(crate) use process::{Provider as ProviderProcess, cancel_providers};
+
+// Keep the direct-child fallback on platforms without Unix process groups.
+#[cfg(not(unix))]
+pub(crate) struct ProviderProcess(std::process::Child);
+#[cfg(not(unix))]
+impl ProviderProcess {
+    pub(crate) fn spawn(mut command: Command) -> std::io::Result<Self> {
+        command.spawn().map(Self)
+    }
+
+    pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.0.try_wait()
+    }
+}
+#[cfg(not(unix))]
+impl Drop for ProviderProcess {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
 
 pub(crate) fn invoke(command: Command, prompt: &str, opencode: bool) -> Result<String> {
     invoke_with_timeout(command, prompt, opencode, Duration::from_secs(120))
@@ -162,10 +223,7 @@ fn invoke_with_timeout(
         .stdin(input)
         .stdout(out.try_clone()?)
         .stderr(err.try_clone()?);
-    #[cfg(unix)]
-    let mut child = process::Provider::spawn(command).context("No se pudo iniciar la CLI")?;
-    #[cfg(not(unix))]
-    let mut child = command.spawn().context("No se pudo iniciar la CLI")?;
+    let mut child = ProviderProcess::spawn(command).context("No se pudo iniciar la CLI")?;
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
@@ -173,11 +231,6 @@ fn invoke_with_timeout(
         }
         let expired = start.elapsed() > timeout;
         if expired || out.metadata()?.len() > 2_097_152 || err.metadata()?.len() > 2_097_152 {
-            #[cfg(not(unix))]
-            {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
             if expired {
                 bail!(Failure::Timeout)
             }
@@ -189,7 +242,7 @@ fn invoke_with_timeout(
     let stdout = read_output(out)?;
     if !status.success() {
         let stderr = read_output(err).unwrap_or_default();
-        return Err(failure(&(stderr + "\n" + &stdout))).context(format!("CLI ({status})"));
+        return Err(failure(&(stderr + "\n\n" + &stdout))).context(format!("CLI ({status})"));
     }
     Ok(stdout)
 }
@@ -353,6 +406,7 @@ fn quota_needs_a_status_or_provider_signal() {
         "14290",
         "429",
         "HTTP 4290",
+        "HTTP 0429",
         "HTTP 500\nRetry-After: 429",
         r#"{"tokens":429}"#,
     ] {
@@ -435,4 +489,59 @@ fn provider_group_is_reaped_on_timeout_and_overflow() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn retry_after_belongs_to_the_final_response_headers() {
+    use legion::cycle::Throttle;
+    let err = failure(
+        "HTTP/1.1 503 Busy\r\nRetry-After: 90\r\n\r\nHTTP/2 429\r\nX-Id: a\r\nretry-after: 2",
+    );
+    assert_eq!(err.downcast_ref::<Throttle>().map(|t| t.0), Some(Some(2)));
+    for raw in [
+        "HTTP 503\nRetry-After: 8\nHTTP 429",
+        "HTTP 429\n\nRetry-After: 90",
+        "HTTP 429\nbody\nRetry-After: 90",
+        "HTTP 429\nRetry-After: +7",
+        "HTTP 429\nRetry-After: 7\nRetry-After: 9",
+    ] {
+        assert_eq!(
+            failure(raw).downcast_ref::<Failure>(),
+            Some(&Failure::Quota),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
+fn avoid_pausing_on_quota_chatter_or_superseded_errors() {
+    for raw in [
+        "quota check passed\ninvalid configuration",
+        "rate limit remaining: 42",
+        "usage limit check passed",
+        "HTTP 429\nRetry-After: 90\nHTTP 503",
+        "HTTP 401\n\nquota exceeded",
+        r#"{"error":{"statusCode":400,"message":"quota exceeded"}}"#,
+    ] {
+        let err = failure(raw);
+        assert!(
+            !err.is::<legion::cycle::Throttle>()
+                && err.downcast_ref::<Failure>() != Some(&Failure::Quota),
+            "{raw}"
+        );
+    }
+    for raw in [
+        "quota exceeded",
+        "insufficient_quota",
+        "rate_limit_error",
+        "rate limit reached",
+        "You've hit your usage limit",
+        "Too many requests",
+    ] {
+        assert_eq!(
+            failure(raw).downcast_ref::<Failure>(),
+            Some(&Failure::Quota),
+            "{raw}"
+        );
+    }
 }

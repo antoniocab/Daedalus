@@ -199,6 +199,8 @@ legion_chat watch "$id" --after 0
 
 Para otro proveedor cambia el par proveedor y modelo y utiliza un permiso nuevo. Para reconectar usa solo `watch` con el último cursor procesado. Para detener el turno desde otra conexión usa `stop ID --key UUID` con la clave del acuse de envío, distinta del permiso privado.
 
+En Unix, el chat y la consulta explícita de versiones ejecutan cada proveedor en un grupo de procesos privado. Legion cierra el grupo cuando termina la operación, también al recibir una salida inválida o agotar el tiempo. En el chat alojado, el proceso auxiliar vigila la conexión con el host para cerrar el grupo si se cancela el turno o cae el host. Esto cubre los descendientes que permanecen en el grupo. La desconexión de la interfaz permite seguir el turno desde otro cliente.
+
 **Contexto.** El modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. Omite las herramientas, turnos incompletos, archivos y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
 
 **Validación sin cuota.** Tras `cargo build --workspace --locked`, ejecuta `cargo test --locked -p legion-host --test contracts providers:: -- --ignored`. Los ejecutables de prueba se crean en un directorio temporal.

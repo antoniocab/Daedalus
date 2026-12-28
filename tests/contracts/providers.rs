@@ -9,6 +9,10 @@ args=sys.argv[1:]
 def arg(k):return args[args.index(k)+1]
 def emit(**event): print(json.dumps(event),flush=True)
 prompt=json.loads(sys.stdin.read().split('\n',1)[1])
+if prompt['message'] in ('silent','crash'):
+ import subprocess
+ subprocess.Popen(['/bin/sh','-c','/bin/sleep 1; echo late > "$1"', 'child', str(exe.parent/'late-child')],
+                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
 assert not (pathlib.Path.cwd()/'secret.md').exists()
 if prompt['message']=='block':
@@ -230,6 +234,7 @@ fn errors_are_private_and_silent_workers_cancel() {
     );
     std::thread::sleep(Duration::from_millis(3200));
     assert!(!h.dir.path().join("leaked").exists());
+    assert!(!h.dir.path().join("late-child").exists());
     assert_eq!(
         run(&h, &["resume", t], None, true)["events"][3]["body"]["kind"],
         "cancelled"
@@ -356,6 +361,7 @@ fn host_crash_preserves_external_delta_kills_worker_and_deduplicates() {
     assert_eq!(prompt["history"], json!([]));
     std::thread::sleep(Duration::from_millis(2100));
     assert!(!h.dir.path().join("orphan").exists());
+    assert!(!h.dir.path().join("late-child").exists());
     h.restart();
     let all = run(&h, &["resume", t], None, true);
     assert_eq!(all["last_seq"], 7);

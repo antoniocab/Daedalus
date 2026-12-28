@@ -41,14 +41,14 @@ fn parse(line: &str) -> Option<&str> {
 fn read_version(path: &Path) -> Option<String> {
     let dir = legion::local::scratch().ok()?;
     let mut output = tempfile::tempfile().ok()?;
-    let mut child = Command::new(path)
+    let mut command = Command::new(path);
+    command
         .arg("--version")
         .current_dir(dir.path())
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .stdout(output.try_clone().ok()?)
-        .spawn()
-        .ok()?;
+        .stdout(output.try_clone().ok()?);
+    let mut child = crate::inference::ProviderProcess::spawn(command).ok()?;
     let start = Instant::now();
     loop {
         match child.try_wait() {
@@ -60,11 +60,7 @@ fn read_version(path: &Path) -> Option<String> {
             {
                 std::thread::sleep(Duration::from_millis(30))
             }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+            _ => return None,
         }
     }
     output.rewind().ok()?;

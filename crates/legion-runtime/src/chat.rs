@@ -184,51 +184,44 @@ pub fn stream(
             cmd
         }
     };
-    let mut child = command
+    command
         .current_dir(dir.path())
         .stdin(input)
         .stdout(out.as_file().try_clone()?)
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let result = (|| -> Result<()> {
-        let start = Instant::now();
-        let mut stream = Events::default();
-        let mut buf = vec![];
-        loop {
-            emit("")?; // cancellation check even when the provider is quiet
-            let status = child.try_wait()?;
-            ensure!(
-                start.elapsed() < Duration::from_secs(120)
-                    && out.as_file().metadata()?.len() <= 4_194_304,
-                "Límite de tiempo o salida"
-            );
-            (&mut reader).take(4_194_305).read_to_end(&mut buf)?;
-            let mut used = 0;
-            for line in buf.split_inclusive(|b| *b == b'\n') {
-                if status.is_none() && !line.ends_with(b"\n") {
-                    break;
-                }
-                if !line.iter().all(u8::is_ascii_whitespace) {
-                    stream.event(target.provider, line, emit)?;
-                }
-                used += line.len();
+        .stderr(std::process::Stdio::null());
+    let mut child = crate::inference::ProviderProcess::spawn(command)?;
+    let start = Instant::now();
+    let mut stream = Events::default();
+    let mut buf = vec![];
+    loop {
+        emit("")?; // cancellation check even when the provider is quiet
+        let status = child.try_wait()?;
+        ensure!(
+            start.elapsed() < Duration::from_secs(120)
+                && out.as_file().metadata()?.len() <= 4_194_304,
+            "Límite de tiempo o salida"
+        );
+        (&mut reader).take(4_194_305).read_to_end(&mut buf)?;
+        let mut used = 0;
+        for line in buf.split_inclusive(|b| *b == b'\n') {
+            if status.is_none() && !line.ends_with(b"\n") {
+                break;
             }
-            buf.drain(..used);
-            if let Some(status) = status {
-                ensure!(
-                    status.success() && stream.complete(target.provider),
-                    "El proveedor terminó sin confirmar el resultado"
-                );
-                return Ok(());
+            if !line.iter().all(u8::is_ascii_whitespace) {
+                stream.event(target.provider, line, emit)?;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            used += line.len();
         }
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
+        buf.drain(..used);
+        if let Some(status) = status {
+            ensure!(
+                status.success() && stream.complete(target.provider),
+                "El proveedor terminó sin confirmar el resultado"
+            );
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    result
 }
 
 #[cfg(unix)]
@@ -246,7 +239,8 @@ pub fn worker() -> Result<()> {
         let mut input = String::new();
         io::stdin().lock().take(262144).read_line(&mut input)?;
         ensure!(input.ends_with('\n'), "Entrada incompleta");
-        legion_client::unix::watch_owner()?;
+        // Providers have their own process groups. Stop them before exiting on host EOF.
+        let _owner = legion_client::unix::watch_barrier_with(crate::inference::cancel_providers)?;
         let (target, prompt): (Target, String) = serde_json::from_str(&input)?;
         ensure!(prompt.len() <= 32768, "Entrada excesiva");
         let mut total = 0;

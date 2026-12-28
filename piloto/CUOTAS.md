@@ -194,6 +194,8 @@ Antes de planificar, implementar, diagnosticar, corregir o revisar, Legion compr
 
 Un HTTP 429 con `Retry-After` en segundos impone una espera compartida por perfil. Se permite un reintento automático por objetivo dentro del presupuesto. Un segundo rechazo o un límite sin plazo confirmado requiere intervención. Usa `/goal pause ID` para mantener la pausa, `/goal resume ID` para volver a comprobar la cuota o `/goal clear ID` para cancelar. Solicita un permiso de ejecución por operación.
 
+Si una CLI encadena varias respuestas, Legion usa el último estado HTTP o JSON reconocido. En una respuesta HTTP solo acepta un `Retry-After` numérico en las cabeceras de ese mismo 429. Si el primer intento devuelve 503 con 90 segundos y el último devuelve 429 con 2 segundos, toma 2. Una fecha, un valor duplicado o una línea en el cuerpo no autorizan un reintento automático. Sin estado estructurado, los mensajes explícitos de límite agotado permiten detectar la cuota. Una comprobación satisfactoria como `quota check passed` no activa una pausa.
+
 Puedes desconectar el cliente. Si reinicias el host, conserva el perfil, la ruta autorizada y la configuración del proyecto. Legion comprueba la base de trabajo antes de retomar la etapa guardada. Dentro de cada objetivo gestionado las subtareas se ejecutan en serie, incluso en modo adaptativo. La aprobación final sigue siendo manual. El chat y los ciclos fijos quedan fuera.
 
 ### Prueba sin credenciales ni modelos

@@ -15,13 +15,13 @@ pub(crate) fn cancel_providers() {
     }
 }
 
-pub(super) struct Provider {
+pub(crate) struct Provider {
     child: Child,
     group: Pid,
     done: bool,
 }
 impl Provider {
-    pub(super) fn spawn(mut command: Command) -> io::Result<Self> {
+    pub(crate) fn spawn(mut command: Command) -> io::Result<Self> {
         let mut active = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
         let groups = active
             .as_mut()
@@ -36,7 +36,7 @@ impl Provider {
         })
     }
 
-    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         // Keep the leader waitable until group cleanup to prevent PID reuse.
         if waitid(
             rustix::process::WaitId::Pid(self.group),

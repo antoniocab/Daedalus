@@ -728,8 +728,10 @@ En macOS arm64 pasaron formato, Clippy, 276 pruebas y los cuatro pilotos con cin
 
 #### D-024.8 · Procesos y detección de cuotas
 
-- [ ] Unificar el cierre de procesos propios y sus descendientes ante cancelación, respuesta inválida y tiempo agotado en chat y consulta de versiones. Verificar que ningún hijo escribe tras el cierre y que los procesos independientes siguen activos.
-- [ ] Asociar `Retry-After` al bloque HTTP correspondiente. Probar un 503 seguido de un 429 con esperas distintas, un 429 sin cabecera y un diagnóstico de configuración que menciona una comprobación de cuota satisfactoria.
+- [x] Unificar el cierre de procesos propios y sus descendientes ante cancelación, respuesta inválida y tiempo agotado en chat y consulta de versiones. Verificar que ningún hijo escribe tras el cierre y que los procesos independientes siguen activos.
+- [x] Asociar `Retry-After` al bloque HTTP correspondiente. Probar un 503 seguido de un 429 con esperas distintas, un 429 sin cabecera y un diagnóstico de configuración que menciona una comprobación de cuota satisfactoria.
+
+Validado en macOS arm64 con proveedores simulados. Pasaron 279 pruebas incluidas las de grupos Unix, Clippy, formato, compilación y los cuatro pilotos con cinco rondas de carga. El chat y la consulta de versiones comparten la gestión de procesos de los ciclos. Véanse [cierre de proveedores](piloto/IPC.md) y [pausa y recuperación](piloto/CUOTAS.md#pausa-y-recuperación).
 
 #### D-024.9 · Adjuntos del chat y aceptación definitiva
 

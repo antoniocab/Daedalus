@@ -35,7 +35,7 @@ elif msg.startswith('Implementa') or msg.startswith('Corrige'):
   record('429')
   (p/'limited').touch()
   (p/'blocked').touch()
-  print('HTTP 429\nRetry-After: 2',file=sys.stderr)
+  print('HTTP/1.1 503 Busy\nRetry-After: 90\n\nHTTP/2 429\nRetry-After: 2',file=sys.stderr)
   sys.exit(1)
  repair=msg.startswith('Corrige')
  record('repair' if repair else 'implement')
