@@ -31,6 +31,29 @@ impl Drop for Guard {
     }
 }
 
+// stdin closes before this guard. Allow the worker's EOF watcher to stop
+// private provider groups, then enforce the original group kill and reap.
+struct WorkerGuard(Guard);
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        use rustix::process::{WaitIdOptions as W, waitid};
+        if let Some(pid) = self.0.0.as_ref().and_then(|c| Pid::from_raw(c.id() as i32)) {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(300)
+                && matches!(
+                    waitid(
+                        rustix::process::WaitId::Pid(pid),
+                        W::EXITED | W::NOWAIT | W::NOHANG
+                    ),
+                    Ok(None)
+                )
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
 fn read_event(reader: &mut impl BufRead) -> anyhow::Result<WorkerEvent> {
     let mut line = Vec::new();
     reader
@@ -121,7 +144,8 @@ fn supervise(
     let child = command
         .spawn()
         .map_err(|_| anyhow!("No se pudo iniciar el worker"))?;
-    let mut guard = Guard(Some(child));
+    let mut worker = WorkerGuard(Guard(Some(child)));
+    let guard = &mut worker.0;
     let child = guard.0.as_mut().expect("proceso recién creado");
     let mut stdin = child
         .stdin

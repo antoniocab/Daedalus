@@ -59,3 +59,33 @@ Se calibró el observador con un puerto local por simulador. En la prueba real s
 Se agruparon los procesos por parentesco con `ps` y se muestrearon los sockets TCP y UDP con `lsof` durante el turno y unos 650 ms después. Las direcciones se contrastaron con resoluciones DNS antes y después del ensayo. Los dominios son atribuciones probables, ya que varios servicios pueden compartir una dirección. No se interceptó TLS. Una muestra puede omitir conexiones breves y no cubre envíos diferidos fuera de la ventana. El recuento corresponde a turnos de Legion, sin visibilidad de eventuales reintentos internos o peticiones auxiliares de cada cliente. No se midió el saldo facturado.
 
 La aceptación local de D-024 queda cerrada con estas limitaciones. La segunda auditoría independiente D-024.1 sigue pendiente.
+
+## D-024.5 · Carga y reposo con dos tamaños de catálogo
+
+Se ejecutaron dos series consecutivas en macOS arm64 con el motor de D-024.5 sobre `a69f721`, en modo release. Cada serie usó su propio host, base temporal, dos proyectos y tres adaptadores simulados. La primera empezó con 20.000 hechos y leyó una clave distinta del grafo por ronda. La segunda empezó vacía. [Comandos y método](README.md).
+
+| Ronda | RSS con 20.000 hechos (KiB) | SQLite (KiB) | RSS sin precarga (KiB) | SQLite (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 6480 | 6916 | 7232 | 204 |
+| 1 | 10544 | 6932 | 8448 | 212 |
+| 5 | 10992 | 6988 | 8768 | 280 |
+| 10 | 11120 | 7084 | 9040 | 372 |
+| 20 | 11184 | 7224 | 9264 | 524 |
+| 30 | 11200 | 7384 | 9472 | 672 |
+| 40 | 11216 | 7560 | 9712 | 840 |
+| 45 | 11216 | 7660 | 9824 | 912 |
+| 50 | 11216 | 7724 | 9952 | 1004 |
+| 100 lecturas | 11216 | 7724 | 9952 | 1004 |
+
+En cada serie se aplicaron 50 propuestas, se rechazaron 49 y se canceló una. En los 102 puntos de reposo y tras las dos tandas de cien lecturas quedó un proceso con nueve descriptores. No sobrevivió ningún PID observado al cierre de su serie. Ambas bases superaron los controles de integridad y claves externas. Los registros de errores quedaron vacíos.
+
+| Serie | Segundos | Muestras | Pico RSS del árbol (KiB) | Máximo de procesos | Máximo de descriptores |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 20000 hechos iniciales | 123.35 | 478 | 328096 | 13 | 108 |
+| 0 hechos iniciales | 122.24 | 481 | 408736 | 13 | 87 |
+
+En la serie con precarga, el cambio de RSS en reposo entre las rondas 10 y 50 fue de +96 KiB y durante las cien lecturas finales fue de +0 KiB. En la serie sin precarga, el cambio de RSS en reposo entre las rondas 10 y 50 fue de +912 KiB y durante las cien lecturas finales fue de +0 KiB. La diferencia entre series puede incluir el efecto de las consultas al grafo, las cachés y el asignador. No se midieron las asignaciones retenidas. Estos datos no identifican una causa ni permiten descartar una fuga en sesiones más largas.
+
+### Repetición con la corrección final del chat
+
+Tras corregir la creación de directorios al recuperar conversaciones IPC, se recompiló el motor y se repitieron 50 rondas con 20.000 hechos. La memoria residente en reposo pasó de 11040 KiB en la ronda 10 a 11088 KiB en la ronda 50 y quedó en 11088 KiB tras cien lecturas. El host volvió a un proceso y nueve descriptores en cada reposo. Se recogieron 476 muestras en 121.46 segundos. Las tres series suman 150 rondas y 300 objetivos.

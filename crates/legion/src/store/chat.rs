@@ -3,7 +3,8 @@ use super::{Connection, Store, TransactionBehavior, params};
 use anyhow::{Context, Result, ensure};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use std::fs::{File, OpenOptions};
+mod locks;
+pub use locks::Writer;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -255,7 +256,9 @@ impl Store {
     }
     /// Called once under the profile lease before accepting work from any project.
     pub fn recover_chats(&mut self) -> Result<usize> {
-        let tx = self.db.transaction()?;
+        #[cfg(unix)]
+        let _ = self.prune_chat_locks();
+        let tx = self.db.unchecked_transaction()?;
         let rows = {
             let mut q=tx.prepare("SELECT project,id FROM chat_sessions s WHERE
              (SELECT json_extract(body,'$.kind') FROM chat_events WHERE project=s.project AND session=s.id
@@ -263,11 +266,27 @@ impl Store {
             q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };
-        for (project, id) in &rows {
-            append(&tx, project, id.parse()?, &Body::Interrupted)?;
+        let mut recovered = 0;
+        for (project, id) in rows {
+            let id = id.parse()?;
+            // The profile lease already excludes new CLI writers. IPC-only
+            // sessions have no sidecar and recovery must not create one.
+            let _guard = match self.chat_lock(&project, id, false) {
+                Ok(None) => continue,
+                Ok(guard) => guard,
+                Err(e)
+                    if e.downcast_ref::<std::io::Error>()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    None
+                }
+                Err(e) => return Err(e),
+            };
+            append(&tx, &project, id, &Body::Interrupted)?;
+            recovered += 1;
         }
         tx.commit()?;
-        Ok(rows.len())
+        Ok(recovered)
     }
     pub fn active_request(&self, id: Uuid) -> Result<Option<Uuid>> {
         if !self.responding(id)? {
@@ -409,24 +428,10 @@ impl Store {
         Ok(())
     }
     // A crashed CLI releases this advisory lock. Never replay an unfinished request.
-    pub fn writer(&mut self, id: Uuid) -> Result<Option<File>> {
-        let path = std::path::Path::new(self.db.path().context("Base sin ruta")?);
-        let folder = path
-            .parent()
-            .context("Sin directorio")?
-            .join(".legion/chat");
-        std::fs::create_dir_all(&folder)?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(folder.join(format!("{}-{id}.lock", self.project)))?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
-            Err(e) => return Err(e.into()),
-        }
+    pub fn writer(&mut self, id: Uuid) -> Result<Option<Writer>> {
+        let Some(file) = self.chat_lock(&self.project, id, true)? else {
+            return Ok(None);
+        };
         if self.responding(id)? {
             self.chat_append(id, &Body::Interrupted)?;
         }
@@ -456,7 +461,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn user(key: Uuid) -> Body {
+    pub(super) fn user(key: Uuid) -> Body {
         Body::User {
             request: key,
             provider: "cabra".into(),

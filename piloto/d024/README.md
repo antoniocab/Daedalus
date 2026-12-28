@@ -14,10 +14,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast -- --include-ignored --test-threads=1
 cargo build --release --locked -p legion-host -p legion-cli
 python3 piloto/d024/run.py --rounds 50
+python3 piloto/d024/run.py --rounds 50 --facts 20000
 python3 piloto/d024/run.py --rounds 2 --interactive
 ```
 
 El modo interactivo muestra los dos parches de la primera ronda. Escribir `yes` autoriza aplicar A y rechazar B solo en los proyectos temporales. Cualquier otra respuesta interrumpe el ensayo antes de modificar las fuentes. El resto de rondas automatiza las decisiones para medir la repetibilidad. La carpeta se descarta al terminar.
+
+Con `--facts 20000` el piloto prepara veinte mil hechos sintéticos para A en el catálogo temporal antes de iniciar el host. Consulta una clave diferente por IPC en cada ronda y comprueba su contenido. La ejecución predeterminada empieza con una base vacía. Para comparar, usa el mismo binario y ejecuta las series por separado. La segunda carga incluye consultas al grafo, por lo que la diferencia entre series puede tener varias causas.
 
 ## Qué debe cumplirse
 
@@ -45,3 +48,9 @@ El muestreo de ps suma la memoria residente, el porcentaje de CPU indicado por m
 El bloqueo de IP se calibra con nc en loopback y se aplica a los adaptadores simulados. La verificación de Rust conserva su propio sandbox sin acceso a red. macOS rechazó anidar ese sandbox en otro aplicado al host. En el recorrido completo, el control del host se limita a muestras de sockets. El contrato separado [D-021.6](../ACEPTACION.md) ejecuta el host con bloqueo de conexiones y un receptor local de control. Estos ensayos no permiten descartar conexiones muy breves entre muestras ni describir el tráfico de proveedores reales.
 
 La revisión del código distingue las llamadas del [adaptador de API](../../crates/legion-runtime/src/api.rs), la [consulta de cuota de OpenCode Go](../../crates/legion-runtime/src/usage.rs) y las [publicaciones de Git](../../crates/legion-host/src/workspace/git/change.rs). Ninguna de esas operaciones se solicita durante el ensayo de carga. La [prueba con cuentas reales](RESULTADOS.md#trafico-real) se hizo aparte con autorización explícita. Los comandos de este documento solo ejecutan los simuladores. Repetir la prueba real consume cuota.
+
+## Regresiones D-024.5
+
+- `locks_are_bounded_and_recovery_respects_a_live_writer` comprueba el cierre de escritores tras retirar hilos, la exclusión durante un turno y la recuperación posterior. En Unix se elimina el nombre del archivo vacío mientras el escritor conserva el bloqueo. Se comprueba que la ruta todavía corresponde al mismo dispositivo e inodo. Al recuperar el catálogo se intenta limpiar los bloqueos residuales de proyectos conocidos.
+- `quota_needs_a_status_or_provider_signal` distingue un estado HTTP 429 o un error estructurado de un identificador o recuento en texto. Los avisos de límite del proveedor siguen clasificándose por su diagnóstico y se conserva la espera de `Retry-After` expresada en segundos.
+- `provider_group_is_reaped_on_timeout_and_overflow` usa una CLI local con un proceso hijo. `branches_auto_cancel_both_children` y `branches_timeout_stops_both_children` comprueban también los descendientes de dos ejecutores simultáneos. En Unix, cada invocación de inferencia utiliza un grupo privado. El host da al trabajador hasta 300 ms para cerrar esos grupos al perder el canal de control antes de forzar su terminación. Un proceso que abandone explícitamente el grupo queda fuera de esta garantía.

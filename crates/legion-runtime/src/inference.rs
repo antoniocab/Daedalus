@@ -49,28 +49,41 @@ fn read_output(mut file: File) -> Result<String> {
 }
 
 pub(crate) fn failure(raw: &str) -> anyhow::Error {
-    if raw.lines().any(|line| {
-        matches!(
-            line.split_whitespace()
-                .take(2)
-                .collect::<Vec<_>>()
-                .as_slice(),
-            ["HTTP" | "HTTP/1.1" | "HTTP/2" | "HTTP/3", "429"]
-        )
-    }) && let Some(delay) = raw.lines().find_map(|line| {
-        let (key, value) = line.trim().split_once(':')?;
-        if !key.eq_ignore_ascii_case("retry-after") {
-            return None;
+    for line in raw.lines() {
+        let mut words = line.split_whitespace();
+        if matches!(
+            words.next(),
+            Some("HTTP" | "HTTP/1.0" | "HTTP/1.1" | "HTTP/2" | "HTTP/3")
+        ) && words.next() == Some("429")
+        {
+            if let Some(delay) = raw.lines().find_map(|header| {
+                let (key, value) = header.split_once(':')?;
+                key.trim()
+                    .eq_ignore_ascii_case("retry-after")
+                    .then(|| value.trim().parse::<u64>().ok())
+                    .flatten()
+            }) {
+                return legion::cycle::Throttle(Some(delay)).into();
+            }
+            return Failure::Quota.into();
         }
-        value.trim().parse::<u64>().ok()
-    }) {
-        return legion::cycle::Throttle(Some(delay)).into();
+        // OpenCode APIError events carry the response status separately from text.
+        if line.trim_start().starts_with('{')
+            && let Ok(json) = serde_json::from_str::<Value>(line)
+            && [
+                "/statusCode",
+                "/error/statusCode",
+                "/error/data/statusCode",
+                "/response/status",
+            ]
+            .iter()
+            .any(|path| json.pointer(path).and_then(Value::as_u64) == Some(429))
+        {
+            return Failure::Quota.into();
+        }
     }
     if let Some(reason) = Failure::from_diagnostic(raw) {
         return reason.into();
-    }
-    if raw.split(|c: char| !c.is_ascii_digit()).any(|n| n == "429") {
-        return Failure::Quota.into();
     }
     anyhow::anyhow!(fallback(raw))
 }
@@ -119,7 +132,21 @@ fn fallback(raw: &str) -> &'static str {
 
 pub(crate) const DENY_TOOLS: &str =
     r#"{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}"#;
-pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Result<String> {
+#[cfg(unix)]
+mod process;
+#[cfg(unix)]
+pub(crate) use process::cancel_providers;
+
+pub(crate) fn invoke(command: Command, prompt: &str, opencode: bool) -> Result<String> {
+    invoke_with_timeout(command, prompt, opencode, Duration::from_secs(120))
+}
+
+fn invoke_with_timeout(
+    mut command: Command,
+    prompt: &str,
+    opencode: bool,
+    timeout: Duration,
+) -> Result<String> {
     let temp = legion::local::scratch()?;
     if opencode {
         // OpenCode 2.x permissions. This config exists only in the temporary location.
@@ -130,22 +157,27 @@ pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Resu
     input.rewind()?;
     let out = tempfile::tempfile()?;
     let err = tempfile::tempfile()?;
-    let mut child = command
+    command
         .current_dir(temp.path())
         .stdin(input)
         .stdout(out.try_clone()?)
-        .stderr(err.try_clone()?)
-        .spawn()
-        .context("No se pudo iniciar la CLI")?;
+        .stderr(err.try_clone()?);
+    #[cfg(unix)]
+    let mut child = process::Provider::spawn(command).context("No se pudo iniciar la CLI")?;
+    #[cfg(not(unix))]
+    let mut child = command.spawn().context("No se pudo iniciar la CLI")?;
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        let expired = start.elapsed() > Duration::from_secs(120);
+        let expired = start.elapsed() > timeout;
         if expired || out.metadata()?.len() > 2_097_152 || err.metadata()?.len() > 2_097_152 {
-            let _ = child.kill();
-            let _ = child.wait();
+            #[cfg(not(unix))]
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
             if expired {
                 bail!(Failure::Timeout)
             }
@@ -153,10 +185,11 @@ pub(crate) fn invoke(mut command: Command, prompt: &str, opencode: bool) -> Resu
         }
         thread::sleep(Duration::from_millis(100));
     };
+    drop(child);
     let stdout = read_output(out)?;
     if !status.success() {
         let stderr = read_output(err).unwrap_or_default();
-        return Err(failure(&(stderr + &stdout))).context(format!("CLI ({status})"));
+        return Err(failure(&(stderr + "\n" + &stdout))).context(format!("CLI ({status})"));
     }
     Ok(stdout)
 }
@@ -310,4 +343,96 @@ fn classify_cli_errors_without_echoing_provider_output() {
             .downcast_ref::<Failure>()
             .is_none()
     );
+}
+
+#[test]
+fn quota_needs_a_status_or_provider_signal() {
+    for raw in [
+        "429 tokens",
+        "id 429",
+        "14290",
+        "429",
+        "HTTP 4290",
+        "HTTP 500\nRetry-After: 429",
+        r#"{"tokens":429}"#,
+    ] {
+        let err = failure(&format!("{raw} PRIVATE"));
+        assert!(
+            !err.is::<legion::cycle::Throttle>() && !err.is::<Failure>(),
+            "{raw}"
+        );
+        assert!(!err.to_string().contains("PRIVATE"));
+    }
+    for raw in [
+        "HTTP/1.1 429",
+        "HTTP/2 429",
+        r#"{"error":{"data":{"statusCode":429}}}"#,
+    ] {
+        assert_eq!(
+            failure(raw).downcast_ref::<Failure>(),
+            Some(&Failure::Quota)
+        );
+    }
+    assert_eq!(
+        failure("HTTP 429\r\nRetry-After: 7")
+            .downcast_ref::<legion::cycle::Throttle>()
+            .unwrap()
+            .0,
+        Some(7)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "Unix processes outside the verification sandbox"]
+fn provider_group_is_reaped_on_timeout_and_overflow() -> Result<()> {
+    use rustix::process::{Pid, test_kill_process};
+    for overflow in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("pids");
+        let mut command = Command::new("/bin/sh");
+        command
+            .arg("-c")
+            .arg(
+                r#"
+            /bin/sleep 45 &
+            echo "$$ $!" > "$1"
+            if [ "$2" = yes ]; then /bin/dd if=/dev/zero bs=1048576 count=3; fi
+            wait
+        "#,
+            )
+            .arg("fake")
+            .arg(&path)
+            .arg(if overflow { "yes" } else { "no" });
+        let error = invoke_with_timeout(
+            command,
+            "",
+            false,
+            Duration::from_secs(if overflow { 5 } else { 1 }),
+        )
+        .unwrap_err();
+        if overflow {
+            assert!(error.to_string().contains("salida excedido"), "{error:#}");
+        } else {
+            assert_eq!(
+                error.downcast_ref::<Failure>(),
+                Some(&Failure::Timeout),
+                "{error:#}"
+            );
+        }
+        let pids = fs::read_to_string(path)?;
+        assert_eq!(pids.split_whitespace().count(), 2);
+        for id in pids.split_whitespace() {
+            let pid = Pid::from_raw(id.parse()?).unwrap();
+            let start = Instant::now();
+            while test_kill_process(pid) != Err(rustix::io::Errno::SRCH) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(2),
+                    "pid {id} sigue vivo"
+                );
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+    Ok(())
 }

@@ -708,10 +708,10 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 
 #### D-024.5 · Operación prolongada y proveedores
 
-- [ ] AUD-007. Limpiar bloqueos de chats retirados sin interferir con escritores activos.
-- [ ] AUD-008. Distinguir una respuesta HTTP de cuota de un número 429 en texto ordinario.
-- [ ] AUD-009. Probar la terminación de los descendientes de un proveedor simulado al vencer el plazo y evitar huérfanos.
-- [ ] AUD-010. Medir memoria residente, descriptores y procesos durante varias series de carga y reposo. Atribuir el crecimiento observado o documentar la incertidumbre sin asumir una fuga.
+- [x] AUD-007. Limpiar los bloqueos de chat en Unix al terminar de escribir y recuperar los residuales sin interrumpir turnos activos.
+- [x] AUD-008. Distinguir HTTP 429 y estados estructurados de cantidades o identificadores en texto. Verificar el tratamiento de `Retry-After`.
+- [x] AUD-009. Probar en Unix la terminación de los descendientes del grupo del proveedor al vencer el plazo, exceder la salida o cancelar el ciclo. Ver [cobertura y límites](piloto/d024/README.md).
+- [x] AUD-010. [Comparar dos series de 50 rondas](piloto/d024/RESULTADOS.md) con y sin 20.000 hechos iniciales. Registrar RSS, procesos y descriptores. La causa del crecimiento de memoria sigue sin atribuirse.
 
 #### D-024.6 · Aceptación final y automatización
 

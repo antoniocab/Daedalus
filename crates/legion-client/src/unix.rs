@@ -600,6 +600,12 @@ pub fn watch_owner() -> Result<()> {
 }
 
 pub fn watch_barrier() -> Result<std::sync::mpsc::Receiver<()>> {
+    watch_barrier_with(|| {})
+}
+
+pub fn watch_barrier_with(
+    cleanup: impl FnOnce() + Send + 'static,
+) -> Result<std::sync::mpsc::Receiver<()>> {
     use rustix::process::{Signal, getpgrp, getpid, kill_process_group};
     use std::io::Read;
     let group = getpgrp();
@@ -611,6 +617,7 @@ pub fn watch_barrier() -> Result<std::sync::mpsc::Receiver<()>> {
     thread::spawn(move || {
         let mut byte = [0];
         while io::stdin().read_exact(&mut byte).is_ok() && byte == [1] && tx.try_send(()).is_ok() {}
+        cleanup();
         let _ = kill_process_group(group, Signal::KILL);
     });
     Ok(rx)

@@ -626,7 +626,7 @@ pub fn worker() -> Result<()> {
             .take(4 * 1024 * 1024)
             .read_line(&mut line)?;
         ensure!(line.ends_with('\n'), "Entrada incompleta");
-        let barrier = legion_client::unix::watch_barrier()?;
+        let barrier = legion_client::unix::watch_barrier_with(crate::inference::cancel_providers)?;
         if let Ok((mut point, mode, target)) =
             serde_json::from_str::<(cycle::Checkpoint, Mode, String)>(&line)
         {

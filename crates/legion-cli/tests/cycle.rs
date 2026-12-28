@@ -388,6 +388,10 @@ else:
  assert 'memoria_sintetica' not in msg
  assert len(data['editables'])==1 and set(data)=={'editables','encargo'}
  if name!='three':
+  if (root/'descendants').exists():
+   import subprocess
+   child=subprocess.Popen(['/bin/sleep','30'])
+   (root/(name+'-child')).write_text(str(child.pid))
   (root/name).write_text(str(os.getpid()))
   for i in range(300):
    if (root/'one').exists() and (root/'two').exists() and (root/'go').exists():break
@@ -457,6 +461,9 @@ else:
         if case == Scenario::GoalTimeout {
             fs::write(root.join("slow-plan"), "").unwrap();
             args.extend(["--time-budget", "4"]);
+        }
+        if cancel || timed {
+            fs::write(root.join("descendants"), "").unwrap();
         }
         let h = host(root, &["run"; 7]);
         if case != Scenario::GoalTimeout {
@@ -584,7 +591,7 @@ else:
             } else {
                 call(root, &h.1[4], &["cancel", "1"], true);
             }
-            for name in ["one", "two"] {
+            for name in ["one", "two", "one-child", "two-child"] {
                 let pid = fs::read_to_string(root.join(name)).unwrap();
                 wait(|| {
                     !Command::new("/bin/kill")

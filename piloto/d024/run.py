@@ -57,7 +57,19 @@ def check_dead(pids):
         raise AssertionError(f"surviving process {pid}")
 
 
-def run(tmp, rounds, interactive):
+def seed_graph(tmp, db, env, count):
+    # Populate only the disposable catalog, while the host is offline.
+    root = tmp / "A"
+    root.mkdir()
+    sp.run([CLI/"legion", "--db", db, "--project", root, "mode", "direct", "codex"],
+           env=env, check=True, stdout=sp.DEVNULL, timeout=15)
+    with sqlite3.connect(db) as conn:
+        project, = conn.execute("SELECT id FROM projects").fetchone()
+        conn.executemany("INSERT INTO facts(project,source,relation,target) VALUES (?,?,?,?)",
+                         ((project, f"fixture{i}", "links", f"node{i}") for i in range(count)))
+
+
+def run(tmp, rounds, interactive, facts=0):
     start = time.monotonic()
     profile, db = tmp/"ipc", tmp/"catalog.sqlite3"
     profile.mkdir(mode=0o700)
@@ -71,6 +83,8 @@ def run(tmp, rounds, interactive):
 exec /usr/bin/sandbox-exec -p '{GUARD}' /usr/bin/python3 '{tmp}/agent.py' {name} "$@"
 """)
         path.chmod(0o700)
+    if facts:
+        seed_graph(tmp, db, env, facts)
     grants = ["run"]*6 + ["approve"]*2 + ["apply"]*3
     args = [CLI/"legion-host", "--profile", profile, "--db", db]
     for grant in grants*rounds:
@@ -125,6 +139,10 @@ exec /usr/bin/sandbox-exec -p '{GUARD}' /usr/bin/python3 '{tmp}/agent.py' {name}
         time.sleep(.5)
         rests.append(measure())
         for n in range(rounds):
+            if facts:
+                key = f"fixture{n * facts // rounds}"
+                hits = json.loads(call("A", "recall", key))
+                assert hits and hits[0]["source"] == key
             cancel = n == rounds-1
             ids, originals, proofs = {}, {}, {}
             for name in ["go","calls","A-0","A-1","B-0","B-1"]:
@@ -224,16 +242,17 @@ exec /usr/bin/sandbox-exec -p '{GUARD}' /usr/bin/python3 '{tmp}/agent.py' {name}
         counts = dict(conn.execute("SELECT state,COUNT(*) FROM goals GROUP BY state"))
         assert counts == {"applied":rounds,"cancelled":1,"rejected":rounds-1}
         assert log.stat().st_size == 0
-    return dict(seconds=round(time.monotonic()-start,2),goals=counts,decisions=decisions, after_reads=after_reads, samples=len(samples),idle=rests,
+    return dict(seed_facts=facts, seconds=round(time.monotonic()-start,2),goals=counts,decisions=decisions, after_reads=after_reads, samples=len(samples),idle=rests,
                 peak={k:max(m[k] for m in samples) for k in ("rss_kib","cpu_pct","processes","fds")},stderr_bytes=log.stat().st_size)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--rounds",type=int,default=5)
+    parser.add_argument("--facts", type=int, default=0, choices=(0, 20000))
     parser.add_argument("--interactive",action="store_true")
     opts=parser.parse_args()
     if not __debug__ or not 2<=opts.rounds<=50:
         parser.error("Use normal Python and 2–50 rounds")
     with tempfile.TemporaryDirectory(dir="/tmp") as work:
-        print(json.dumps(run(Path(work).resolve(),opts.rounds,opts.interactive),indent=2))
+        print(json.dumps(run(Path(work).resolve(),opts.rounds,opts.interactive,opts.facts),indent=2))
