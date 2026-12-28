@@ -1,5 +1,6 @@
 """D-016. Run from the repository root with a release build. No live agents."""
 import json
+import os
 from pathlib import Path
 import sqlite3
 import statistics
@@ -8,12 +9,14 @@ import tempfile
 import time
 
 
+BIN = (Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release" / "legion").resolve()
+
 with tempfile.TemporaryDirectory() as tmp:
     db = Path(tmp) / "test.sqlite3"
 
     def run(*args, root=tmp):
         return subprocess.check_output([
-            "target/release/legion", "--db", db, "--project", root, *args
+            BIN, "--db", db, "--project", root, *args
         ]).strip()
 
     run("remember", "Legion", "persiste", "SQLite")
