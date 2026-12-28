@@ -356,14 +356,35 @@ El interruptor afecta al reparto de trabajo. Una pregunta normal sigue llegando 
 
 **Aceptación con Cabra.** Simular dos ramas independientes, una modificación en conflicto y una revisión que dependa de ambas. Comprobar paralelismo, exclusión de escrituras, límites de cuota y profundidad, cancelación conjunta y cero subagentes en modo manual. Comparar tiempo total y consumo con la ruta directa para saber si compensa.
 
-### Aprendizaje local de los resultados · D-020 y D-022
+<a id="legion-adaptive-routing"></a>
+### Legion Adaptive Routing · Selección de modelos después de la primera alpha
 
-**Propuesta opcional, desactivada inicialmente.** Usar resultados verificados para mejorar el reparto entre agentes. Registrar por proyecto el tipo de tarea, lenguaje, adaptador y versión, modelo, esfuerzo, tiempo, reintentos, consumo disponible y resultado de pruebas o revisión. Separar fallos del entorno, límites de cuota y cancelaciones de los errores del cambio. Los datos desconocidos siguen siendo desconocidos.
+**Propuesta opcional por proyecto, desactivada inicialmente.** Recomendar un modelo y nivel de esfuerzo para cada rol y tipo de tarea. D-020.5 decide cómo organizar la ejecución. Esta función ordenará los candidatos aptos según D-019, respetando los permisos, la privacidad, las preferencias y las reservas de D-022. Una selección manual siempre prevalece dentro de esos límites.
 
-- Comparar tareas semejantes. Mostrar cuántos casos respaldan una recomendación, antigüedad y motivos. Con pocos datos o un cambio de versión, conservar las preferencias del usuario. Comparar rutas directas y paralelas incluyendo los costes de coordinación.
-- Empezar por recomendaciones consultables. Solo con una segunda autorización podrán alterar el orden de candidatos aptos. No ampliar permisos, elevar presupuesto, reenviar código ni editar automáticamente el propio motor. Las salidas de proveedores son datos sin autoridad sobre las reglas de Legion.
-- Mantener estadísticas agregadas locales, separadas por proyecto, sin prompts, respuestas, código, secretos ni telemetría. Permitir consultar, desactivar y borrar. No requiere entrenar un modelo.
-- Probar con resultados sintéticos que el proveedor más rápido queda descartado si falla las pruebas, que una cuota desconocida no equivale a coste cero y que los datos de un proyecto no influyen en otro.
+#### Qué información usa Legion
+
+| Señal | Cómo influye en la decisión |
+|---|---|
+| Benchmarks públicos | Para modelos nuevos, usar como orientación inicial resultados de tareas afines, por ejemplo SWE-bench para cambios en repositorios o Terminal-Bench para terminal. Registrar fuente, fecha, versión del modelo y de la prueba, herramientas y esfuerzo. Comparar solo condiciones equivalentes. La ausencia de resultados deja la capacidad sin evaluar. |
+| Coste de API | Estimar antes de ejecutar con las tarifas vigentes del proveedor, la moneda y los tokens previstos de entrada, salida y caché. Incluir coordinación, revisión, subagentes y reintentos. Conciliar con el importe facturado cuando esté disponible. Identificar las estimaciones y conservar los precios históricos. |
+| Cuota de suscripción | Consultar la ventana más restrictiva de la cuenta, sus reservas, la próxima renovación y la antigüedad de la lectura. Distinguir consumo observado, estimado, caducado o desconocido. Si hay actividad simultánea ajena, evitar atribuir toda la variación a una tarea. No convertir porcentajes de cuota en dinero ni activar pago por uso al agotar una suscripción. |
+| Resultados reales | Agrupar por proyecto, tarea, complejidad, lenguaje, rol, adaptador y versión, modelo y esfuerzo. Medir duración, reintentos, correcciones, pruebas, revisión y decisión del usuario por separado. Distinguir los fallos del cambio de los de entorno, cancelaciones y límites de cuota. Un resultado sin verificar queda pendiente de evaluación. |
+
+#### Decisión y aprendizaje
+
+1. Filtrar por capacidades requeridas, destinos autorizados, presupuesto por tarea, proyecto o mes y cuota disponible. Si ninguna ruta cumple los límites, explicar el motivo y ofrecer esperar o elegir otra opción autorizada.
+2. Aplicar la política del proyecto. **Manual** mantiene la elección del usuario. **Economía** minimiza el coste esperado por tarea verificada, incluyendo intentos fallidos. **Equilibrado** pondera calidad, coste y tiempo. **Calidad** prioriza la probabilidad de éxito. **Conservar cuota** protege las reservas para tareas difíciles. **Local primero** favorece modelos locales aptos.
+3. Dar más peso a los resultados recientes del propio proyecto a medida que se acumulan tareas comparables. Con pocas muestras o tras un cambio de versión, indicar la incertidumbre y conservar las preferencias del usuario. Mostrar el motivo, las alternativas, el tamaño y la antigüedad de la muestra y qué datos faltan.
+4. Empezar con recomendaciones consultables. Reordenar automáticamente solo tras una autorización adicional. Mantener el consentimiento para compartir contexto o cambiar de destino. Nunca ampliar permisos, elevar presupuestos, repetir una acción incierta ni permitir que una respuesta del proveedor modifique estas reglas.
+
+**Privacidad y control.** Reutilizar verificaciones existentes y estadísticas agregadas locales por proyecto. No guardar en estas estadísticas prompts, respuestas, código ni secretos. Cero telemetría y ninguna llamada adicional a modelos para puntuar. Permitir consultar, desactivar y borrar el aprendizaje. Un modelo desconocido conectado mediante la API genérica puede aprender de sus resultados sin figurar en ningún catálogo.
+
+#### Criterios de aceptación con simuladores
+
+- [ ] Un modelo con mejor benchmark inicial pierde prioridad en Rust tras fallos verificados repetidos, sin penalizar su rendimiento en documentación ni alterar otro proyecto.
+- [ ] Una ruta barata por llamada pierde frente a otra con menor coste total por tarea resuelta. Los reintentos y la coordinación se cuentan una sola vez. Una tarifa desconocida nunca se considera gratuita.
+- [ ] Dos instancias con la misma cuenta respetan la reserva compartida. Una cuota agotada o desconocida no provoca un salto automático a una API de pago.
+- [ ] Con un adaptador nuevo sin benchmarks se explica la incertidumbre. Cambiar de versión reduce la confianza. Borrar el aprendizaje elimina su influencia y el modo manual conserva el modelo elegido.
 
 ### Cambio de modelo o coordinador
 
@@ -739,9 +760,27 @@ Validado en macOS arm64 con proveedores simulados. Pasaron 279 pruebas incluidas
 - [x] Repetir las regresiones y los cuatro pilotos en macOS arm64 sobre el árbol Git `16d9f143b760305af887ec4811e5a85b8eee11e8`. Pasaron 281 pruebas. Con 20 000 hechos y 50 rondas se aplicaron 50 objetivos, se rechazaron 49 y se canceló uno en 122,46 s. Integridad SQLite correcta y un proceso en reposo tras 100 lecturas.
 - [ ] Confirmar una ejecución verde en GitHub Actions para el mismo candidato. La primera ejecución de D-024.6 quedó sin runner macOS y no ejecutó pasos.
 
-**Decisión de versión.** Mantener Legion en `0.1.0-dev` hasta completar D-024.9 y confirmar la automatización. Entonces evaluar `0.1.0-alpha.1` para motor, host y CLI en macOS arm64. M3 puede comenzar en paralelo sobre el cliente persistente. La alpha de escritorio tendrá su propia aceptación.
+#### D-024.10 · Auditoría híbrida independiente antes de M3
 
-**Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
+Revisar el candidato `2d7ecdf487778340b56c20680d0b8bca1a68d9a4` en un clon limpio de macOS arm64. Abrir una sesión nueva de OpenCode Go por bloque, sin compartir auditorías previas ni los resultados de otros bloques. Usar la cuota incluida y mantener desactivado el gasto adicional. Los modelos elegidos para esta revisión no son dependencias de Legion.
+
+| Bloque | Auditor | Pregunta de aceptación |
+|---|---|---|
+| A | GLM-5.4 | ¿Puede el cliente de M3 operar por protocolo sin duplicar la lógica del motor ni acceder a SQLite en vivo? |
+| B | GLM-5.4 | ¿Terminan correctamente el trabajo y sus procesos al cancelar, cerrar o perder el host, preservando los demás proyectos? |
+| C | GLM-5.4 | ¿Son coherentes las transacciones, el historial y la memoria tras un reinicio o una restauración? |
+| D | GLM-5.4 | ¿Se respetan permisos, ámbito del proyecto y consentimiento al compartir contexto? |
+| E | Kimi K3.2 Flash | ¿Qué comportamientos importantes carecen de pruebas o de aserciones suficientes? |
+| F | Kimi K3.2 Flash | ¿Coinciden las capacidades declaradas con la ejecución, los relevos y las pausas de cuota? |
+| G | Kimi K3.2 Flash | ¿Qué promesas de los README y del plan están respaldadas por la versión auditada? |
+
+- [ ] Completar los siete informes locales. Guardar avances por comprobación, con alcance pendiente, archivos y líneas, pruebas, limitaciones y confianza. Usar datos temporales y proveedores simulados. Mantener el candidato intacto y los informes fuera del repositorio público.
+- [ ] Consolidar con Astra una vez cerrados los bloques. Agrupar por causa, reproducir los hallazgos con pruebas locales y distinguir fallos confirmados, hipótesis y lagunas de cobertura. Registrar desacuerdos y emitir veredictos separados para la alpha del motor y el inicio de M3.
+- [ ] Corregir y volver a probar los fallos críticos y altos antes de la alpha. Evaluar individualmente los medios con una decisión documentada y pasar los menores al backlog. Si queda un riesgo grave sin verificar, identificar la prueba pendiente antes de decidir. Limitar la siguiente revisión a las correcciones y sus regresiones.
+
+**Decisión de versión.** Mantener Legion en `0.1.0-dev`. Revisar el resultado de D-024.10 antes de iniciar M3. Para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64, exigir además el cierre de D-024.9 con GitHub Actions en verde sobre el candidato de publicación. La alpha de escritorio tendrá su propia aceptación.
+
+**Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
 <a id="modo-auditoria"></a>
 ### Modo de auditoría independiente · propuesta opcional
