@@ -678,3 +678,195 @@ fn saturated_project_disconnect_and_worker_failures_leave_peer_available() {
     assert_eq!(observer.call(retry)["duplicate"], false);
     wait(&mut observer, &a, &pending, "completed");
 }
+
+#[test]
+#[ignore = "Unix socket and fake OpenCode CLI"]
+fn attachment_consent_binds_the_exact_turn_and_does_not_persist_contents() {
+    let (h, tickets) = fixture(4);
+    let id = run(&h, &["new", "files"], None, true);
+    let t = id.as_str().unwrap();
+    let dir = h.dir.path();
+    let path = dir.join("notes.md");
+    let sentinel = "ATTACHMENT_ONLY_947";
+    fs::write(&path, sentinel).unwrap();
+    let key = Uuid::new_v4().to_string();
+    let base = [
+        "send",
+        t,
+        "--provider",
+        "opencode",
+        "--model",
+        "opencode-go/test",
+        "--effort",
+        "low",
+        "--key",
+        &key,
+    ];
+    let send = |extra: &[&str], ticket: Option<&str>, ok| {
+        let mut args = base.to_vec();
+        args.extend_from_slice(extra);
+        run(&h, &args, ticket, ok)
+    };
+    let wait = |ack: &Value| {
+        let out = cli::cli(&h)
+            .arg("--host-profile")
+            .arg(dir)
+            .args(["thread", "watch", t, "--after", &ack["seq"].to_string()])
+            .output()
+            .unwrap();
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("completed"));
+    };
+    let draft = || {
+        run(
+            &h,
+            &["draft", t, "read notes", "--attach", "notes.md"],
+            None,
+            true,
+        )
+    };
+    draft();
+    let preview = send(&["--preview"], None, true);
+    assert!(!preview.to_string().contains(sentinel));
+    assert!(!preview.to_string().contains("notes.md"));
+    // A reference alone needs neither file access nor a readable path.
+    fs::remove_file(&path).unwrap();
+    let ack = run(&h, &base[..base.len() - 2], Some(&tickets[0]), true);
+    wait(&ack);
+    fs::write(&path, sentinel).unwrap();
+    draft();
+    let before = run(&h, &["resume", t], None, true);
+    assert_eq!(before["events"][0]["body"]["shared_files"], false);
+    let preview = send(&["--share-files", "--preview"], None, true);
+    let prompt = preview["prompt"].as_str().unwrap();
+    assert!(prompt.contains(sentinel));
+    let proof = preview["confirmation"].as_str().unwrap();
+    let confirmed = ["--share-files", "--confirm-context", proof];
+    send(&["--share-files"], None, false);
+    send(&confirmed, None, false);
+    fs::write(&path, "changed").unwrap();
+    send(&confirmed, Some(&tickets[1]), false);
+    fs::write(&path, sentinel).unwrap();
+    send(
+        &["--history", "--share-files", "--confirm-context", proof],
+        Some(&tickets[2]),
+        false,
+    );
+    assert_eq!(before, run(&h, &["resume", t], None, true));
+    assert_eq!(
+        fs::read_to_string(dir.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let ack = send(&confirmed, Some(&tickets[3]), true);
+    wait(&ack);
+    let events = run(&h, &["resume", t], None, true);
+    assert!(!events.to_string().contains(sentinel));
+    assert_eq!(
+        events["events"][ack["seq"].as_u64().unwrap() as usize - 1]["body"]["shared_files"],
+        true
+    );
+    let history = send(&["next", "--preview", "--history"], None, true);
+    assert!(!history.to_string().contains(sentinel));
+    let calls = fs::read_to_string(dir.join("calls"))
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0]["files"], json!([]));
+    assert_eq!(
+        calls[1],
+        serde_json::from_str::<Value>(prompt.split_once('\n').unwrap().1).unwrap()
+    );
+    assert_eq!(
+        calls[1]["files"],
+        json!([{"path":"notes.md","text":sentinel}])
+    );
+    send(
+        &[
+            "next",
+            "--attach",
+            "../notes.md",
+            "--preview",
+            "--share-files",
+        ],
+        None,
+        false,
+    );
+    send(
+        &["next", "--attach", ".env", "--preview", "--share-files"],
+        None,
+        false,
+    );
+    std::os::unix::fs::symlink(&path, dir.join("link")).unwrap();
+    send(
+        &["next", "--attach", "link", "--preview", "--share-files"],
+        None,
+        false,
+    );
+    for bytes in [vec![0xff], vec![0], vec![b'a'; 8193]] {
+        fs::write(&path, bytes).unwrap();
+        send(
+            &["next", "--attach", "notes.md", "--preview", "--share-files"],
+            None,
+            false,
+        );
+    }
+}
+
+#[test]
+#[ignore = "Unix socket and fake Codex CLI"]
+fn attachment_confirmation_needs_a_ticket_and_replays_only_identical_inputs() {
+    let (h, tickets) = fixture(4);
+    let session = |ticket: Option<&String>| {
+        let mut c = h.raw();
+        c.call(json!({"op":"negotiate","proof":ticket,"requested":{"engine":["workspace","chat","external_chat"]}}));
+        c
+    };
+    let mut c = session(Some(&tickets[0]));
+    let project = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let thread = c.call(
+        json!({"op":"chat","project":project,"operation":{"action":"create","title":"turn"}}),
+    )["thread"]
+        .clone();
+    let mut request = json!({"op":"chat","project":project,"operation":{
+        "action":"send_provider","target":{"provider":"codex","model":"test","effort":"low"},
+        "text":"hello","key":Uuid::new_v4(),"thread":thread,"history":false,"preview":true,
+        "context":{"attachments":["file.txt"],"files":[{"path":"file.txt","text":"confirmed"}]}
+    }});
+    let preview = c.call(request.clone());
+    assert_eq!(preview["type"], "chat_preview");
+    request["operation"]["preview"] = json!(false);
+    assert_eq!(
+        session(Some(&tickets[1])).call(request.clone())["code"],
+        "invalid_request"
+    );
+    request["operation"]["context"]["confirmation"] = preview["confirmation"].clone();
+    assert_eq!(
+        session(None).call(request.clone())["code"],
+        "permission_denied"
+    );
+    let ack = c.call(request.clone());
+    assert_eq!(ack["duplicate"], false, "{ack}");
+    assert_eq!(c.call(request.clone())["code"], "permission_denied");
+    assert_eq!(
+        session(Some(&tickets[2])).call(request.clone())["duplicate"],
+        true
+    );
+    request["operation"]["context"]["files"][0]["text"] = json!("changed");
+    assert_eq!(
+        session(Some(&tickets[3])).call(request)["code"],
+        "task_conflict"
+    );
+    c.call(json!({"op":"chat_watch","project":project,"thread":thread,"after":ack["seq"]}));
+    while c.read()["type"] != "end" {}
+    assert_eq!(
+        fs::read_to_string(h.dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}

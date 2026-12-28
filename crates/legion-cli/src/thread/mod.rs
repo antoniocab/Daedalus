@@ -102,6 +102,9 @@ pub struct Send {
     /// Read and send the selected UTF-8 files for this turn only.
     #[arg(long)]
     share_files: bool,
+    /// Live attachment consent from --share-files --preview for this exact turn.
+    #[arg(long, requires = "share_files", conflicts_with = "preview")]
+    confirm_context: Option<String>,
     /// Include completed exchanges since clear or compact.
     #[arg(long)]
     history: bool,
@@ -167,32 +170,67 @@ impl Cmd {
     }
     pub(crate) fn external(&self) -> Result<bool> {
         if let Self::Send(job) = self {
+            ensure!(job.recall.is_none(), "El grafo requiere el modo en frío");
+            let external = self.project_provider() || job.target(None)?.is_some();
             ensure!(
-                !job.preview && job.attach.is_empty() && !job.share_files && job.recall.is_none(),
-                "El host admite texto y --history. Vista previa, archivos y grafo requieren el modo en frío"
+                external || (!job.preview && job.attach.is_empty() && !job.share_files),
+                "Selecciona un proveedor externo para la vista previa o los adjuntos en vivo"
             );
-            return Ok(self.project_provider() || job.target(None)?.is_some());
+            ensure!(
+                job.text.is_some() || job.attach.is_empty(),
+                "El borrador ya incluye sus adjuntos"
+            );
+            ensure!(
+                !job.share_files || job.preview || job.confirm_context.is_some(),
+                "Revisa --share-files --preview y pasa la huella con --confirm-context"
+            );
+            return Ok(external && !job.preview);
         }
         Ok(false)
     }
 }
-fn attachments(root: &Path, files: &[String], share: bool) -> Result<Vec<serde_json::Value>> {
+#[cfg(unix)]
+fn attachment_file(root: &Path, name: &str) -> Result<std::fs::File> {
+    use rustix::fs::{Mode, OFlags, open, openat};
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let mut dir = open(root, flags | OFlags::DIRECTORY, Mode::empty())?;
+    let mut parts = name.split('/');
+    let leaf = parts.next_back().context("Ruta de adjunto vacía")?;
+    for part in parts {
+        dir = openat(&dir, part, flags | OFlags::DIRECTORY, Mode::empty())?;
+    }
+    let file = std::fs::File::from(openat(&dir, leaf, flags, Mode::empty())?);
+    ensure!(file.metadata()?.is_file(), "Adjunto irregular");
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn attachment_file(root: &Path, name: &str) -> Result<std::fs::File> {
+    let path = root.join(name);
+    ensure!(path.canonicalize()? == path, "Adjunto enlazado");
+    legion::local::regular(&path)
+}
+
+fn attachments(
+    root: &Path,
+    files: &[String],
+    share: bool,
+) -> Result<Vec<legion_protocol::chat::Attachment>> {
     ensure!(files.len() <= 8, "Máximo 8 adjuntos");
     let mut result = vec![];
     for name in files {
         crate::backup::check_path(name)?;
         if share {
-            let path = root.join(name);
-            ensure!(
-                path.canonicalize()? == path && path.is_file(),
-                "Adjunto ausente o enlazado"
-            );
             let mut text = String::new();
-            std::fs::File::open(path)?
+            attachment_file(root, name)?
                 .take(8193)
                 .read_to_string(&mut text)?;
             ensure!(text.len() <= 8192, "El adjunto supera 8 KiB");
-            result.push(json!({"path":name,"text":text}));
+            ensure!(!text.contains('\0'), "Adjunto binario");
+            result.push(legion_protocol::chat::Attachment {
+                path: name.clone(),
+                text,
+            });
         }
     }
     Ok(result)
@@ -271,6 +309,10 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     }
 }
 fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
+    ensure!(
+        job.confirm_context.is_none(),
+        "La confirmación requiere un host activo"
+    );
     let mode = if matches!(job.provider, Provider::Project) {
         store.mode()?
     } else {
@@ -340,7 +382,8 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
             message: message.clone(),
             history: job.history,
             revision,
-            shared_files: job.share_files,
+            shared_files: target.is_some() && !files.is_empty(),
+            context_digest: None,
         },
     )?;
     eprintln!("Petición {request}");

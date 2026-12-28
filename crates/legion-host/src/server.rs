@@ -290,9 +290,11 @@ fn serve(
             if granted.engine.contains(&EngineCapability::Chat) {
                 if granted.engine.contains(&EngineCapability::ExternalChat) {
                     capabilities.push("chat.send_provider".into());
+                    capabilities.push("chat.share_files".into());
                 }
                 capabilities.extend(
                     [
+                        "chat.preview_provider",
                         "chat.create",
                         "chat.next",
                         "chat.info",
@@ -464,7 +466,7 @@ fn serve(
             Command::Chat { project, operation } => {
                 if matches!(
                     operation,
-                    legion_protocol::chat::ChatOp::SendProvider { .. }
+                    legion_protocol::chat::ChatOp::SendProvider { preview: false, .. }
                 ) && !session
                     .as_mut()
                     .is_some_and(|s| s.engine.remove(&EngineCapability::ExternalChat))
@@ -760,6 +762,7 @@ fn legacy_watch_survives_six_seconds_of_silence() -> Result<()> {
             },
             history: false,
             shared_files: false,
+            context_digest: None,
             revision: None,
         },
     )?;

@@ -377,6 +377,13 @@ pub enum Reply {
         last_seq: i64,
         archived: bool,
     },
+    ChatPreview {
+        project: Uuid,
+        thread: Uuid,
+        provider: String,
+        prompt: String,
+        confirmation: String,
+    },
     ChatAccepted {
         project: Uuid,
         thread: Uuid,

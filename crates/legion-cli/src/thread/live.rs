@@ -114,7 +114,34 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
             let key = job.key.unwrap_or_else(Uuid::new_v4);
             let id = job.id;
             let op = if let Some(target) = job.target(mode.as_ref())? {
+                let names = if job.text.is_none() && job.share_files {
+                    match call(Op::Info { thread: id })? {
+                        Reply::ThreadInfo {
+                            project: p,
+                            thread,
+                            attachments,
+                            ..
+                        } if p == project && thread == id => attachments,
+                        _ => bail!("Borrador incompatible"),
+                    }
+                } else {
+                    job.attach.clone()
+                };
+                let files = attachments(&root.canonicalize()?, &names, job.share_files)?;
+                ensure!(
+                    !job.share_files || !files.is_empty(),
+                    "No hay adjuntos seleccionados"
+                );
+                let context = (!files.is_empty() || !job.attach.is_empty()).then_some(
+                    legion_protocol::chat::TurnContext {
+                        attachments: job.attach,
+                        files,
+                        confirmation: job.confirm_context,
+                    },
+                );
                 Op::SendProvider {
+                    context,
+                    preview: job.preview,
                     thread: id,
                     key,
                     target,
@@ -130,6 +157,15 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                 }
             };
             return match call(op)? {
+                Reply::ChatPreview {
+                    project: p,
+                    thread,
+                    provider,
+                    prompt,
+                    confirmation,
+                } if job.preview && p == project && thread == id => {
+                    show(&json!({"provider":provider,"prompt":prompt,"confirmation":confirmation}))
+                }
                 Reply::ChatAccepted {
                     project: p,
                     thread,

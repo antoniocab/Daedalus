@@ -5,6 +5,22 @@ use legion_protocol::{ErrorCode as E, Reply, chat::ChatOp};
 use std::sync::Arc;
 use uuid::Uuid;
 
+fn digest(value: &impl serde::Serialize) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
+}
+
+fn validate_paths(paths: &[String]) -> Result<()> {
+    ensure!(paths.len() <= 8, E::InvalidRequest);
+    for (i, path) in paths.iter().enumerate() {
+        ensure!(
+            !paths[..i].contains(path) && legion::local::check_path(path).is_ok(),
+            E::InvalidRequest
+        );
+    }
+    Ok(())
+}
+
 fn select(store: &mut Store, project: Uuid) -> Result<()> {
     ensure!(store.select_project(project)?, E::UnknownProject);
     Ok(())
@@ -14,7 +30,11 @@ impl Workspace {
     pub fn chat(self: &Arc<Self>, project: Uuid, op: ChatOp) -> Reply {
         // Preserve duplicate replay even if a tool disappeared since the original call.
         let check = match &op {
-            ChatOp::SendProvider { target, .. } => legion_runtime::adapters::check_chat(target),
+            ChatOp::SendProvider {
+                target,
+                preview: false,
+                ..
+            } => legion_runtime::adapters::check_chat(target),
             _ => Ok(()),
         };
         self.with_store(|store| {
@@ -32,15 +52,23 @@ impl Workspace {
         check: Result<(), E>,
     ) -> Result<Reply> {
         use ChatOp::*;
-        let (op, external, history) = match op {
+        let (op, external, history, preview, context) = match op {
             SendProvider {
                 thread,
                 key,
                 target,
                 text,
                 history,
-            } => (SendLocal { thread, key, text }, Some(target), history),
-            other => (other, None, false),
+                preview,
+                context,
+            } => (
+                SendLocal { thread, key, text },
+                Some(target),
+                history,
+                preview,
+                context.unwrap_or_default(),
+            ),
+            other => (other, None, false, false, Default::default()),
         };
         let thread = match &op {
             Create { title, from } => {
@@ -123,11 +151,9 @@ impl Workspace {
             Draft {
                 text, attachments, ..
             } => {
+                validate_paths(&attachments)?;
                 let d = legion::chat::Draft { text, attachments };
-                ensure!(
-                    d.attachments.len() <= 8 && serde_json::to_vec(&d)?.len() <= 10240,
-                    E::InvalidRequest
-                );
+                ensure!(serde_json::to_vec(&d)?.len() <= 10240, E::InvalidRequest);
                 store.draft(thread, &d)?;
             }
             SendLocal { key, text, .. } => {
@@ -140,9 +166,23 @@ impl Workspace {
                         "cabra".into()
                     }
                 };
-                if let Some(e) = store.chat_request(thread, key)? {
+                let shared = !context.files.is_empty();
+                ensure!(
+                    text.is_some() || context.attachments.is_empty(),
+                    E::InvalidRequest
+                );
+                ensure!(
+                    context.confirmation.is_some() == (shared && !preview),
+                    E::InvalidRequest
+                );
+                let context_digest = (shared || !context.attachments.is_empty())
+                    .then(|| digest(&(&context, &text)))
+                    .transpose()?;
+                if !preview && let Some(e) = store.chat_request(thread, key)? {
                     ensure!(
-                        matches!(e.body,Body::User{provider,message,history:h,..} if provider==label && h==history && text.as_ref().is_none_or(|t|t==&message.text)),
+                        matches!(e.body, Body::User{provider,message,history:h, context_digest: saved, shared_files, ..}
+                            if provider==label && h==history && saved == context_digest && shared_files == shared
+                            && text.as_ref().is_none_or(|t|t==&message.text)),
                         E::TaskConflict
                     );
                     return Ok(Reply::ChatAccepted {
@@ -157,13 +197,32 @@ impl Workspace {
                 let message = text
                     .map(|text| legion::chat::Draft {
                         text,
-                        attachments: vec![],
+                        attachments: context.attachments,
                     })
                     .unwrap_or(draft);
                 ensure!(
                     !message.text.trim().is_empty() && message.text.len() <= 8192,
                     E::InvalidRequest
                 );
+                validate_paths(&message.attachments)?;
+                ensure!(
+                    serde_json::to_vec(&message)?.len() <= 10240,
+                    E::InvalidRequest
+                );
+                if shared {
+                    ensure!(
+                        context
+                            .files
+                            .iter()
+                            .map(|f| &f.path)
+                            .eq(message.attachments.iter())
+                            && context
+                                .files
+                                .iter()
+                                .all(|f| f.text.len() <= 8192 && !f.text.contains('\0')),
+                        E::InvalidRequest
+                    );
+                }
                 let answer = message.text.clone();
                 let input = if let Some(target) = external {
                     check?;
@@ -172,8 +231,39 @@ impl Workspace {
                     } else {
                         vec![]
                     };
-                    let prompt = legion_runtime::chat::prompt(&answer, &past, &[], &[])
+                    let prompt = legion_runtime::chat::prompt(&answer, &past, &context.files, &[])
                         .map_err(|_| E::InvalidRequest)?;
+                    if preview || shared {
+                        let confirmation = digest(&(
+                            project,
+                            thread,
+                            last_seq,
+                            &target,
+                            history,
+                            &message.attachments,
+                            &prompt,
+                        ))?;
+                        if preview {
+                            let reply = Reply::ChatPreview {
+                                project,
+                                thread,
+                                provider: label,
+                                prompt,
+                                confirmation,
+                            };
+                            // Leave room for the response envelope. Never truncate consent.
+                            ensure!(
+                                serde_json::to_vec(&reply)?.len()
+                                    <= legion_protocol::MAX_FRAME - 512,
+                                E::InvalidRequest
+                            );
+                            return Ok(reply);
+                        }
+                        ensure!(
+                            context.confirmation.as_ref() == Some(&confirmation),
+                            E::TaskConflict
+                        );
+                    }
                     Some(serde_json::to_vec(&(target, prompt))?)
                 } else {
                     None
@@ -183,7 +273,8 @@ impl Workspace {
                     provider: label,
                     message,
                     history,
-                    shared_files: false,
+                    shared_files: shared,
+                    context_digest,
                     revision: None,
                 };
                 ensure!(serde_json::to_vec(&user)?.len() <= 12288, E::InvalidRequest);
@@ -392,6 +483,7 @@ mod tests {
                     },
                     history: false,
                     shared_files: false,
+                    context_digest: None,
                     revision: None,
                 },
             )

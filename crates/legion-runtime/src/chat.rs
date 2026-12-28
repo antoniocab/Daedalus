@@ -13,7 +13,7 @@ use legion_protocol::chat::{Provider, Target};
 pub fn prompt(
     message: &str,
     history: &[(String, String)],
-    files: &[Value],
+    files: &[legion_protocol::chat::Attachment],
     sources: &[legion::chat::Source],
 ) -> Result<String> {
     ensure!(

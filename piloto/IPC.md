@@ -201,7 +201,30 @@ Para otro proveedor cambia el par proveedor y modelo y utiliza un permiso nuevo.
 
 En Unix, el chat y la consulta explícita de versiones ejecutan cada proveedor en un grupo de procesos privado. Legion cierra el grupo cuando termina la operación, también al recibir una salida inválida o agotar el tiempo. En el chat alojado, el proceso auxiliar vigila la conexión con el host para cerrar el grupo si se cancela el turno o cae el host. Esto cubre los descendientes que permanecen en el grupo. La desconexión de la interfaz permite seguir el turno desde otro cliente.
 
-**Contexto.** El modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. Omite las herramientas, turnos incompletos, archivos y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
+**Contexto.** Por defecto el modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. El historial omite herramientas, turnos incompletos, adjuntos anteriores y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
+
+### Adjuntos en el chat en vivo
+
+Con el host activo, `--attach` conserva la ruta como referencia local. Por defecto el modelo no recibe ni la ruta ni el contenido. Para compartir, prepara el primer bloque del ejemplo anterior con un permiso nuevo y elige un archivo de texto sin secretos. Esta vista previa muestra el contexto completo en tu terminal sin gastar el permiso ni llamar al modelo.
+
+```sh
+legion_chat draft "$id" "Resume este archivo" --attach notas.md
+legion_chat send "$id" --provider claude --model sonnet --share-files --preview
+```
+
+Revisa `provider` y `prompt`. Si aceptas, pega el valor de `confirmation` cuando lo pida `read`. Este paso sí realiza una llamada externa.
+
+```sh
+read -r huella
+printf '%s\n' "$ticket" | legion_chat send "$id" --provider claude --model sonnet --share-files --confirm-context "$huella"
+unset ticket huella
+```
+
+También puedes indicar texto y rutas en los dos comandos de envío. Repite las mismas opciones, incluido `--history` si lo elegiste. La huella vincula el proyecto, hilo, secuencia, destino, rutas y contexto exacto. Si cambian, revisa otra vista previa. El permiso de envío se consume al intentar la operación. La huella evita enviar contenido distinto del revisado y el permiso autoriza la llamada. La CLI en frío mantiene su opción explícita `--share-files` sin el intercambio de permisos del host.
+
+El cliente lee hasta ocho archivos UTF-8 de 8 KiB cada uno y envía la instantánea al host local. Se rechazan rutas sensibles, enlaces simbólicos en Unix y bytes nulos. Cada mensaje IPC debe caber en 16 KiB, incluido el JSON. La vista previa se rechaza si no cabe completa. Reduce los archivos o el historial y repite. Revisa también los archivos permitidos por si contienen secretos.
+
+En el protocolo v1, `chat.preview_provider` permite usar `send_provider` con `preview=true`. La respuesta `chat_preview` contiene la huella y el prompt. `chat.share_files` requiere `external_chat`. Para texto en línea se indican las rutas en `context.attachments`. Para un borrador se usan las ya guardadas. Si se comparte contenido, `context.files` incluye cada par `path` y `text` en ese orden. El envío exige `context.confirmation`. El host nunca abre esas rutas. El evento guarda las referencias, `shared_files` y una huella para deduplicación, sin almacenar los textos de los archivos. El proveedor puede citarlos en su respuesta, que sí se conserva.
 
 **Validación sin cuota.** Tras `cargo build --workspace --locked`, ejecuta `cargo test --locked -p legion-host --test contracts providers:: -- --ignored`. Los ejecutables de prueba se crean en un directorio temporal.
 

@@ -108,46 +108,7 @@ fn read_file(path: &Path, max: usize) -> Result<Vec<u8>> {
     ensure!(bytes.len() <= max, "Fichero demasiado grande");
     Ok(bytes)
 }
-pub(crate) fn check_path(path: &str) -> Result<()> {
-    for part in path.split('/') {
-        let s = part.to_lowercase();
-        ensure!(
-            !s.is_empty()
-                && !s.contains(['\\', ':'])
-                && !s.ends_with(['.', ' '])
-                && !s.chars().any(char::is_control)
-                && !matches!(
-                    s.as_str(),
-                    ".git"
-                        | ".ssh"
-                        | ".aws"
-                        | ".npmrc"
-                        | ".pypirc"
-                        | "target"
-                        | "node_modules"
-                        | ".venv"
-                        | "__pycache__"
-                        | "id_rsa"
-                        | "id_ed25519"
-                        | "credentials.json"
-                )
-                && (!s.starts_with(".env") || s == ".env.example")
-                && ![
-                    ".key",
-                    ".pem",
-                    ".p12",
-                    ".sqlite",
-                    ".sqlite3",
-                    ".db",
-                    ".daedalus-key"
-                ]
-                .iter()
-                .any(|e| s.ends_with(e)),
-            "Ruta no portable o sensible · {part}"
-        );
-    }
-    Ok(())
-}
+pub(crate) use legion::local::check_path;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Blob {

@@ -735,8 +735,9 @@ Validado en macOS arm64 con proveedores simulados. Pasaron 279 pruebas incluidas
 
 #### D-024.9 · Adjuntos del chat y aceptación definitiva
 
-- [ ] Distinguir referencias locales de contenido compartido en el contrato de chat. Mostrar una vista previa del contexto y exigir autorización explícita. Verificar con un proveedor simulado que un archivo de prueba solo llega cuando se autoriza.
-- [ ] Repetir las regresiones, los cuatro pilotos y 50 rondas de carga sobre el candidato final. Registrar SHA, métricas y ejecución verde en GitHub Actions. La primera ejecución de D-024.6 quedó sin runner macOS y no ejecutó pasos.
+- [x] Distinguir [referencias locales de contenido compartido](piloto/IPC.md#adjuntos-en-el-chat-en-vivo) en el contrato de chat. Mostrar una vista previa del contexto y exigir autorización explícita. Verificar con un proveedor simulado que un archivo de prueba solo llega cuando se autoriza.
+- [x] Repetir las regresiones y los cuatro pilotos en macOS arm64 sobre el árbol Git `16d9f143b760305af887ec4811e5a85b8eee11e8`. Pasaron 281 pruebas. Con 20 000 hechos y 50 rondas se aplicaron 50 objetivos, se rechazaron 49 y se canceló uno en 122,46 s. Integridad SQLite correcta y un proceso en reposo tras 100 lecturas.
+- [ ] Confirmar una ejecución verde en GitHub Actions para el mismo candidato. La primera ejecución de D-024.6 quedó sin runner macOS y no ejecutó pasos.
 
 **Decisión de versión.** Mantener Legion en `0.1.0-dev` hasta completar D-024.9 y confirmar la automatización. Entonces evaluar `0.1.0-alpha.1` para motor, host y CLI en macOS arm64. M3 puede comenzar en paralelo sobre el cliente persistente. La alpha de escritorio tendrá su propia aceptación.
 

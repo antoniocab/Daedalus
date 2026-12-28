@@ -261,6 +261,7 @@ fn long_thread_pages_cross_restart_without_splitting_context() {
         },
         history: false,
         shared_files: false,
+        context_digest: None,
         revision: None,
     };
     store.chat_append(t, &begin(0)).unwrap();

@@ -68,3 +68,44 @@ fn private_descriptor_and_scratch() -> Result<()> {
     assert!(private(&p).is_err());
     Ok(())
 }
+
+pub fn check_path(path: &str) -> Result<()> {
+    for part in path.split('/') {
+        let s = part.to_lowercase();
+        ensure!(
+            !s.is_empty()
+                && !s.contains(['\\', ':'])
+                && !s.ends_with(['.', ' '])
+                && !s.chars().any(char::is_control)
+                && !matches!(
+                    s.as_str(),
+                    ".git"
+                        | ".ssh"
+                        | ".aws"
+                        | ".npmrc"
+                        | ".pypirc"
+                        | "target"
+                        | "node_modules"
+                        | ".venv"
+                        | "__pycache__"
+                        | "id_rsa"
+                        | "id_ed25519"
+                        | "credentials.json"
+                )
+                && (!s.starts_with(".env") || s == ".env.example")
+                && ![
+                    ".key",
+                    ".pem",
+                    ".p12",
+                    ".sqlite",
+                    ".sqlite3",
+                    ".db",
+                    ".daedalus-key"
+                ]
+                .iter()
+                .any(|e| s.ends_with(e)),
+            "Ruta no portable o sensible · {part}"
+        );
+    }
+    Ok(())
+}

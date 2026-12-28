@@ -29,6 +29,8 @@ pub enum Body {
         message: Draft,
         history: bool,
         shared_files: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context_digest: Option<String>,
         revision: Option<String>,
     },
     Recall {
@@ -471,6 +473,7 @@ mod tests {
             },
             history: false,
             shared_files: false,
+            context_digest: None,
             revision: None,
         }
     }

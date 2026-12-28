@@ -2,6 +2,24 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Only the client reads files. The host receives a bounded snapshot, never a request to open a path.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attachment {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnContext {
+    #[serde(default)]
+    pub attachments: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<Attachment>,
+    pub confirmation: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChatOp {
@@ -31,6 +49,10 @@ pub enum ChatOp {
         target: Target,
         text: Option<String>,
         history: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preview: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<TurnContext>,
     },
     SendLocal {
         thread: Uuid,
