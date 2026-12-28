@@ -61,6 +61,7 @@ El menú de comandos pertenece a Daedalus y funciona con independencia del prove
 |---|---|
 | `/goal <objetivo>` · `/goal` | Establecer un objetivo persistente o consultar y gestionar el existente. `/goal pause`, `/goal resume`, `/goal edit` y `/goal clear` también están disponibles como controles. |
 | `/plan` · `/review` · `/test` | Preparar un plan, solicitar revisión o ejecutar las pruebas autorizadas de la tarea. |
+| `/audit` · propuesta | [Auditoría independiente](#modo-auditoria) de un commit o conjunto de cambios con presupuesto y evidencias locales. |
 | `/new` · `/resume` · `/fork` · `/compact` · `/clear` | Crear, retomar, bifurcar o resumir el hilo. Limpiar el contexto visible conserva el historial y la memoria. Un hilo derivado no hereda tareas activas ni permisos. |
 | `/model` · `/agents` · `/permissions` · `/mcp` | Elegir modelo, configurar el equipo, revisar permisos y ver conexiones MCP. |
 | `/status` · `/memory` · `/help` | Consultar tarea, objetivo, proveedor, cuotas conocidas, fuentes del grafo y catálogo de comandos. |
@@ -686,12 +687,52 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 
 - [x] Preparar la revisión local en macOS. Comprobar [esperas y desconexiones](piloto/IPC.md#d-0241--esperas-y-desconexiones), cancelación con entrada bloqueada, credenciales, guardado de archivos y [recuperación de copias v1 y v2](piloto/PORTABILIDAD.md). El ensayo incluye un fallo de publicación simulado y la restauración repetida de un repositorio con cambios preparados y pendientes.
 
-- [ ] Revisar el commit candidato y repetir los casos de regresión. Documentar para cada hallazgo si está corregido, descartado con evidencia o pendiente, con su impacto y entrega prevista.
-- [ ] Resolver los bloqueos de integridad, privacidad, aislamiento y recuperación antes de iniciar la interfaz. Registrar qué pruebas requieren otros sistemas o proveedores.
+- [x] Revisión independiente de `a37d69a`. Resultado condicionado para el motor local en macOS arm64. Se detectaron diez puntos, uno alto, dos medios y siete bajos. Se reprodujeron el bloqueo de parches y el fallo del piloto D-014. Las entregas siguientes fijan los criterios para cerrar cada punto.
 
-**Cierre propuesto.** Mantener Legion en `0.1.0-dev` hasta revisar las evidencias hasta D-024.1. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para el motor y comenzar M3 con la interfaz unificada en macOS. La primera alpha de escritorio tendrá su propia aceptación.
+#### D-024.2 · Reconciliación segura de parches
+
+- [x] AUD-001. [Inspeccionar un intento incierto](piloto/IPC.md#reconciliacion) después de un error o reinicio sin ejecutar el parche otra vez. Registrar el resultado completo una sola vez. Si sigue la base original, retirar la aprobación y volver a revisión.
+- [x] Ante cambios parciales o externos, conservar los archivos y bloquear las aplicaciones de ese proyecto hasta resolver el intento. Vincular la confirmación al proyecto, al intento y al contenido observado. Exigir permiso de aplicación en el host. Rechazar decisiones obsoletas.
+- [x] Verificar la actualización atómica de estado, evento e intento. Probar reinicio, fallo de registro, permisos, aislamiento y aplicación única de una segunda propuesta independiente.
+
+#### D-024.3 · Memoria y reloj al reanudar
+
+- [ ] AUD-002. Recuperar los hechos autorizados al continuar manualmente y verificar su huella. Probar pausa, reinicio y cambios en el grafo sin enviar contexto distinto en silencio.
+- [ ] AUD-005. Propagar los fallos al iniciar el reloj en arranque, continuación y relevo. Comprobar que la respuesta del host y el estado persistido coinciden y que no se lanza un agente.
+
+#### D-024.4 · Discovery, conexiones e identidades
+
+- [ ] AUD-003. Diferenciar un ejecutable prohibido de uno permitido ausente. Repetir el piloto D-014 completo con el binario de distribución y comprobar ambos diagnósticos.
+- [ ] AUD-004. Informar de saturación al exceder el límite de conexiones y admitir clientes de nuevo al liberar una plaza.
+- [ ] AUD-006. Normalizar el ejecutor predeterminado igual que los demás perfiles en CLI, IPC y selección de equipo. Cubrir espacios y mayúsculas.
+
+#### D-024.5 · Operación prolongada y proveedores
+
+- [ ] AUD-007. Limpiar bloqueos de chats retirados sin interferir con escritores activos.
+- [ ] AUD-008. Distinguir una respuesta HTTP de cuota de un número 429 en texto ordinario.
+- [ ] AUD-009. Probar la terminación de los descendientes de un proveedor simulado al vencer el plazo y evitar huérfanos.
+- [ ] AUD-010. Medir memoria residente, descriptores y procesos durante varias series de carga y reposo. Atribuir el crecimiento observado o documentar la incertidumbre sin asumir una fuga.
+
+#### D-024.6 · Aceptación final y automatización
+
+- [ ] Automatizar en CI formato, Clippy, compilación bloqueada y pruebas del workspace con `--include-ignored` en macOS. Ejecutar D-014, D-015, D-016 y D-024 con datos temporales, sin cuentas ni llamadas a modelos.
+- [ ] Repetir las regresiones de los diez puntos en un candidato identificado. Registrar resultados, riesgos pendientes y pruebas que requieren otros sistemas o proveedores.
+
+**Decisión de versión.** Mantener Legion en `0.1.0-dev` hasta revisar D-024.6. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para motor, host y CLI en macOS arm64 y comenzar M3 con la interfaz unificada. La alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
+
+<a id="modo-auditoria"></a>
+### Modo de auditoría independiente · propuesta opcional
+
+`/review` revisa una tarea dentro del ciclo de desarrollo. `/audit` evaluaría una revisión concreta del proyecto antes de decidir si está lista para publicar. Esta propuesta queda fuera del cierre de D-024 y no condiciona M3.
+
+1. **Elegir el alcance.** Ofrecer cambios de la rama, un commit o el proyecto completo. Mostrar la revisión exacta, el alcance que saldría del equipo, los proveedores elegidos y los límites de tiempo y cuota. Un solo auditor es suficiente. Permitir varios en paralelo y modelos locales. Si un modelo gratuito alcanza el límite, pausar antes de pasar a uno de pago sin autorización.
+2. **Preservar la independencia.** Preparar una copia temporal por auditor con el contenido autorizado. Excluir credenciales, perfiles, archivos privados, memoria del grafo e informes anteriores por defecto. Los auditores trabajan por separado, sin permisos de escritura sobre el proyecto original, aprobación, publicación ni acceso a las conclusiones de otros revisores.
+3. **Comprobar la evidencia.** Ejecutar los verificadores autorizados en copias desechables mediante Project Discovery. Identificar cada hallazgo por revisión, archivo, ubicación, impacto y evidencia. Distinguir resultados reproducidos, observaciones de código, hipótesis y pruebas no realizadas. Conservar los desacuerdos al agrupar duplicados.
+4. **Entregar un informe privado.** Guardar el resultado fuera del repositorio. Mostrar bloqueos y un veredicto propuesto. Solo a petición del usuario, comparar con auditorías anteriores o convertir hallazgos seleccionados en objetivos `/goal`. Cada corrección conserva el flujo normal de revisión y aprobación.
+
+**Aceptación propuesta.** Con dos auditores simulados, un defecto conocido y un falso positivo, comprobar que el segundo auditor no recibe el informe del primero, que el árbol original queda intacto, que se respeta el presupuesto y que se mantiene la distinción entre evidencia y consenso. Repetir con un solo proveedor y sin conexión externa.
 
 ### Hitos de producto
 

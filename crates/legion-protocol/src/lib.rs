@@ -338,6 +338,12 @@ pub enum Reply {
     Saved {
         project: Uuid,
     },
+    PatchRecovery {
+        project: Uuid,
+        goal: i64,
+        outcome: String,
+        confirmation: String,
+    },
     CycleReview {
         project: Uuid,
         goal: i64,

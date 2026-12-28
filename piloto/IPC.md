@@ -109,7 +109,7 @@ El cliente que inicia `legion-host` puede pedir varias credenciales con `--issue
 | `apply` | `cycle apply ID HUELLA` requiere la aprobación previa de esa propuesta. |
 | `approve+apply` | `cycle approve ID HUELLA` combina ambas operaciones en una sesión. |
 
-Para las operaciones de la tabla, pasa una credencial por la entrada estándar de la CLI desde una tubería privada. Si usas `--db`, selecciona el mismo archivo en el host y la CLI. El cliente de escritorio podrá conservar una sesión abierta. La credencial de diagnóstico `--issue-approval` no permite decidir sobre parches. El host no concede permisos de commit ni de publicación.
+Para las operaciones de la tabla, pasa una credencial por la entrada estándar de la CLI desde una tubería privada. Si usas `--db`, selecciona el mismo archivo en el host y la CLI. El cliente de escritorio podrá conservar una sesión abierta. La credencial de diagnóstico `--issue-approval` no permite decidir sobre parches. Los permisos de ciclo no conceden permisos de commit ni de publicación.
 
 `cycle show ID` permite leer la revisión y su huella sin credencial de escritura. La huella identifica el contenido, no concede permisos. En el protocolo, `cycle` con `operation.action=show` devuelve fragmentos del recibo. Para recuperar el historial usa `goal_event` con `after` igual al último `seq` recibido hasta obtener `end`.
 
@@ -117,7 +117,22 @@ Para las operaciones de la tabla, pasa una credencial por la entrada estándar d
 
 El host marca como fallidos los ciclos cuya ejecución quedó interrumpida. Si el mismo encargo vuelve con la misma clave, devuelve el objetivo existente. Si cambian el encargo o su configuración, devuelve `task_conflict`. Para ejecutar de nuevo hace falta una decisión explícita y una clave nueva.
 
-La tabla local `cycle_intents` conserva la aprobación y, antes de escribir archivos, la huella esperada. Las exportaciones portables omiten esta tabla. Tras una caída, la primera apertura del catálogo por el host comprueba las aplicaciones pendientes sin repetir el parche. Ante `operation_uncertain`, revisa el diff y los archivos manualmente. El bloqueo de aplicación permanece hasta que el host compruebe el resultado esperado al volver a abrir el catálogo. No borres la base ni los bloqueos.
+La tabla local `cycle_intents` conserva la aprobación y, antes de escribir archivos, la huella esperada. Las exportaciones portables omiten esta tabla. Tras una caída, la primera apertura del catálogo por el host comprueba las aplicaciones pendientes sin repetir el parche.
+
+<a id="reconciliacion"></a>
+### D-024.2 · Resolver un intento incierto
+
+Cuando falla la aplicación o se recupera el catálogo, Legion compara la instantánea de fuentes y la revisión Git con las huellas guardadas. Si coinciden con el resultado esperado, registra `applied`. Si coinciden con la base original, retira la aprobación y vuelve a `review`. En ninguno de estos casos escribe el parche de nuevo.
+
+Si el contenido es distinto o no se puede leer, las aplicaciones del proyecto quedan en espera. Busca el ciclo con `waiting=uncertain` o el evento `operation_uncertain`. Usa su ID, aunque hayas descubierto el bloqueo al intentar aplicar otra propuesta.
+
+1. Revisa `legion cycle show ID` y los archivos reales, incluidos cambios pendientes o parciales.
+2. Ejecuta `legion cycle reconcile ID`. Esta consulta muestra la decisión que corresponde al contenido observado y su huella de confirmación. Si falla la lectura, recupera el acceso a la carpeta y vuelve a inspeccionarla.
+3. Si aceptas esa decisión, ejecuta `legion cycle reconcile ID --confirm HUELLA` en el mismo proyecto y perfil. Ante contenido distinto de ambas referencias, esto cierra la propuesta como `rejected` **y conserva todos los archivos tal como están**, incluidos posibles fragmentos del parche. Revisa la base antes de aprobar trabajo posterior.
+
+En frío la CLI toma el bloqueo exclusivo del perfil. Con host usa `--host-profile RUTA` y entrega una credencial `apply` por la entrada estándar solo para confirmar. La sesión de escritorio necesita autorización Apply del proyecto. La consulta IPC usa `cycle` con `operation.action=reconcile` y `goal`. La respuesta `patch_recovery` contiene `outcome` y `confirmation`. Para confirmar envía el mismo comando con `confirm`. La huella no concede permiso.
+
+La confirmación repite la inspección. Si cambia la instantánea o el intento, vuelve a revisar. Los archivos ajenos a la instantánea de Legion no intervienen en la huella. El bloqueo serializa las escrituras del host y no impide que un editor externo modifique el proyecto. Si pierdes la conexión, consulta el estado y el historial antes de actuar. No borres la base ni los bloqueos.
 
 En macOS, estos ensayos usan proyectos temporales y agentes simulados. No necesitan credenciales de proveedores.
 

@@ -91,6 +91,10 @@ pub enum CycleOp {
         goal: i64,
         token: String,
     },
+    Reconcile {
+        goal: i64,
+        confirm: Option<String>,
+    },
     Reject {
         goal: i64,
     },

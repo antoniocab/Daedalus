@@ -25,6 +25,12 @@ pub enum Cmd {
     Run(Box<Job>),
     /// Recupera la revisión y el diff sin reanudar los modelos
     Show { id: i64 },
+    /// Inspecciona un intento incierto. Confirma la decisión sin modificar archivos.
+    Reconcile {
+        id: i64,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
     /// Aplica únicamente la propuesta revisada identificada por la huella
     Approve { id: i64, token: String },
     /// Registra la aprobación sin escribir archivos (host)
@@ -197,7 +203,7 @@ fn render(id: i64, state: State, detail: &str, code: String) -> Result<(State, S
     );
     if state == State::Review {
         println!(
-            "¿Apruebas estos cambios?\n  cycle approve {id} {code}\n  cycle reject {id}\nUsa el mismo proyecto y la misma base de datos."
+            "Si la aplicación quedó incierta, usa cycle reconcile {id} antes de decidir.\n¿Apruebas estos cambios?\n  cycle approve {id} {code}\n  cycle reject {id}\nUsa el mismo proyecto y la misma base de datos."
         );
     }
     Ok((state, code))
@@ -215,8 +221,36 @@ fn reject(store: &mut Store, id: i64) -> Result<()> {
     Ok(())
 }
 
+fn preview_recovery(id: i64, outcome: &str, confirmation: &str) -> Result<()> {
+    let action = match outcome {
+        "applied" => "El resultado coincide. Registrar como aplicado.",
+        "review" => "La base está intacta. Retirar la aprobación y volver a revisión.",
+        "rejected" => {
+            "El contenido difiere. Cerrar la propuesta como rechazada, conservando incluso los cambios parciales."
+        }
+        _ => bail!("Resultado de recuperación desconocido"),
+    };
+    ensure!(
+        confirmation.len() == 64 && confirmation.bytes().all(|c| c.is_ascii_hexdigit()),
+        "Confirmación inválida"
+    );
+    println!(
+        "#{id} · {action}\nRevisa el diff y los archivos. Esta decisión no modifica archivos ni repite el parche.\n  cycle reconcile {id} --confirm {confirmation}"
+    );
+    Ok(())
+}
 pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
     let job = match cmd {
+        Cmd::Reconcile { id, confirm } => {
+            ensure!(store.cycle_root()? == root, "Proyecto incorrecto");
+            let check = store.patch_intent(id)?.inspect()?;
+            if let Some(code) = confirm {
+                let state = store.confirm_recovery(check, &code)?;
+                println!("#{id} · {} · Archivos conservados", state.name());
+                return Ok(());
+            }
+            return preview_recovery(id, check.outcome().name(), &check.confirmation()?);
+        }
         Cmd::Show { id } => return display(store, id).map(|_| ()),
         Cmd::Approve { id, token } => return approve(store, root, id, &token),
         Cmd::Reject { id } => return reject(store, id),
@@ -293,7 +327,7 @@ pub fn live(
     use legion_protocol::{
         Command, ErrorCode, Reply, capabilities::EngineCapability as Cap, cycle::CycleOp as Op,
     };
-    let proof = if matches!(cmd, Cmd::Show { .. }) {
+    let proof = if matches!(cmd, Cmd::Show { .. } | Cmd::Reconcile { confirm: None, .. }) {
         None
     } else {
         ensure!(
@@ -317,7 +351,13 @@ pub fn live(
         | Cmd::Cancel { .. } => {
             caps.engine.insert(Cap::RunCycles);
         }
-        Cmd::Show { .. } => {}
+        Cmd::Show { .. } | Cmd::Reconcile { confirm: None, .. } => {}
+        Cmd::Reconcile {
+            confirm: Some(_), ..
+        } => {
+            caps.engine.insert(Cap::Decisions);
+            caps.permissions.apply = true;
+        }
         _ => {
             caps.engine.insert(Cap::Decisions);
             caps.permissions.approve = !matches!(cmd, Cmd::Apply { .. });
@@ -328,6 +368,26 @@ pub fn live(
     let project = client.project();
     let mut call = |operation| client.call(Command::Cycle { project, operation });
     let action = match cmd {
+        Cmd::Reconcile { id, confirm: None } => {
+            let Reply::PatchRecovery {
+                project: p,
+                goal,
+                outcome,
+                confirmation,
+            } = call(Op::Reconcile {
+                goal: id,
+                confirm: None,
+            })?
+            else {
+                bail!("Respuesta inesperada")
+            };
+            ensure!(
+                p == project && goal == id,
+                "Respuesta de otro proyecto o ciclo"
+            );
+            return preview_recovery(id, &outcome, &confirmation);
+        }
+        Cmd::Reconcile { id, confirm } => Op::Reconcile { goal: id, confirm },
         Cmd::Show { id } => {
             let mut detail = String::new();
             let mut fingerprint = None;

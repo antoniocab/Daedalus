@@ -1,4 +1,5 @@
 //! Durable cycle boundaries. Only the owner of the profile runs recovery.
+mod recovery;
 use super::{Edge, Goal, State, Store, transitions};
 use crate::patch;
 use anyhow::{Context, Result, ensure};
@@ -17,7 +18,7 @@ impl std::fmt::Display for CycleError {
         f.write_str(match self {
             Self::Conflict => "La huella o la base cambió desde la revisión",
             Self::ApprovalRequired => "Falta aprobar la propuesta exacta",
-            Self::Uncertain => "Aplicación incierta. Revisa los archivos antes de continuar",
+            Self::Uncertain => "Aplicación incierta. Revisa los archivos y usa cycle reconcile ID para el intento bloqueado",
             Self::NotActive => "El ciclo no está activo",
         })
     }
@@ -557,17 +558,24 @@ impl Store {
 
     pub fn apply_receipt(&mut self, id: i64, code: &str) -> Result<()> {
         let checked = self.pending_patch(id, code)?.check()?;
-        let applied = self.claim_patch(checked)?.execute()?;
-        self.finish_patch(applied)
+        let claimed = self.claim_patch(checked)?;
+        let result = claimed
+            .execute()
+            .and_then(|applied| self.finish_patch(applied));
+        if result.is_err() {
+            let observed = self.patch_intent(id)?.inspect().ok();
+            self.recover_attempt(id, observed)?;
+            return self.recovery_result(id);
+        }
+        result
     }
 
-    fn reconcile(&mut self, id: i64) -> Result<()> {
-        let root = self.cycle_root()?;
-        self.finish_patch(AppliedPatch {
-            id,
-            root: root.clone(),
-            digest: patch::base_digest(&root, &patch::snapshot(&root)?)?,
-        })
+    pub fn recovery_result(&self, id: i64) -> Result<()> {
+        match self.cycle_review(id)?.0 {
+            State::Applied => Ok(()),
+            State::Review if !self.goal_status(id)?.applying => Err(CycleError::Conflict.into()),
+            _ => Err(CycleError::Uncertain.into()),
+        }
     }
 
     pub fn finish_patch(&mut self, applied: AppliedPatch) -> Result<()> {
@@ -654,22 +662,9 @@ impl Store {
                     "Host interrumpido. No se repite la ejecución"
                 };
                 self.finish_host_cycle(id, Err(anyhow::anyhow!(reason)))?;
-            } else if self.reconcile(id).is_err() {
-                // Keep the intent. No other patch may overwrite uncertain effects.
-                let tx = self.db.transaction()?;
-                if !tx
-                    .prepare("SELECT 1 FROM events WHERE goal=? AND detail='operation_uncertain'")?
-                    .exists([id])?
-                {
-                    transitions::record(
-                        &tx,
-                        &self.project,
-                        id,
-                        State::Review,
-                        "operation_uncertain",
-                    )?;
-                }
-                tx.commit()?;
+            } else {
+                let observed = self.patch_intent(id)?.inspect().ok();
+                self.recover_attempt(id, observed)?;
             }
         }
         self.project.clear();
@@ -905,6 +900,51 @@ mod tests {
                 .count(),
             1
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_tree_revokes_approval_without_replaying() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let root = d.path();
+        let (id, token, _) = intent(root)?;
+        let mut s = reopen(root)?;
+        let status = s.goal_status(id)?;
+        assert_eq!(status.state, State::Review);
+        assert!(!status.approved && !status.applying && !status.uncertain);
+        assert!(s.apply_receipt(id, &token).is_err());
+        assert_eq!(fs::read_to_string(root.join("a.py"))?, "a=1\n");
+        s.approve_receipt(id, &token)?;
+        s.apply_receipt(id, &token)?;
+        assert_eq!(reopen(root)?.cycle_review(id)?.0, State::Applied);
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_rolls_back_on_event_failure_and_rechecks_project() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        let root = d.path();
+        let (id, _, _) = intent(root)?;
+        fs::write(root.join("a.py"), "local=1\n")?;
+        let mut s = reopen(root)?;
+        let original = s.project_id().parse()?;
+        let check = s.patch_intent(id)?.inspect()?;
+        let code = check.confirmation()?;
+        let foreign = s.register_project(other.path())?;
+        assert!(s.select_project(foreign)?);
+        assert!(s.confirm_recovery(check, &code).is_err());
+        assert!(s.select_project(original)?);
+        s.db.execute_batch("CREATE TEMP TRIGGER fail_resolution BEFORE INSERT ON events WHEN NEW.state='rejected' BEGIN SELECT RAISE(IGNORE); END;")?;
+        let check = s.patch_intent(id)?.inspect()?;
+        assert!(s.confirm_recovery(check, &code).is_err());
+        assert!(s.goal_status(id)?.uncertain);
+        s.db.execute_batch("DROP TRIGGER fail_resolution")?;
+        let check = s.patch_intent(id)?.inspect()?;
+        assert_eq!(s.confirm_recovery(check, &code)?, State::Rejected);
+        assert!(!s.goal_status(id)?.applying);
+        assert!(s.patch_intent(id).is_err());
+        assert_eq!(reopen(root)?.cycle_review(id)?.0, State::Rejected);
         Ok(())
     }
 

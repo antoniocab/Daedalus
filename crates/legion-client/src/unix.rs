@@ -523,7 +523,12 @@ impl Live {
             .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
         let timeout = match &command {
             Command::Usage { .. } => Some(Duration::from_secs(25)),
-            Command::GitChange { .. } | Command::Git { .. } => Some(Duration::from_secs(180)),
+            Command::Cycle {
+                operation: legion_protocol::cycle::CycleOp::Reconcile { .. },
+                ..
+            }
+            | Command::GitChange { .. }
+            | Command::Git { .. } => Some(Duration::from_secs(180)),
             _ => None,
         };
         let mut previous = None;
@@ -533,7 +538,13 @@ impl Live {
         }
         let write = matches!(
             command,
-            Command::GitChange {
+            Command::Cycle {
+                operation: legion_protocol::cycle::CycleOp::Reconcile {
+                    confirm: Some(_),
+                    ..
+                } | legion_protocol::cycle::CycleOp::Apply { .. },
+                ..
+            } | Command::GitChange {
                 confirm: Some(_),
                 ..
             }

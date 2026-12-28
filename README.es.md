@@ -412,7 +412,7 @@ profile=$(mktemp -d /tmp/legion.XXXXXXXX) &&
   ./target/debug/legion --host-profile "$profile" goal list
 ```
 
-**Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si los archivos no coinciden con el resultado esperado, bloquea nuevas aplicaciones en ese proyecto. El host mantiene desactivados los commits y la publicación. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
+**Ciclos de agentes.** El host activo exige una [credencial de sesión de un solo uso](piloto/IPC.md#ciclos-de-proyecto) para iniciar o cancelar un encargo, aprobar una propuesta o aplicar un parche. No relanza ciclos interrumpidos automáticamente. Si el resultado de un parche es incierto, revisa los archivos y ejecuta [`cycle reconcile ID`](piloto/IPC.md#reconciliacion) sobre el intento bloqueado. La confirmación conserva los archivos y requiere permiso de aplicación cuando el host está activo. Consulta la [hoja de ruta](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 
 ### Conversaciones locales · D-018
 

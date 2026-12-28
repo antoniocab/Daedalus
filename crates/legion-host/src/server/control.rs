@@ -99,7 +99,11 @@ impl Control {
             } => (*project, Approve, true),
             Command::Cycle {
                 project,
-                operation: CycleOp::Apply { .. },
+                operation:
+                    CycleOp::Apply { .. }
+                    | CycleOp::Reconcile {
+                        confirm: Some(_), ..
+                    },
             } => (*project, Apply, true),
             Command::GitChange {
                 project,

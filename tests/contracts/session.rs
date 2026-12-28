@@ -209,3 +209,87 @@ fn real_patch_requires_two_distinct_permissions() -> anyhow::Result<()> {
     denied(&mut c, action("apply"));
     Ok(())
 }
+
+#[test]
+#[ignore = "Unix sockets and temporary patch recovery"]
+fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> anyhow::Result<()> {
+    use legion::{
+        Store,
+        cycle::Proposal,
+        patch::{self, Receipt, Sources},
+    };
+    let dir = tempfile::tempdir_in("/tmp")?;
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo)?;
+    let base = Sources::from([
+        ("a.py".into(), "a=1\n".into()),
+        ("b.py".into(), "b=1\n".into()),
+    ]);
+    patch::materialize(&repo, &base)?;
+    let mut store = Store::open(&dir.path().join("legion.sqlite3"), &repo)?;
+    let propose = |s: &mut Store, key: &str, file: &str, text: &str| -> anyhow::Result<_> {
+        let old = patch::snapshot(&repo)?;
+        let mut new = old.clone();
+        new.insert(file.into(), text.into());
+        let receipt = Receipt {
+            task: key.into(),
+            base: patch::base_digest(&repo, &old)?,
+            result: Proposal {
+                plan: key.into(),
+                review: "ok".into(),
+                evidence: "local".into(),
+                attempt: 1,
+                diff: patch::diff(&old, &new)?,
+            },
+        };
+        let detail = serde_json::to_string(&receipt)?;
+        let (goal, _) = s.run_cycle(key, key, |_| Ok((detail.clone(), vec![])))?;
+        let token = patch::token(goal.id, &detail, &s.approval_salt()?)?;
+        s.approve_receipt(goal.id, &token)?;
+        Ok((goal.id, token))
+    };
+    let (a, t) = propose(&mut store, "first", "a.py", "a=2\n")?;
+    let checked = store.pending_patch(a, &t)?.check()?;
+    let claim = store.claim_patch(checked)?;
+    fs::write(repo.join("a.py"), "local=1\n")?;
+    assert!(claim.execute().is_err());
+    let (b, key) = propose(&mut store, "second", "b.py", "b=2\n")?;
+    drop(store);
+    let h = launch_at(dir);
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let p = open(&mut c, &repo);
+    let preview = || json!({"op":"cycle","project":p,"operation":{"action":"reconcile","goal":a}});
+    let resolve = |code: &Value| json!({"op":"cycle","project":p,"operation":{"action":"reconcile","goal":a,"confirm":code}});
+    let apply =
+        || json!({"op":"cycle","project":p,"operation":{"action":"apply","goal":b,"token":key}});
+    let status = || json!({"op":"goal_status","project":p,"goal":a});
+    assert_eq!(c.call(status())["waiting"], "uncertain");
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(apply())["code"], "operation_uncertain");
+    let info = c.call(preview());
+    assert_eq!(info["outcome"], "rejected", "{info}");
+    let confirm = resolve(&info["confirmation"]);
+    denied(&mut c, confirm.clone());
+    c.call(request(&p, "approve"));
+    denied(&mut c, confirm.clone());
+    c.call(json!({"op":"revoke_permission"}));
+    fs::write(repo.join("a.py"), "local=2\n")?;
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(confirm.clone())["code"], "patch_conflict");
+    fs::write(repo.join("a.py"), "local=1\n")?;
+    let fresh = resolve(&c.call(preview())["confirmation"]);
+    denied(&mut c, fresh.clone());
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(fresh.clone())["type"], "accepted");
+    assert_eq!(c.call(status())["state"], "rejected");
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(fresh)["code"], "not_active");
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(apply())["type"], "accepted");
+    c.call(request(&p, "apply"));
+    assert_eq!(c.call(apply())["code"], "not_active");
+    assert_eq!(fs::read_to_string(repo.join("a.py"))?, "local=1\n");
+    assert_eq!(fs::read_to_string(repo.join("b.py"))?, "b=2\n");
+    Ok(())
+}

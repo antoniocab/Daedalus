@@ -76,16 +76,24 @@ impl Workspace {
             | CycleOp::Switch { .. }
             | CycleOp::Run { .. }
             | CycleOp::Cancel { .. } => session.engine.contains(&Cap::RunCycles),
-            CycleOp::Show { .. } => true,
+            CycleOp::Show { .. } | CycleOp::Reconcile { confirm: None, .. } => true,
             CycleOp::Approve { .. } | CycleOp::Reject { .. } => {
                 session.engine.contains(&Cap::Decisions) && permissions.approve
             }
-            CycleOp::Apply { .. } => session.engine.contains(&Cap::Decisions) && permissions.apply,
+            CycleOp::Apply { .. }
+            | CycleOp::Reconcile {
+                confirm: Some(_), ..
+            } => session.engine.contains(&Cap::Decisions) && permissions.apply,
         };
         if !allowed {
             return Reply::error(ErrorCode::PermissionDenied);
         }
         match op {
+            CycleOp::Reconcile { goal, confirm } => {
+                return self
+                    .reconcile_patch(project, goal, confirm)
+                    .unwrap_or_else(failure);
+            }
             CycleOp::Apply { goal, token } => {
                 return self
                     .apply_patch(project, goal, &token)
@@ -144,7 +152,8 @@ impl Workspace {
                     });
                 }
                 CycleOp::Approve { goal, token } => store.approve_receipt(goal, &token)?,
-                CycleOp::Apply { .. }
+                CycleOp::Reconcile { .. }
+                | CycleOp::Apply { .. }
                 | CycleOp::Continue { .. }
                 | CycleOp::Switch { .. }
                 | CycleOp::Run { .. } => unreachable!(),
@@ -165,14 +174,44 @@ impl Workspace {
             work(store)
         })
     }
+    fn reconcile_patch(&self, project: Uuid, goal: i64, confirm: Option<String>) -> Result<Reply> {
+        let _slot = self.workers.worker(project)?;
+        let _write = self.writes.write(project)?;
+        let check = self
+            .project_store(project, |s| s.patch_intent(goal))?
+            .inspect()
+            .map_err(|_| ErrorCode::OperationUncertain)?;
+        if let Some(code) = confirm {
+            self.project_store(project, |s| s.confirm_recovery(check, &code))?;
+            Ok(Reply::Accepted { duplicate: false })
+        } else {
+            Ok(Reply::PatchRecovery {
+                project,
+                goal,
+                outcome: check.outcome().name().into(),
+                confirmation: check.confirmation()?,
+            })
+        }
+    }
     fn apply_patch(&self, project: Uuid, goal: i64, token: &str) -> Result<Reply> {
         let _slot = self.workers.worker(project)?;
         let _write = self.writes.write(project)?;
         let pending = self.project_store(project, |store| store.pending_patch(goal, token))?;
         let checked = pending.check()?;
         let claimed = self.project_store(project, |store| store.claim_patch(checked))?;
-        let applied = claimed.execute()?;
-        self.project_store(project, |store| store.finish_patch(applied))?;
+        let result = claimed
+            .execute()
+            .and_then(|applied| self.project_store(project, |s| s.finish_patch(applied)));
+        if result.is_err() {
+            let observed = self
+                .project_store(project, |s| s.patch_intent(goal))?
+                .inspect()
+                .ok();
+            self.project_store(project, |s| {
+                s.recover_attempt(goal, observed)?;
+                s.recovery_result(goal)
+            })?;
+        }
         Ok(Reply::Accepted { duplicate: false })
     }
 

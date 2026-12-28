@@ -98,7 +98,7 @@ impl Store {
             .query_row(
                 "SELECT g.state,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),
             q.wake,c.phase,i.goal IS NOT NULL,i.expected IS NOT NULL,
-            EXISTS(SELECT 1 FROM events WHERE goal=g.id AND detail='operation_uncertain')
+            i.expected IS NOT NULL AND COALESCE((SELECT detail FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)='operation_uncertain',0)
             FROM goals g LEFT JOIN quota_schedule q ON q.goal=g.id
             LEFT JOIN cycle_checkpoints c ON c.goal=g.id LEFT JOIN cycle_intents i ON i.goal=g.id
             WHERE g.project=? AND g.id=?",

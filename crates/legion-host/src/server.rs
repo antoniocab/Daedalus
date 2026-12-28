@@ -319,6 +319,7 @@ fn serve(
             }
             if granted.engine.contains(&EngineCapability::Workspace) {
                 capabilities.push("cycle.show".into());
+                capabilities.push("cycle.reconcile".into());
                 if granted.engine.contains(&EngineCapability::RunCycles) {
                     capabilities.extend(["cycle.run", "cycle.cancel"].map(String::from));
                 }
@@ -372,7 +373,11 @@ fn serve(
                 Command::GitChange { .. }
                     | Command::Cycle {
                         operation: legion_protocol::cycle::CycleOp::Approve { .. }
-                            | legion_protocol::cycle::CycleOp::Apply { .. },
+                            | legion_protocol::cycle::CycleOp::Apply { .. }
+                            | legion_protocol::cycle::CycleOp::Reconcile {
+                                confirm: Some(_),
+                                ..
+                            },
                         ..
                     }
             )
