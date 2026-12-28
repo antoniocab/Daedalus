@@ -147,3 +147,71 @@ fn file_save_rejects_readonly_and_replaced_roots() {
     );
     assert_eq!(fs::read_to_string(file).unwrap(), "initial");
 }
+
+#[test]
+#[ignore = "Local CLI and Unix socket"]
+fn cli_save_preserves_the_bytes_after_the_permission_line() {
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("notes.md"), "initial").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(dir.path())
+        .arg("--issue-files")
+        .arg(&project)
+        .arg("--issue-edit")
+        .arg(&project)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut grants = BufReader::new(child.stdout.take().unwrap()).lines();
+    let ticket = grants.next().unwrap().unwrap().parse().unwrap();
+    let edit = grants.next().unwrap().unwrap();
+    let h = Host { dir, child, ticket };
+    let invoke = |args: &[&str], input: String| {
+        let mut cli =
+            Command::new(Path::new(env!("CARGO_BIN_EXE_legion-host")).with_file_name("legion"))
+                .arg("--project")
+                .arg(&project)
+                .arg("--host-profile")
+                .arg(h.dir.path())
+                .arg("files")
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+        cli.stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = cli.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let doc = invoke(&["read", "notes.md"], format!("{}\n", h.ticket));
+    let payload = "\n  título 🐐\nsegunda línea\r\n";
+    let saved = invoke(
+        &[
+            "save",
+            "notes.md",
+            "--revision",
+            doc["revision"].as_str().unwrap(),
+        ],
+        format!("{edit}\r\n{payload}"),
+    );
+    assert_eq!(saved["type"], "file_saved");
+    assert_eq!(
+        fs::read_to_string(project.join("notes.md")).unwrap(),
+        payload
+    );
+}

@@ -979,6 +979,52 @@ else:
         autonomous_goal(GoalCase::Clear)
     }
 
+    #[test]
+    #[ignore = "Unix host with disposable project and permission"]
+    fn restored_policy_requires_a_new_grant() {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        let root = temp.path();
+        let source = tempfile::tempdir().unwrap();
+        let original = legion::Store::open(Path::new(":memory:"), source.path()).unwrap();
+        original.set_delegation_policy("auto").unwrap();
+        let data = original.export(false).unwrap().pop().unwrap().1;
+        let db = root.join("test.sqlite3");
+        let mut catalog = legion::Store::open_catalog(&db).unwrap();
+        assert!(
+            catalog
+                .import_into(Some(root), &data, "fixture", false, || Ok(()))
+                .unwrap()
+        );
+        drop(catalog);
+        let policy = || {
+            legion::Store::open(&db, root)
+                .unwrap()
+                .delegation_policy()
+                .unwrap()
+        };
+        assert_eq!(policy(), "manual");
+        let h = host(root, &["run"]);
+        let args = ["policy", "auto"];
+        call(root, "", &args, false);
+        let oversized = format!("{}{}", h.1[0], " ".repeat(64));
+        assert!(call(root, &oversized, &args, false).contains("permission_denied"));
+        drop(h);
+        assert_eq!(policy(), "manual");
+        let h = host(root, &["run"]);
+        call(root, &h.1[0], &args, true);
+        call(root, &h.1[0], &["policy", "adaptive"], false);
+        drop(h);
+        assert_eq!(policy(), "auto");
+        let mut catalog = legion::Store::open_catalog(&db).unwrap();
+        assert!(
+            !catalog
+                .import_into(Some(root), &data, "fixture", false, || Ok(()))
+                .unwrap()
+        );
+        drop(catalog);
+        assert_eq!(policy(), "auto");
+    }
+
     struct Host(Child, Vec<String>);
     impl Drop for Host {
         fn drop(&mut self) {

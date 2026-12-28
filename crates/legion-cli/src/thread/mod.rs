@@ -99,7 +99,7 @@ pub struct Send {
     effort: Option<String>,
     #[arg(long)]
     attach: Vec<String>,
-    /// Read and send the selected UTF-8 files for this turn only.
+    /// Comparte el contenido completo. Revisa antes con --preview y elimina los secretos.
     #[arg(long)]
     share_files: bool,
     /// Live attachment consent from --share-files --preview for this exact turn.
@@ -217,6 +217,26 @@ fn attachments(
     share: bool,
 ) -> Result<Vec<legion_protocol::chat::Attachment>> {
     ensure!(files.len() <= 8, "Máximo 8 adjuntos");
+    if share && !files.is_empty() {
+        let config = files.iter().flat_map(|name| name.split('/')).any(|part| {
+            matches!(
+                part.to_ascii_lowercase().as_str(),
+                ".kube"
+                    | ".gnupg"
+                    | ".docker"
+                    | ".config"
+                    | ".netrc"
+                    | ".git-credentials"
+                    | ".env.example"
+            )
+        });
+        if config {
+            eprintln!("Atención: una ruta de configuración puede contener credenciales.");
+        }
+        eprintln!(
+            "Compartir archivos incluye el texto completo. Revisa --preview antes de enviar. El filtro de rutas no detecta secretos en el contenido."
+        );
+    }
     let mut result = vec![];
     for name in files {
         crate::backup::check_path(name)?;

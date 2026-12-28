@@ -477,6 +477,9 @@ fn restore(
         "Proyecto restaurado · {}. Ninguna tarea iniciada.",
         store.project_id()
     );
+    println!(
+        "Delegación manual. Para reactivarla, revisa el equipo y ejecuta cycle policy auto, propose o adaptive con un permiso nuevo de --issue-cycle run."
+    );
     Ok(())
 }
 

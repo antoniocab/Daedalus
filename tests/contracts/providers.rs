@@ -1150,3 +1150,45 @@ fn check_hosted_unload(cancel: bool) {
     );
     assert!(listener.accept().is_err(), "unexpected repeated unload");
 }
+
+#[test]
+#[ignore = "Unix host and synthetic attachment"]
+fn attachment_warning_keeps_the_preview_machine_readable() {
+    let (h, _) = fixture(1);
+    let id = run(&h, &["new", "warning"], None, true);
+    let dir = h.dir.path();
+    fs::create_dir(dir.join(".kube")).unwrap();
+    fs::write(dir.join(".kube/config"), "synthetic-only-213").unwrap();
+    let preview = cli::cli(&h)
+        .arg("--host-profile")
+        .arg(dir)
+        .args([
+            "thread",
+            "send",
+            id.as_str().unwrap(),
+            "read",
+            "--provider",
+            "codex",
+            "--model",
+            "test",
+            "--attach",
+            ".kube/config",
+            "--share-files",
+            "--preview",
+        ])
+        .output()
+        .unwrap();
+    let warning = String::from_utf8_lossy(&preview.stderr);
+    assert!(preview.status.success(), "{warning}");
+    assert!(warning.contains("credenciales") && warning.contains("texto completo"));
+    assert!(!warning.contains("synthetic-only-213") && !warning.contains(".kube"));
+    let data: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert!(
+        data["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("synthetic-only-213")
+    );
+    assert!(data["confirmation"].is_string());
+    assert!(!dir.join("calls").exists());
+}

@@ -325,22 +325,12 @@ pub fn live(
 ) -> Result<()> {
     use legion_client::unix::Live;
     use legion_protocol::{
-        Command, ErrorCode, Reply, capabilities::EngineCapability as Cap, cycle::CycleOp as Op,
+        Command, Reply, capabilities::EngineCapability as Cap, cycle::CycleOp as Op,
     };
     let proof = if matches!(cmd, Cmd::Show { .. } | Cmd::Reconcile { confirm: None, .. }) {
         None
     } else {
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y proporciona el permiso de un uso por stdin"
-        );
-        let mut line = String::new();
-        io::stdin().read_line(&mut line)?;
-        Some(
-            line.trim()
-                .parse()
-                .map_err(|_| ErrorCode::PermissionDenied)?,
-        )
+        Some(crate::live::proof(profile, "--issue-cycle")?)
     };
     match cmd {
         Cmd::Policy { .. }

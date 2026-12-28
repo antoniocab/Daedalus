@@ -100,6 +100,8 @@ Cada ciclo tiene una clave de idempotencia por proyecto. El host confirma el alt
 
 ### Permisos
 
+La CLI lee el UUID de un solo uso en la primera línea de la entrada estándar. El límite de 64 bytes incluye el salto de línea. Admite LF o CRLF. Un permiso mal formado o demasiado largo se rechaza antes de contactar con el host. En `files save` el texto empieza inmediatamente después de esa línea y conserva sus espacios y saltos.
+
 El cliente que inicia `legion-host` puede pedir varias credenciales con `--issue-cycle`. El host imprime un UUID por línea en el orden solicitado. El cliente debe capturar esa salida en privado, sin registrarla ni entregarla al modelo. Cada credencial se consume al negociar una sesión. El permiso dura lo que dure esa conexión. La CLI abre una conexión por comando. Un host iniciado con credenciales de ciclo espera hasta dos minutos de inactividad antes de salir.
 
 | Credencial | Operación de la CLI con `--host-profile RUTA` |
@@ -206,6 +208,8 @@ En chat y ciclos alojados en Unix, si está activada la descarga de Ollama local
 **Contexto.** Por defecto el modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. El historial omite herramientas, turnos incompletos, adjuntos anteriores y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
 
 ### Adjuntos en el chat en vivo
+
+Al compartir adjuntos, la CLI avisa por la salida de errores y mantiene el JSON de la vista previa en la salida estándar. Algunas rutas de configuración reciben un aviso adicional. Revisa siempre el contenido completo. Un nombre corriente también puede ocultar credenciales.
 
 El límite por archivo es de 8 KiB. La petición y la vista previa deben caber por separado en tramas de 16 KiB, incluidos los metadatos y los caracteres de escape de JSON. Legion reserva 512 bytes para la envoltura de la vista previa. Si se supera el límite, reduce los adjuntos y genera otra vista previa. Legion rechaza el exceso sin recortar el contenido.
 

@@ -3,6 +3,27 @@ use anyhow::{Result, bail, ensure};
 use legion_client::unix::Live;
 use legion_protocol::{Command, GoalAction, Reply, project::MemoryOp};
 use serde_json::json;
+use std::io::{self, BufRead, IsTerminal, Read};
+
+// One bounded line, including its delimiter. Never parse a truncated prefix
+// or include the submitted permission in an error.
+fn parse_proof(input: &mut impl BufRead) -> Result<uuid::Uuid> {
+    use legion_protocol::ErrorCode::PermissionDenied;
+    const LIMIT: u64 = 64;
+    let mut line = zeroize::Zeroizing::new(Vec::new());
+    let bytes = input.take(LIMIT + 1).read_until(b'\n', &mut line)?;
+    ensure!(bytes <= LIMIT as usize, PermissionDenied);
+    let value = std::str::from_utf8(&line).map_err(|_| PermissionDenied)?;
+    Ok(value.trim().parse().map_err(|_| PermissionDenied)?)
+}
+
+pub(crate) fn proof(profile: Option<&std::path::Path>, kind: &str) -> Result<uuid::Uuid> {
+    ensure!(
+        profile.is_some() && !io::stdin().is_terminal(),
+        "Usa --host-profile y pasa el permiso de {kind} por stdin"
+    );
+    parse_proof(&mut io::stdin().lock())
+}
 
 fn goal_json(goal: i64, objective: &str, state: &str) -> serde_json::Value {
     json!({
@@ -302,7 +323,6 @@ pub(super) fn dispatch(
     requested.engine.insert(Cap::Workspace);
     if let Action::Usage { refresh } = action {
         use legion_protocol::usage::Source;
-        use std::io::{self, BufRead, IsTerminal, Read};
         let refresh = match refresh.as_deref() {
             Some("codex") => Some(Source::Codex),
             Some("opencode") => Some(Source::Opencode),
@@ -315,15 +335,9 @@ pub(super) fn dispatch(
         } else {
             (Cap::Usage, "--issue-usage")
         };
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de {flag} por stdin"
-        );
-        let mut proof = String::new();
-        io::stdin().lock().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, flag)?;
         requested.engine.insert(cap);
-        let mut client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let mut client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         let project = client.project();
         return match client.call(Command::Usage { project, refresh })? {
             Reply::Usage { project: p, report } if p == project => show(&report),
@@ -331,17 +345,10 @@ pub(super) fn dispatch(
         };
     }
     if let Action::Instances(cmd) = action {
-        use std::io::{self, BufRead, IsTerminal, Read};
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de --issue-instances por stdin"
-        );
         let operation = cmd.operation()?;
-        let mut proof = String::new();
-        io::stdin().lock().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, "--issue-instances")?;
         requested.engine.insert(Cap::Instances);
-        let mut client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let mut client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         let project = client.project();
         let reply = client.call(Command::Instances { project, operation })?;
         return match &reply {
@@ -353,46 +360,25 @@ pub(super) fn dispatch(
         };
     }
     if let Action::Desktop(cmd) = action {
-        use std::io::{self, BufRead, IsTerminal, Read};
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de escritorio por stdin"
-        );
-        let mut proof = String::new();
-        io::stdin().lock().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, "escritorio")?;
         requested.desktop.insert(cmd.capability());
-        let client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         return crate::desktop::run(client, root, cmd);
     }
     if let Action::Terminal { shell } = action {
-        use std::io::{self, BufRead, IsTerminal, Read};
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de --issue-terminal por stdin"
-        );
-        let mut proof = String::new();
-        io::stdin().lock().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, "--issue-terminal")?;
         requested.engine.insert(Cap::Terminal);
-        let client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         return crate::terminal::run(client, shell);
     }
     if let Action::Git(cmd) = action {
-        use std::io::{self, BufRead, IsTerminal, Read};
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso de Git correspondiente por stdin"
-        );
-        let mut proof = String::new();
-        io::stdin().lock().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, "Git")?;
         requested.engine.insert(Cap::Git);
         let mutation = cmd.mutation();
         if let Some((change, Some(_))) = &mutation {
             change.kind().request(&mut requested);
         }
-        let mut client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let mut client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         if let Some((change, confirm)) = mutation {
             let project = client.project();
             let reply = client.call(Command::GitChange {
@@ -413,14 +399,7 @@ pub(super) fn dispatch(
     }
     if let Action::Files(cmd) = action {
         use legion_protocol::files::FileOp;
-        use std::io::{self, BufRead, IsTerminal, Read};
-        ensure!(
-            profile.is_some() && !io::stdin().is_terminal(),
-            "Usa --host-profile y pasa el permiso por stdin"
-        );
-        let mut input = io::stdin().lock();
-        let mut proof = String::new();
-        input.by_ref().take(64).read_line(&mut proof)?;
+        let proof = proof(profile, "archivos")?;
         requested.engine.insert(Cap::Files);
         let operation = match cmd {
             Files::List { path, after } => FileOp::List { path, after },
@@ -428,7 +407,8 @@ pub(super) fn dispatch(
             Files::Save { path, revision } => {
                 requested.engine.insert(Cap::FileWrite);
                 let mut text = String::new();
-                input
+                io::stdin()
+                    .lock()
                     .take(legion_protocol::MAX_FRAME as u64 + 1)
                     .read_to_string(&mut text)?;
                 ensure!(
@@ -442,8 +422,7 @@ pub(super) fn dispatch(
                 }
             }
         };
-        let mut client =
-            Live::open_with_proof(db, profile, root, requested, Some(proof.trim().parse()?))?;
+        let mut client = Live::open_with_proof(db, profile, root, requested, Some(proof))?;
         let project = client.project();
         let reply = client.call(Command::Files { project, operation })?;
         match &reply {
@@ -467,19 +446,8 @@ pub(super) fn dispatch(
                 requested.engine.insert(Cap::Settings);
             }
             let proof = if cmd.external()? {
-                use std::io::{self, IsTerminal};
-                ensure!(
-                    profile.is_some() && !io::stdin().is_terminal(),
-                    "Usa --host-profile y proporciona el permiso de --issue-chat por stdin"
-                );
-                let mut line = String::new();
-                io::stdin().read_line(&mut line)?;
                 requested.engine.insert(Cap::ExternalChat);
-                Some(
-                    line.trim()
-                        .parse()
-                        .map_err(|_| legion_protocol::ErrorCode::PermissionDenied)?,
-                )
+                Some(proof(profile, "--issue-chat")?)
             } else {
                 None
             };
@@ -635,5 +603,46 @@ fn git(mut client: Live, cmd: Git) -> Result<()> {
             }
             _ => bail!("Respuesta Git incompatible"),
         }
+    }
+}
+
+#[test]
+fn permissions_are_bounded_and_leave_the_payload_intact() {
+    let id = uuid::Uuid::new_v4();
+    let data = format!("{id}\r\n  título\nsegunda línea\n");
+    let mut input = io::BufReader::new(data.as_bytes());
+    assert_eq!(parse_proof(&mut input).unwrap(), id);
+    let mut tail = String::new();
+    input.read_to_string(&mut tail).unwrap();
+    assert_eq!(tail, "  título\nsegunda línea\n");
+    assert_eq!(parse_proof(&mut id.to_string().as_bytes()).unwrap(), id);
+    let excessive = format!("{id}{}\n", " ".repeat(10000));
+    let mut bytes = excessive.as_bytes();
+    let err = parse_proof(&mut bytes).unwrap_err();
+    assert_eq!(err.to_string(), "permission_denied");
+    assert_eq!(bytes.len(), excessive.len() - 65);
+    for invalid in [b"".as_slice(), b"\n", b"\xff", b"invalid permission\n"] {
+        assert_eq!(
+            parse_proof(&mut &invalid[..]).unwrap_err().to_string(),
+            "permission_denied"
+        );
+    }
+}
+
+#[test]
+fn goal_json_matches_cold_serialization_for_every_state() {
+    use legion::State::*;
+    for state in [
+        Queued, Paused, Cancelled, Running, Review, Failed, Applied, Rejected,
+    ] {
+        let goal = legion::Goal {
+            id: 17,
+            objective: "Revisión 🐐".into(),
+            state,
+        };
+        assert_eq!(
+            goal_json(goal.id, &goal.objective, state.name()),
+            serde_json::to_value(&goal).unwrap()
+        );
     }
 }

@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as work:
     ids = {path: uid for uid, path in json.loads(cli("backup", "list"))}
     assert ids[str(source)] != ids[str(neighbor)]
     with sqlite3.connect(db) as con:
+        con.execute("INSERT INTO delegation_policy(project,mode) VALUES (?, 'auto')", (ids[str(source)],))
         def goal(state):
             return con.execute("INSERT INTO goals(project, kind, objective, state) VALUES (?, 'cycle', ?, ?)",
                                (ids[str(source)], state, state)).lastrowid
@@ -111,7 +112,10 @@ with tempfile.TemporaryDirectory() as work:
     restore = ["backup", "restore", pack, "--key-file", key, "--code"]
     cli(*restore, root=neighbor, fail="contiene datos")
     assert "vecino" in cli("recall", "Legion", root=neighbor)
-    cli(*restore, root=restored, database=clean)
+    notice = cli(*restore, root=restored, database=clean)
+    assert "Delegación manual" in notice and "--issue-cycle run" in notice
+    with sqlite3.connect(clean) as con:
+        assert not con.execute("SELECT 1 FROM delegation_policy").fetchall()
     assert "ya importada" in cli(*restore, root=restored, database=clean)
     assert "memoria aislada" in cli("recall", "Legion", root=restored, database=clean)
     assert "vecino" not in cli("recall", "Legion", root=restored, database=clean)

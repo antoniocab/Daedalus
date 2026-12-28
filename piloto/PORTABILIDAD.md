@@ -20,6 +20,12 @@ Genera la clave una sola vez. Conserva otra copia de la clave fuera del equipo, 
 
 El primer acceso a una base de los esquemas 1 a 8 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 9. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
 
+## Delegación tras restaurar
+
+Cada proyecto recién restaurado empieza con delegación manual, incluso si el original tenía reparto automático. Se recuperan el equipo y las preferencias de esfuerzo. La copia no autoriza ejecutar tareas.
+
+Para volver al reparto automático, revisa el equipo con `mode show` y solicita al host un permiso nuevo con `--issue-cycle run`. Pasa el permiso por la entrada estándar de `cycle policy auto` con el proyecto y perfil de destino. También puedes elegir `propose` o `adaptive`. Repetir la misma importación sobre el mismo destino conserva la elección que hayas hecho después.
+
 ## Elegir el contenido
 
 - Por defecto se incluyen el grafo activo, objetivos, eventos, evidencias, propuestas, modo de agentes, política de esfuerzo si existe y el fichero de Discovery si está presente. Se incluyen los hilos locales, también los archivados, los borradores, las referencias a adjuntos y las fuentes de los mensajes. Las referencias no incluyen por sí solas el contenido de los archivos. El historial puede conservar datos que ya no están en el grafo. Las conversaciones que solo guarda el proveedor quedan fuera.

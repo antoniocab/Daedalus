@@ -796,8 +796,10 @@ Validación local en macOS arm64 con 290 pruebas y cinco rondas del piloto de do
 
 #### D-024.13 · Permisos, restauración y mantenimiento
 
-- [ ] Unificar la lectura acotada de permisos de CLI, comprobar la paridad de objetivos en frío y en vivo y reforzar los avisos al compartir archivos.
-- [ ] Informar al restaurar la delegación manual y exigir confirmación para reactivar la automática. Usar perfiles temporales en las pruebas.
+- [x] Unificar la lectura acotada de permisos de CLI, comprobar la paridad de objetivos en frío y en vivo y reforzar los avisos al compartir archivos.
+- [x] Informar al restaurar la delegación manual y exigir confirmación para reactivar la automática. Usar perfiles temporales en las pruebas.
+
+Validación local en macOS arm64 con 295 pruebas y el piloto de restauración cifrada D-015. La CLI limita la línea de permiso a 64 bytes. Se comprobó el guardado con contenido posterior al permiso, la paridad de los ocho estados de objetivos y la reactivación explícita de la delegación tras restaurar.
 
 #### D-024.14 · Documentación y candidato de la alpha
 
