@@ -251,10 +251,58 @@ fn request_error(err: ureq::Error, timeout: u64) -> anyhow::Error {
     }
 }
 
+fn unload_model(url: &Uri, model: &str) -> Result<()> {
+    let body = serde_json::json!({"model":model,"keep_alive":0,"stream":false});
+    let response = agent(15)
+        .post(url.clone())
+        .header("Content-Type", "application/json")
+        .send(body.to_string().as_bytes())
+        .map_err(|_| anyhow!("Ollama no confirmó la liberación del modelo"))?;
+    ensure!(
+        response.status().is_success(),
+        "Ollama rechazó la liberación del modelo"
+    );
+    Ok(())
+}
+
+// The hosted worker may be killed during a blocking request. An independent
+// process observes EOF on both normal completion and abrupt worker exit.
+#[cfg(unix)]
+pub fn ollama_guard() -> Result<()> {
+    let url = endpoint(&env::var("LEGION_API_BASE_URL")?)?;
+    let (_, unload) = policy(&url, None, Some("1"))?;
+    let local = unload.ok_or_else(|| anyhow!("Se requiere Ollama local"))?;
+    let model = env::var("LEGION_UNLOAD_MODEL")?;
+    ensure!(std::io::stdin().read(&mut [0])? == 0, "Control inesperado");
+    unload_model(&local, &model)
+}
+
+#[cfg(unix)]
+fn guard_model(lease: &fs::File, model: &str) -> Result<std::process::Child> {
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    // stdout is unused. Pass a duplicate of the locked file through it so
+    // another session cannot acquire the lease before cleanup finishes.
+    Ok(Command::new(env::current_exe()?)
+        .arg("ollama-guard")
+        .process_group(0)
+        .env_clear()
+        .env("LEGION_API_BASE_URL", env::var("LEGION_API_BASE_URL")?)
+        .env("LEGION_UNLOAD_MODEL", model)
+        .stdin(Stdio::piped())
+        .stdout(lease.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()?)
+}
+
 // One lease for a whole chat turn or fixed cycle, including validation and retries.
 pub struct Session {
     config: Config,
     _lease: Option<fs::File>,
+    #[cfg(unix)]
+    guard: Option<std::process::Child>,
     active: Option<String>,
 }
 impl Session {
@@ -277,6 +325,8 @@ impl Session {
         Ok(Self {
             config,
             _lease: lease,
+            #[cfg(unix)]
+            guard: None,
             active: None,
         })
     }
@@ -284,22 +334,32 @@ impl Session {
         let (Some(model), Some(url)) = (&self.active, &self.config.unload) else {
             return Ok(());
         };
-        let body = serde_json::json!({"model":model,"keep_alive":0,"stream":false});
-        let response = agent(15)
-            .post(url.clone())
-            .header("Content-Type", "application/json")
-            .send(body.to_string().as_bytes())
-            .map_err(|_| anyhow!("Ollama no confirmó la liberación del modelo"))?;
-        ensure!(
-            response.status().is_success(),
-            "Ollama rechazó la liberación del modelo"
-        );
+        #[cfg(unix)]
+        if let Some(mut guard) = self.guard.take() {
+            // Child::wait closes stdin. The guard owns this unload even if
+            // the worker is killed while waiting for the response.
+            self.active = None;
+            ensure!(
+                guard.wait()?.success(),
+                "Ollama no confirmó la liberación del modelo"
+            );
+            return Ok(());
+        }
+        unload_model(url, model)?;
         self.active = None;
         Ok(())
     }
     pub fn ask(&mut self, model: &str, prompt: &str) -> Result<String> {
         if self.config.unload.is_some() && self.active.as_deref() != Some(model) {
             self.unload()?;
+            #[cfg(unix)]
+            if crate::inference::hosted() {
+                let lease = self
+                    ._lease
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Falta el bloqueo local"))?;
+                self.guard = Some(guard_model(lease, model)?);
+            }
             self.active = Some(model.to_owned());
         }
         let Config {

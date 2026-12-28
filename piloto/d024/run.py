@@ -173,6 +173,21 @@ exec /usr/bin/sandbox-exec -p '{GUARD}' /usr/bin/python3 '{tmp}/agent.py' {name}
             assert len(pids)==4 and pids <= live
             if cancel:
                 call("A","cycle","cancel",ids["A"],permission="run")
+                # No cooperative release until both cancelled providers are gone.
+                cancelled = {int(p.read_text()) for p in children[:2]}
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        check_dead(cancelled)
+                        break
+                    except AssertionError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(.05)
+                live, _ = sample(host.pid)
+                assert pids - cancelled <= live, "cancellation crossed project boundary"
+                for label, state in (("A", "cancelled"), ("B", "running")):
+                    assert json.loads(call(label, "history", ids[label]))[-1]["state"] == state
             (tmp/"go").touch()
             for label, goal in ids.items():
                 target = "cancelled" if cancel and label=="A" else "review"

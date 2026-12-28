@@ -789,8 +789,10 @@ Validación local en macOS arm64 con 287 pruebas superadas, incluidas las ignora
 #### D-024.12 · Recuperación, cancelación y adjuntos
 
 - [x] Cerrar el grupo del proveedor al perder un worker bloqueado en chat o ciclos (f3e0c27).
-- [ ] Verificar el fin de los procesos y el estado del objetivo tras caída o cancelación, antes de liberar simuladores. Comprobar la descarga de Ollama al cancelar.
-- [ ] Probar varios adjuntos, caracteres escapados y límites de trama, sin truncar el consentimiento. Mantener las pruebas ignoradas en la aceptación local.
+- [x] Verificar el fin de los procesos y el estado del objetivo tras caída o cancelación, antes de liberar simuladores. Comprobar la descarga de Ollama al cancelar.
+- [x] Probar varios adjuntos, caracteres escapados y límites de trama, sin truncar el consentimiento. Mantener las pruebas ignoradas en la aceptación local.
+
+Validación local en macOS arm64 con 290 pruebas y cinco rondas del piloto de dos proyectos con 20.000 recuerdos sintéticos. Se verificó la orden de descarga con un simulador HTTP local, incluido el bloqueo hasta la respuesta. Las 50 rondas de aceptación quedan para D-024.14.
 
 #### D-024.13 · Permisos, restauración y mantenimiento
 

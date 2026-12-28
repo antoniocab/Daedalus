@@ -188,7 +188,7 @@ mod process;
 #[cfg(unix)]
 pub use process::provider_guard;
 #[cfg(unix)]
-pub(crate) use process::{Provider as ProviderProcess, watch_worker};
+pub(crate) use process::{Provider as ProviderProcess, hosted, watch_worker};
 
 // Keep the direct-child fallback on platforms without Unix process groups.
 #[cfg(not(unix))]

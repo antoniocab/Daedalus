@@ -922,3 +922,231 @@ fn cancellation_stops_provider_tree_even_when_worker_is_suspended() {
     assert!(!h.dir.path().join("late-provider").exists());
     assert!(!h.dir.path().join("late-child").exists());
 }
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn attachment_frame_boundaries_preserve_exact_consent() {
+    let (h, tickets) = fixture(1);
+    let id = run(&h, &["new", "limits"], None, true);
+    let t = id.as_str().unwrap();
+    let dir = h.dir.path();
+    let base = [
+        "send",
+        t,
+        "read",
+        "--provider",
+        "opencode",
+        "--model",
+        "opencode-go/test",
+        "--effort",
+        "low",
+        "--attach",
+        "one.md",
+        "--attach",
+        "two.md",
+        "--share-files",
+    ];
+    let preview = |ok| {
+        let mut args = base.to_vec();
+        args.push("--preview");
+        run(&h, &args, None, ok)
+    };
+    let one = "ñ".repeat(4096);
+    let two = "\\\"\n🐐".repeat(30);
+    fs::write(dir.join("one.md"), &one).unwrap();
+    fs::write(dir.join("two.md"), &two).unwrap();
+    let before = run(&h, &["resume", t], None, true);
+    let allowed = preview(true);
+    let prompt = allowed["prompt"].as_str().unwrap();
+    let expected: Value = serde_json::from_str(prompt.split_once('\n').unwrap().1).unwrap();
+    assert_eq!(
+        expected["files"],
+        json!([{"path":"one.md","text":one},{"path":"two.md","text":two}])
+    );
+    // UUIDs and the confirmation digest are fixed-width. Each extra ASCII
+    // byte increases the serialized reply by exactly one byte.
+    let reply = legion_protocol::Reply::ChatPreview {
+        project: Uuid::nil(),
+        thread: Uuid::nil(),
+        provider: allowed["provider"].as_str().unwrap().into(),
+        prompt: prompt.into(),
+        confirmation: allowed["confirmation"].as_str().unwrap().into(),
+    };
+    let padding = legion_protocol::MAX_FRAME - 512 - serde_json::to_vec(&reply).unwrap().len();
+    let at_limit = format!("{two}{}", "z".repeat(padding));
+    fs::write(dir.join("two.md"), &at_limit).unwrap();
+    let full = preview(true);
+    let payload: Value =
+        serde_json::from_str(full["prompt"].as_str().unwrap().split_once('\n').unwrap().1).unwrap();
+    assert_eq!(payload["files"][1]["text"], at_limit);
+    fs::write(dir.join("two.md"), format!("{at_limit}z")).unwrap();
+    preview(false);
+    // Fits the request but escaping twice would overflow the preview.
+    fs::write(dir.join("two.md"), "\\".repeat(2200)).unwrap();
+    preview(false);
+    // Two individually valid files exceed the request frame together.
+    fs::write(dir.join("two.md"), "x".repeat(8192)).unwrap();
+    preview(false);
+    fs::write(dir.join("two.md"), "x".repeat(8193)).unwrap();
+    preview(false);
+    assert_eq!(before, run(&h, &["resume", t], None, true));
+    assert!(!dir.join("calls").exists());
+    fs::write(dir.join("two.md"), &two).unwrap();
+    let mut args = base.to_vec();
+    args.extend([
+        "--confirm-context",
+        allowed["confirmation"].as_str().unwrap(),
+    ]);
+    let ack = run(&h, &args, Some(&tickets[0]), true);
+    let result = cli::cli(&h)
+        .args(["thread", "watch", t, "--after", &ack["seq"].to_string()])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("completed")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&fs::read_to_string(dir.join("calls")).unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+#[ignore = "Unix socket and loopback Ollama simulator"]
+fn cancelled_hosted_api_unloads_before_releasing_lease() {
+    check_hosted_unload(true);
+}
+
+#[test]
+#[ignore = "Unix socket and loopback Ollama simulator"]
+fn completed_hosted_api_unloads_before_releasing_lease() {
+    check_hosted_unload(false);
+}
+
+fn check_hosted_unload(cancel: bool) {
+    use std::{
+        io::Read,
+        net::{TcpListener, TcpStream},
+        time::Instant,
+    };
+    fn request(listener: &TcpListener) -> (TcpStream, String, Value) {
+        let start = Instant::now();
+        let mut socket = loop {
+            match listener.accept() {
+                Ok((s, _)) => break s,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        && start.elapsed() < Duration::from_secs(5) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                Err(e) => panic!("missing local request: {e}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut reader = BufReader::new(&mut socket);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let mut size = None;
+        for header in reader.by_ref().lines() {
+            let header = header.unwrap().to_ascii_lowercase();
+            if header.is_empty() {
+                break;
+            }
+            if let Some(len) = header.strip_prefix("content-length:") {
+                size = Some(len.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut bytes = vec![0; size.unwrap()];
+        reader.read_exact(&mut bytes).unwrap();
+        (socket, line, serde_json::from_slice(&bytes).unwrap())
+    }
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(dir.path())
+        .arg("--issue-chat")
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("PATH", dir.path())
+        .env(
+            "LEGION_API_BASE_URL",
+            format!("http://{}/v1", listener.local_addr().unwrap()),
+        )
+        .env("LEGION_OLLAMA_UNLOAD", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ticket = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap();
+    let h = Host {
+        dir,
+        child,
+        ticket: Uuid::nil(),
+    };
+    let id = run(&h, &["new", "ollama"], None, true);
+    let t = id.as_str().unwrap();
+    let ack = run(
+        &h,
+        &["send", t, "ping", "--provider", "api", "--model", "test"],
+        Some(&ticket),
+        true,
+    );
+    let (mut pending, line, _) = request(&listener);
+    assert!(line.starts_with("POST /v1/chat/completions "));
+    if cancel {
+        run(
+            &h,
+            &["stop", t, "--key", ack["key"].as_str().unwrap()],
+            None,
+            true,
+        );
+    } else {
+        let reply=json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}).to_string();
+        write!(
+            pending,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        )
+        .unwrap();
+    }
+    let (mut unload, line, body) = request(&listener);
+    assert!(line.starts_with("POST /api/generate "));
+    assert_eq!(body, json!({"model":"test","keep_alive":0,"stream":false}));
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(h.dir.path().join(".legion-local-api.lock"))
+        .unwrap();
+    assert!(matches!(
+        lease.try_lock(),
+        Err(fs::TryLockError::WouldBlock)
+    ));
+    unload
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let start = Instant::now();
+    while lease.try_lock().is_err() {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let result = cli::cli(&h)
+        .args(["thread", "watch", t, "--after", &ack["seq"].to_string()])
+        .output()
+        .unwrap();
+    let expected = if cancel { "cancelled" } else { "completed" };
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains(expected),
+        "{result:?}"
+    );
+    assert!(listener.accept().is_err(), "unexpected repeated unload");
+}

@@ -10,6 +10,10 @@ static GROUPS: Mutex<Option<Vec<Pid>>> = Mutex::new(Some(Vec::new()));
 
 static HOSTED: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn hosted() -> bool {
+    HOSTED.load(Ordering::Acquire)
+}
+
 pub(crate) fn watch_worker() -> anyhow::Result<std::sync::mpsc::Receiver<()>> {
     let barrier = legion_client::unix::watch_barrier_with(cancel_providers)?;
     HOSTED.store(true, Ordering::Release);
@@ -72,10 +76,7 @@ impl Provider {
         let groups = active
             .as_mut()
             .ok_or_else(|| io::Error::other("Worker cerrado"))?;
-        let leader = HOSTED
-            .load(Ordering::Acquire)
-            .then(Leader::start)
-            .transpose()?;
+        let leader = hosted().then(Leader::start).transpose()?;
         let pgid = leader.as_ref().map_or(0, |l| l.0.id() as i32);
         let child = command.process_group(pgid).spawn()?;
         let group = Pid::from_raw(pgid).unwrap_or_else(|| Pid::from_child(&child));

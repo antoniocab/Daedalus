@@ -201,9 +201,13 @@ Para otro proveedor cambia el par proveedor y modelo y utiliza un permiso nuevo.
 
 En Unix, el chat y la consulta explícita de versiones ejecutan cada proveedor en un grupo de procesos privado. Legion cierra el grupo cuando termina la operación, también al recibir una salida inválida o agotar el tiempo. En el chat alojado, el proceso auxiliar vigila la conexión con el host para cerrar el grupo si se cancela el turno o cae el host. Esto cubre los descendientes que permanecen en el grupo. La desconexión de la interfaz permite seguir el turno desde otro cliente.
 
+En chat y ciclos alojados en Unix, si está activada la descarga de Ollama local, un proceso independiente conserva el bloqueo de la API local mientras solicita `keep_alive: 0` al terminar o cancelar. La petición tiene un límite de 15 segundos. El estado cancelado confirma el cierre del turno en Legion. La liberación efectiva de memoria depende de Ollama. Mientras termina la limpieza, otra tarea local puede encontrar el bloqueo ocupado.
+
 **Contexto.** Por defecto el modo en vivo envía el texto actual. Con `--history` también comparte hasta 16 KiB de intercambios completos recientes desde el último borrado o resumen, incluso si pertenecen a otro proveedor. Al construir ese contexto revisa como máximo 512 eventos y 64 KiB de registros. El historial omite herramientas, turnos incompletos, adjuntos anteriores y fuentes del grafo. El prompt completo se limita a 32 KiB. Al cambiar de proveedor, revisa el historial antes de autorizar su envío.
 
 ### Adjuntos en el chat en vivo
+
+El límite por archivo es de 8 KiB. La petición y la vista previa deben caber por separado en tramas de 16 KiB, incluidos los metadatos y los caracteres de escape de JSON. Legion reserva 512 bytes para la envoltura de la vista previa. Si se supera el límite, reduce los adjuntos y genera otra vista previa. Legion rechaza el exceso sin recortar el contenido.
 
 Con el host activo, `--attach` conserva la ruta como referencia local. Por defecto el modelo no recibe ni la ruta ni el contenido. Para compartir, prepara el primer bloque del ejemplo anterior con un permiso nuevo y elige un archivo de texto sin secretos. Esta vista previa muestra el contexto completo en tu terminal sin gastar el permiso ni llamar al modelo.
 

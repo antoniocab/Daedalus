@@ -22,7 +22,10 @@ msg=sys.stdin.read()
 if msg.startswith('Planifica'):
  record('plan')
  if (p/'switch').exists():(p/'other').unlink()
- if (p/'stall').exists():time.sleep(30)
+ if (p/'stall').exists():
+  import os
+  (p/'planning').write_text(str(os.getpid()))
+  time.sleep(30)
  reply=dict(reason='clock',tasks=[dict(slot=0,task='Fix',files=['src/lib.rs'],after=[])])
 elif msg.startswith('Diagnostica'):
  record('diagnose')
@@ -283,12 +286,31 @@ fn trial(case: &str) {
         return;
     }
     if case == "crash" {
-        wait(|| calls().contains("plan"));
+        let marker = root.join("planning");
+        wait(|| marker.metadata().is_ok_and(|m| m.len() > 0));
+        let pid = fs::read_to_string(marker).unwrap().parse::<i32>().unwrap();
+        let process = rustix::process::Pid::from_raw(pid).unwrap();
         drop(h);
+        let start = Instant::now();
+        while rustix::process::test_kill_process(process) != Err(rustix::io::Errno::SRCH) {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "provider survived host crash"
+            );
+            thread::sleep(Duration::from_millis(25));
+        }
         fs::remove_file(root.join("stall")).unwrap();
         let h = boot(root);
         let entries: Value =
             serde_json::from_str(&run(root, &h.1[2], &["instances", "list"])).unwrap();
+        let paused = state();
+        assert_eq!(paused["state"], "paused");
+        assert!(
+            paused["detail"]
+                .as_str()
+                .unwrap()
+                .contains("incierto (planning)")
+        );
         let item = &entries[0];
         assert_eq!(item["state"], "uncertain");
         assert_eq!(calls().matches("plan").count(), 1);
@@ -302,6 +324,7 @@ fn trial(case: &str) {
         ))
         .unwrap();
         assert_eq!(result[0]["state"], "idle");
+        assert_eq!(state(), paused, "reconciliation must not replay the plan");
         assert_eq!(calls().matches("plan").count(), 1);
         return;
     }
