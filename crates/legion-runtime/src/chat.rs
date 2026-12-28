@@ -240,7 +240,7 @@ pub fn worker() -> Result<()> {
         io::stdin().lock().take(262144).read_line(&mut input)?;
         ensure!(input.ends_with('\n'), "Entrada incompleta");
         // Providers have their own process groups. Stop them before exiting on host EOF.
-        let _owner = legion_client::unix::watch_barrier_with(crate::inference::cancel_providers)?;
+        let _owner = crate::inference::watch_worker()?;
         let (target, prompt): (Target, String) = serde_json::from_str(&input)?;
         ensure!(prompt.len() <= 32768, "Entrada excesiva");
         let mut total = 0;

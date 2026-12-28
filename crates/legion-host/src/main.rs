@@ -17,6 +17,9 @@ fn main() -> anyhow::Result<()> {
         second.as_deref().and_then(|a| a.to_str()),
         args.next(),
     ) {
+        (Some("provider-guard"), None, None) if second.is_none() => {
+            return Ok(legion_runtime::inference::provider_guard()?);
+        }
         (Some("cycle-worker"), None, None) if second.is_none() => {
             return legion_runtime::cycle::worker();
         }

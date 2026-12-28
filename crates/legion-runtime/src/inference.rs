@@ -175,7 +175,9 @@ pub(crate) const DENY_TOOLS: &str =
 #[cfg(unix)]
 mod process;
 #[cfg(unix)]
-pub(crate) use process::{Provider as ProviderProcess, cancel_providers};
+pub use process::provider_guard;
+#[cfg(unix)]
+pub(crate) use process::{Provider as ProviderProcess, watch_worker};
 
 // Keep the direct-child fallback on platforms without Unix process groups.
 #[cfg(not(unix))]

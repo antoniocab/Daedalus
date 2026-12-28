@@ -9,10 +9,19 @@ args=sys.argv[1:]
 def arg(k):return args[args.index(k)+1]
 def emit(**event): print(json.dumps(event),flush=True)
 prompt=json.loads(sys.stdin.read().split('\n',1)[1])
-if prompt['message'] in ('silent','crash'):
+if prompt['message'] in ('silent','crash','stalled'):
  import subprocess
  subprocess.Popen(['/bin/sh','-c','/bin/sleep 1; echo late > "$1"', 'child', str(exe.parent/'late-child')],
                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+if prompt['message']=='stalled':
+ import signal
+ worker=os.getppid()
+ assert worker>1 and os.getpgid(worker)==worker and os.getpgrp()!=worker
+ os.kill(worker,signal.SIGSTOP)
+ (exe.parent/'stalled').touch()
+ time.sleep(1)
+ (exe.parent/'late-provider').touch()
+ sys.exit(1)
 with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
 assert not (pathlib.Path.cwd()/'secret.md').exists()
 if prompt['message']=='block':
@@ -869,4 +878,47 @@ fn attachment_confirmation_needs_a_ticket_and_replays_only_identical_inputs() {
             .count(),
         1
     );
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn cancellation_stops_provider_tree_even_when_worker_is_suspended() {
+    let (h, tickets) = fixture(1);
+    let id = run(&h, &["new", "stalled"], None, true);
+    let t = id.as_str().unwrap();
+    let ack = run(
+        &h,
+        &[
+            "send",
+            t,
+            "stalled",
+            "--provider",
+            "codex",
+            "--model",
+            "test",
+        ],
+        Some(&tickets[0]),
+        true,
+    );
+    let stalled = h.dir.path().join("stalled");
+    for _ in 0..250 {
+        if stalled.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(stalled.exists(), "worker did not suspend");
+    run(
+        &h,
+        &["stop", t, "--key", ack["key"].as_str().unwrap()],
+        None,
+        true,
+    );
+    std::thread::sleep(Duration::from_millis(1400));
+    assert_eq!(
+        run(&h, &["resume", t], None, true)["events"][1]["body"]["kind"],
+        "cancelled"
+    );
+    assert!(!h.dir.path().join("late-provider").exists());
+    assert!(!h.dir.path().join("late-child").exists());
 }
