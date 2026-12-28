@@ -2,6 +2,23 @@
 
 El ensayo usa los binarios de producción de Daedalus, dos proyectos Rust generados en una carpeta temporal y tres ejecutables de prueba que imitan los protocolos de OpenCode, Codex y Claude Code. Ninguno necesita una cuenta. El entorno del host limita PATH al directorio temporal de los simuladores. Los permisos se entregan por tuberías. La compilación, Clippy, las pruebas de Rust, la generación de parches y SQLite son reales.
 
+## D-024.6 · Aceptación local automatizada
+
+Ejecuta la aceptación en un Mac con Apple Silicon. Revisa primero el historial con Gitleaks. Si faltan dependencias, `cargo fetch` necesita red para descargarlas. El script activa `CARGO_NET_OFFLINE=true` durante las comprobaciones. Los agentes simulados permiten validar el motor sin cuentas de proveedores.
+
+Para reproducir el flujo desde la raíz de un clon limpio con Gitleaks, Rust 1.100.1, Clippy, rustfmt, Python 3, Node y las herramientas de Apple, usa los comandos siguientes. Los verificadores necesitan `/usr/bin/timeout`, `/usr/bin/sandbox-exec` y las herramientas accesibles en `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` o `/bin`.
+
+```sh
+git rev-parse HEAD
+gitleaks git --redact --no-banner --log-opts=HEAD .
+cargo fetch --locked --target aarch64-apple-darwin
+bash piloto/d024/accept.sh
+```
+
+El [script](accept.sh) se detiene si falla cualquier etapa. Ejecuta formato, compilación del workspace, Clippy con avisos tratados como errores, todas las pruebas incluidas las ignoradas, compilación de distribución y los pilotos D-014, D-015, D-016 y D-024. Para repetir una etapa acepta `checks`, `tests`, `release` o el nombre del piloto, por ejemplo `bash piloto/d024/accept.sh D-015`. Compila primero los binarios que necesite esa etapa.
+
+La comprobación habitual usa cinco rondas de D-024 con veinte mil hechos sintéticos. Para la aceptación prolongada ejecuta `LEGION_ROUNDS=50 bash piloto/d024/accept.sh`. Registra el SHA, las versiones de las herramientas, los resultados y las métricas de carga en [RESULTADOS.md](RESULTADOS.md). La distribución de escritorio y el acceso a proveedores reales tienen validaciones separadas.
+
 ## Reproducción
 
 Ejecutar desde la raíz en macOS con las herramientas de línea de comandos de Apple, Rust, Git, Python 3.9 o posterior y las dependencias de Cargo en caché. Los ensayos requieren procesos hijos, sockets Unix, PTY y las utilidades de macOS ps, lsof, nc y sandbox-exec.

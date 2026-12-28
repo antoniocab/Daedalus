@@ -89,3 +89,38 @@ En la serie con precarga, el cambio de RSS en reposo entre las rondas 10 y 50 fu
 ### Repetición con la corrección final del chat
 
 Tras corregir la creación de directorios al recuperar conversaciones IPC, se recompiló el motor y se repitieron 50 rondas con 20.000 hechos. La memoria residente en reposo pasó de 11040 KiB en la ronda 10 a 11088 KiB en la ronda 50 y quedó en 11088 KiB tras cien lecturas. El host volvió a un proceso y nueve descriptores en cada reposo. Se recogieron 476 muestras en 121.46 segundos. Las tres series suman 150 rondas y 300 objetivos.
+
+<a id="d0246"></a>
+## D-024.6 · Aceptación del motor local
+
+Candidato [c12c8e0](https://github.com/antoniocab/Daedalus/commit/c12c8e08767c3a1613feebd175d9db54427890df), con el mismo código Rust que [fa4874b](https://github.com/antoniocab/Daedalus/commit/fa4874bf3eb60e58bb05cdb183a8ce00766061dd). Versión `0.1.0-dev`. Entorno local macOS 27.3.1 arm64, Rust 1.100.1 y Gitleaks 8.30.1. El [procedimiento](README.md) usó dependencias en caché, agentes simulados y proyectos temporales. La verificación local incluyó el historial con Gitleaks, el formato, Clippy, la compilación con Cargo.lock y 275 pruebas sin fallos ni omisiones.
+
+| Punto | Evidencia local |
+| --- | --- |
+| 001 | `uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer` comprueba la confirmación de un parche incierto y la continuación de otro. También se ensayó la caída tras aplicar y antes de registrar. |
+| 002 | `d243_resume_recovers_memory` y `d243_changed_memory_stays_paused` recuperan los hechos o conservan la pausa si cambió el contexto. |
+| 003 | D-014 verificó Rust, Python y Node en automático, manual y asistido. Distinguió comando prohibido y herramienta permitida ausente. |
+| 004 | `connection_limit_is_typed_and_capacity_returns` verificó el rechazo de la conexión 33 y la recuperación de capacidad. |
+| 005 | `d243_clock_on_start`, `d243_clock_on_continue` y `d243_clock_on_switch` verificaron el fallo del reloj antes de lanzar agentes. |
+| 006 | Los contratos de selección de equipo, persistencia por proyecto y configuración IPC comprobaron perfiles con espacios y mayúsculas. |
+| 007 | `locks_are_bounded_and_recovery_respects_a_live_writer` conservó el bloqueo activo durante la recuperación. |
+| 008 | `quota_needs_a_status_or_provider_signal` distinguió un error de cuota de un contador ordinario. |
+| 009 | `provider_group_is_reaped_on_timeout_and_overflow` y las pruebas de cancelación paralela verificaron la terminación de los descendientes del grupo. |
+| 010 | D-024 repitió la medición de memoria, procesos y descriptores con 20.000 hechos sintéticos. |
+
+D-015 comprobó cifrado, rechazo de clave errónea, restauración idempotente, historial Git, recuperación tras interrupción y aislamiento entre proyectos. D-016 recuperó 3 y 12 relaciones de un grafo de 15.000 hechos, con respuestas de 378 y 1.669 bytes dentro del límite de 2.048.
+
+En D-024 se aplicaron 50 propuestas, se rechazaron 49 y se canceló una en 121,76 segundos. Se recogieron 474 muestras. El RSS en reposo pasó de 11.040 KiB en la ronda 10 a 11.104 KiB en la 50 y permaneció en 11.104 KiB tras cien lecturas. Cada reposo registró un proceso y nueve descriptores. Los dos proyectos compartían un catálogo SQLite que pasó los controles de integridad y claves externas.
+
+### Alcance y límites
+
+- Las cifras de esta sección corresponden a la ejecución local en macOS arm64.
+- El muestreo no atribuye la memoria retenida a una causa concreta. Quedan por medir sesiones más largas y procesos que abandonen su grupo explícitamente.
+- Las pruebas no consumen cuota de IA. La autenticación, los límites comerciales y los cambios de versión de proveedores reales requieren ensayos específicos con cuentas autorizadas.
+- Windows, Linux, la interfaz de escritorio y el acceso real a Computer Use quedan fuera de esta aceptación. Se conserva la versión de desarrollo hasta revisar los resultados.
+
+### Repetición con D-024.9
+
+El [candidato D-024.9](https://github.com/antoniocab/Daedalus/commit/2d7ecdf487778340b56c20680d0b8bca1a68d9a4) superó la aceptación local con 281 pruebas, sin fallos ni omisiones, y los cuatro pilotos. El árbol ensayado fue `16d9f143b760305af887ec4811e5a85b8eee11e8`. Solo se añadió el resultado al plan antes del commit.
+
+En 50 rondas con dos proyectos y 20 000 hechos, Legion aplicó 50 propuestas, rechazó 49 y canceló una en 122,46 segundos. Las comprobaciones de integridad y claves foráneas de SQLite pasaron. Tras 100 lecturas adicionales se mantuvo el tamaño de la base y quedó un proceso con 11 232 KiB de RSS y nueve descriptores.

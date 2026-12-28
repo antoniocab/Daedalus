@@ -734,10 +734,11 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 - [x] AUD-009. Probar en Unix la terminación de los descendientes del grupo del proveedor al vencer el plazo, exceder la salida o cancelar el ciclo. Ver [cobertura y límites](piloto/d024/README.md).
 - [x] AUD-010. [Comparar dos series de 50 rondas](piloto/d024/RESULTADOS.md) con y sin 20.000 hechos iniciales. Registrar RSS, procesos y descriptores. La causa del crecimiento de memoria sigue sin atribuirse.
 
-#### D-024.6 · Aceptación final y automatización
+#### D-024.6 · Aceptación local y automatización
 
-- [ ] Automatizar en CI formato, Clippy, compilación bloqueada y pruebas del workspace con `--include-ignored` en macOS. Ejecutar D-014, D-015, D-016 y D-024 con datos temporales, sin cuentas ni llamadas a modelos.
-- [ ] Repetir las regresiones de los diez puntos en un candidato identificado. Registrar resultados, riesgos pendientes y pruebas que requieren otros sistemas o proveedores.
+- [x] Documentar la [aceptación local en macOS arm64](piloto/d024/README.md) con Gitleaks y automatizar mediante [accept.sh](piloto/d024/accept.sh) el formato, Clippy, la compilación con Cargo.lock, las pruebas con `--include-ignored` y los pilotos D-014, D-015, D-016 y D-024.
+- [x] Repetir las diez regresiones en el candidato `c12c8e0` y registrar [resultados locales, riesgos y alcance](piloto/d024/RESULTADOS.md#d0246). Pasaron 275 pruebas y los cuatro pilotos.
+- [x] Adoptar la aceptación local como criterio de integración. Registrar la revisión, el entorno y los resultados. La automatización en la nube queda aplazada.
 
 #### D-024.7 · Aislamiento de memoria y recuperación de copias
 
@@ -758,7 +759,6 @@ Validado en macOS arm64 con proveedores simulados. Pasaron 279 pruebas incluidas
 
 - [x] Distinguir [referencias locales de contenido compartido](piloto/IPC.md#adjuntos-en-el-chat-en-vivo) en el contrato de chat. Mostrar una vista previa del contexto y exigir autorización explícita. Verificar con un proveedor simulado que un archivo de prueba solo llega cuando se autoriza.
 - [x] Repetir las regresiones y los cuatro pilotos en macOS arm64 sobre el árbol Git `16d9f143b760305af887ec4811e5a85b8eee11e8`. Pasaron 281 pruebas. Con 20 000 hechos y 50 rondas se aplicaron 50 objetivos, se rechazaron 49 y se canceló uno en 122,46 s. Integridad SQLite correcta y un proceso en reposo tras 100 lecturas.
-- [ ] Confirmar una ejecución verde en GitHub Actions para el mismo candidato. La primera ejecución de D-024.6 quedó sin runner macOS y no ejecutó pasos.
 
 #### D-024.10 · Auditoría híbrida independiente antes de M3
 
@@ -778,7 +778,7 @@ Revisar el candidato `2d7ecdf487778340b56c20680d0b8bca1a68d9a4` en un clon limpi
 - [ ] Consolidar con Astra una vez cerrados los bloques. Agrupar por causa, reproducir los hallazgos con pruebas locales y distinguir fallos confirmados, hipótesis y lagunas de cobertura. Registrar desacuerdos y emitir veredictos separados para la alpha del motor y el inicio de M3.
 - [ ] Corregir y volver a probar los fallos críticos y altos antes de la alpha. Evaluar individualmente los medios con una decisión documentada y pasar los menores al backlog. Si queda un riesgo grave sin verificar, identificar la prueba pendiente antes de decidir. Limitar la siguiente revisión a las correcciones y sus regresiones.
 
-**Decisión de versión.** Mantener Legion en `0.1.0-dev`. Revisar el resultado de D-024.10 antes de iniciar M3. Para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64, exigir además el cierre de D-024.9 con GitHub Actions en verde sobre el candidato de publicación. La alpha de escritorio tendrá su propia aceptación.
+**Decisión de versión.** Mantener Legion en `0.1.0-dev`. Revisar el resultado de D-024.10 antes de iniciar M3. Para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64, resolver los bloqueos de la auditoría y repetir la aceptación local de 50 rondas sobre el candidato de publicación. La alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
