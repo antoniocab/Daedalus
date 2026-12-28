@@ -697,8 +697,8 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 
 #### D-024.3 · Memoria y reloj al reanudar
 
-- [ ] AUD-002. Recuperar los hechos autorizados al continuar manualmente y verificar su huella. Probar pausa, reinicio y cambios en el grafo sin enviar contexto distinto en silencio.
-- [ ] AUD-005. Propagar los fallos al iniciar el reloj en arranque, continuación y relevo. Comprobar que la respuesta del host y el estado persistido coinciden y que no se lanza un agente.
+- [x] AUD-002. [Recuperar los hechos autorizados](piloto/IPC.md#memoria-reanudacion) al continuar manualmente, incluso tras reiniciar. Verificar la huella de la selección ordenada, incluida la vacía. Mantener el ciclo en pausa si cambia el contexto o falta la huella de una consulta anterior.
+- [x] AUD-005. Propagar los fallos de arranque del reloj con `clock_start_failed`. Verificar con agentes simulados que al iniciar, continuar o cambiar de coordinador el host registra el fallo y detiene el ciclo antes de invocar al agente.
 
 #### D-024.4 · Discovery, conexiones e identidades
 

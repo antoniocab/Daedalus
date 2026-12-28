@@ -21,6 +21,10 @@ pub struct Plan {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Stage {
+    /// Hash of the ordered facts actually selected, including an empty selection.
+    /// Missing for jobs without recall and checkpoints predating D-024.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Pending>,
     pub base: String,

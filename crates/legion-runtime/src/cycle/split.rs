@@ -92,6 +92,11 @@ pub(super) fn execute(
         }
         checkpoint(
             Stage {
+                memory_digest: job
+                    .recall
+                    .as_ref()
+                    .map(|_| legion::cycle::memory_digest(&engine.memories))
+                    .transpose()?,
                 pending: None,
                 base: hash.into(),
                 plan,

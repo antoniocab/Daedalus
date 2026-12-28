@@ -355,18 +355,15 @@ impl Workspace {
                     && binding(s, &w.admission, &job)?.id == w.binding,
                 ErrorCode::InvalidRequest
             );
-            let memories = if let Some(expected) = &w.admission.memory_digest {
-                let facts = s.recall(
-                    job.recall.as_deref().ok_or(ErrorCode::InvalidRequest)?,
-                    2,
-                    12,
-                    2048,
-                )?;
-                ensure!(
-                    legion::patch::digest(&serde_json::to_vec(&facts)?)? == *expected,
-                    ErrorCode::PatchConflict
-                );
-                facts
+            // Legacy admissions omitted the digest for an empty selection.
+            // A newer split checkpoint also pins an explicitly empty result.
+            let digest = w
+                .admission
+                .memory_digest
+                .as_deref()
+                .or_else(|| w.admission.stage.as_ref()?.memory_digest.as_deref());
+            let memories = if digest.is_some() {
+                checked_facts(s, job.recall.as_deref(), digest)?
             } else {
                 Vec::new()
             };

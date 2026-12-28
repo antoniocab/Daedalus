@@ -331,13 +331,17 @@ mod hosted {
         GoalTimeout,
         Cancel,
         Resume,
+        MemoryResume,
+        MemoryChanged,
+        ClockExhausted,
         Auto,
         Budget,
     }
     fn branching(case: Scenario) {
         let timed = matches!(case, Scenario::ChildTimeout | Scenario::GoalTimeout);
         let cancel = case == Scenario::Cancel;
-        let resume = case == Scenario::Resume;
+        let memory = matches!(case, Scenario::MemoryResume | Scenario::MemoryChanged);
+        let resume = memory || matches!(case, Scenario::Resume | Scenario::ClockExhausted);
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
@@ -364,6 +368,7 @@ msg=sys.stdin.read()
 def record(label):
  with (root/'calls').open('a') as f:print(label,file=f)
 if exe.name=='opencode':
+ if (root/'expect-memory').exists():assert 'memoria_sintetica' in msg
  if 'Planifica sin herramientas' in msg:
   record('plan')
   if (root/'slow-plan').exists():time.sleep(1.3)
@@ -380,6 +385,7 @@ else:
  data=json.loads(msg.split('\n',1)[1])
  name=data['encargo']
  record(name)
+ assert 'memoria_sintetica' not in msg
  assert len(data['editables'])==1 and set(data)=={'editables','encargo'}
  if name!='three':
   (root/name).write_text(str(os.getpid()))
@@ -436,6 +442,15 @@ else:
             "--call-budget",
             if case == Scenario::Budget { "4" } else { "5" },
         ];
+        if memory {
+            cli(
+                root,
+                &["remember", "legiontest", "decision", "memoria_sintetica"],
+                true,
+            );
+            fs::write(root.join("expect-memory"), "").unwrap();
+            args.extend(["--recall", "legiontest"]);
+        }
         if case == Scenario::ChildTimeout {
             args.extend(["--time-budget", "15", "--subtask-timeout", "1"]);
         }
@@ -491,6 +506,37 @@ else:
         if resume {
             paused();
             assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "plan\n");
+            if matches!(case, Scenario::MemoryChanged | Scenario::ClockExhausted) {
+                drop(h);
+                let mut store = legion::Store::open(&root.join("test.sqlite3"), root).unwrap();
+                if memory {
+                    store
+                        .remember("legiontest", "additional", "newfact")
+                        .unwrap();
+                } else {
+                    store.set_cycle_charge(1, 3_600_000).unwrap();
+                }
+                drop(store);
+                let h = host(root, &["run"]);
+                let reply = call(root, &h.1[0], &["continue", "1"], false);
+                assert!(
+                    reply.contains(if memory {
+                        "memory_conflict"
+                    } else {
+                        "clock_start_failed"
+                    }),
+                    "{reply}"
+                );
+                let ev = history(root);
+                let last = ev.as_array().unwrap().last().unwrap();
+                assert_eq!(
+                    last["state"],
+                    if memory { "paused" } else { "failed" },
+                    "{ev}"
+                );
+                assert_eq!(fs::read_to_string(root.join("calls")).unwrap(), "plan\n");
+                return;
+            }
             call(root, &h.1[3], &["continue", "1"], true);
         }
         wait(|| {
@@ -975,6 +1021,43 @@ else:
         assert_eq!(out.status.success(), ok, "{args:?} {text}");
         text
     }
+    #[test]
+    #[ignore = "Host y agentes simulados en macOS"]
+    fn d243_resume_recovers_memory() {
+        branching(Scenario::MemoryResume)
+    }
+    #[test]
+    #[ignore = "Host y agentes simulados en macOS"]
+    fn d243_changed_memory_stays_paused() {
+        branching(Scenario::MemoryChanged)
+    }
+    #[test]
+    #[ignore = "Host y agentes simulados en macOS"]
+    fn d243_clock_on_continue() {
+        branching(Scenario::ClockExhausted)
+    }
+    #[test]
+    #[ignore = "Host y agentes simulados en macOS"]
+    fn d243_clock_on_switch() {
+        relay_case(true, false, true)
+    }
+    #[test]
+    #[ignore = "Host y agentes simulados en macOS"]
+    fn d243_clock_on_start() {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = dir.path();
+        fixture(root);
+        assert!(Command::new("/usr/bin/sqlite3").arg(root.join("test.sqlite3")).arg("CREATE TRIGGER deny_clock BEFORE INSERT ON cycle_time BEGIN SELECT RAISE(ABORT,'clock test'); END;").status().unwrap().success());
+        let h = host(root, &["run"; 2]);
+        let reply = call(root, &h.1[0], RUN, false);
+        assert!(reply.contains("clock_start_failed"), "{reply}");
+        assert_eq!(
+            history(root).as_array().unwrap().last().unwrap()["state"],
+            "failed"
+        );
+        assert!(call(root, &h.1[1], RUN, true).contains("true"));
+        assert!(!root.join("calls").exists());
+    }
     const RUN: &[&str] = &[
         "run",
         "Analiza el error, corrige el reloj y verifica las pruebas",
@@ -1154,19 +1237,19 @@ time.sleep(60)
     #[test]
     #[ignore = "Host, sockets y sandbox macOS. Tres CLI simuladas"]
     fn production_relay_limits_review_and_deduplicates() {
-        relay_case(false, false)
+        relay_case(false, false, false)
     }
     #[test]
     #[ignore = "Host y tres proveedores simulados en macOS"]
     fn hot_switch_resumes_verified_patch_once() {
-        relay_case(true, false)
+        relay_case(true, false, false)
     }
     #[test]
     #[ignore = "Host y tres CLI simuladas en macOS"]
     fn malformed_edits_retry_only_executor_before_switch() {
-        relay_case(true, true)
+        relay_case(true, true, false)
     }
-    fn relay_case(hot: bool, retry: bool) {
+    fn relay_case(hot: bool, retry: bool, exhausted: bool) {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
@@ -1296,6 +1379,12 @@ else:
             );
             call(root, "", &["show", "1"], false);
             drop(h);
+            if exhausted {
+                legion::Store::open(&root.join("test.sqlite3"), root)
+                    .unwrap()
+                    .set_cycle_charge(1, 3_600_000)
+                    .unwrap();
+            }
             let h = host(root, &["run", "run", "run", "run", "run", "run"]);
             let switch = [
                 "switch",
@@ -1340,6 +1429,19 @@ else:
                 &["switch", "1", "--coordinator", "codex/test", "--share-diff"],
                 false,
             );
+            if exhausted {
+                let reply = call(root, &h.1[3], &switch, false);
+                assert!(reply.contains("clock_start_failed"), "{reply}");
+                assert_eq!(
+                    history(root).as_array().unwrap().last().unwrap()["state"],
+                    "failed"
+                );
+                assert_eq!(
+                    fs::read_to_string(root.join("calls")).unwrap(),
+                    "opencode\ncodex\n"
+                );
+                return;
+            }
             call(root, &h.1[3], &switch, true);
             call(root, &h.1[4], &switch, false);
             wait(|| {

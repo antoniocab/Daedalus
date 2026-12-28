@@ -40,6 +40,8 @@ fn error_code_wire_contract() {
         (ErrorCode::UnknownProject, "unknown_project"),
         (ErrorCode::InvalidTransition, "invalid_transition"),
         (ErrorCode::StorageError, "storage_error"),
+        (ErrorCode::MemoryConflict, "memory_conflict"),
+        (ErrorCode::ClockStartFailed, "clock_start_failed"),
         (ErrorCode::PatchConflict, "patch_conflict"),
         (ErrorCode::ApprovalRequired, "approval_required"),
         (ErrorCode::OperationUncertain, "operation_uncertain"),

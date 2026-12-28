@@ -285,3 +285,12 @@ El ensayo de macOS incluye `--probe-session` en un perfil temporal. Para comprob
 El cliente reserva 25 segundos para Usage y 180 para consultas o cambios Git. Una respuesta completa, incluido un error de protocolo tipado, restaura la espera original. Si falla el transporte o no se puede restaurar el plazo, se descarta la conexión. Un cambio Git confirmado que pierde la respuesta devuelve `operation_uncertain`. Reconecta y consulta el estado antes de decidir sobre otra operación. La reconexión requiere permisos nuevos.
 
 En el modo de diagnóstico con `--chat-db`, un turno activo envía `chat_pending` cada dos segundos de silencio. El cursor permanece en el último evento entregado. Un lector desconectado no cancela el turno.
+
+<a id="memoria-reanudacion"></a>
+## D-024.3 · Memoria y reloj al reanudar
+
+En ciclos con delegación y `--recall`, el punto de control guarda una huella SHA-256 de los hechos ordenados que recibió el coordinador, incluso cuando la selección estaba vacía. Al continuar, el host repite la consulta en el mismo proyecto con los límites originales de dos saltos, doce hechos y 2048 bytes. Un cambio ajeno a la selección permite continuar. Los subagentes siguen recibiendo solo su encargo y sus archivos editables.
+
+Si la selección cambia, `memory_conflict` mantiene el ciclo en pausa y conserva el punto de control. Se puede recuperar la selección original y volver a intentar la continuación o cancelar e iniciar otro ciclo. Los puntos manuales anteriores con consulta y sin huella requieren cancelar y empezar de nuevo. Los ciclos sin consulta siguen sin incorporar memoria.
+
+Si el reloj no puede iniciar un tramo, incluso por tiempo agotado, el host registra el motivo, marca el ciclo como `failed` y devuelve `clock_start_failed` al iniciar, continuar o cambiar de coordinador. Ningún agente arranca en ese tramo. Consulta el historial para ver el motivo. Repetir la clave inicial identifica el ciclo existente.

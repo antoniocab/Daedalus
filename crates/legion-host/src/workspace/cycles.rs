@@ -35,6 +35,33 @@ use std::sync::{
 };
 use uuid::Uuid;
 
+fn selected_facts(store: &Store, query: Option<&str>) -> Result<Vec<legion::Fact>> {
+    match query {
+        Some(q) => store.recall(q, 2, 12, 2048),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn checked_facts(
+    store: &Store,
+    query: Option<&str>,
+    expected: Option<&str>,
+) -> Result<Vec<legion::Fact>> {
+    // Older manual checkpoints cannot prove what was in the original prompt.
+    ensure!(
+        query.is_some() == expected.is_some(),
+        ErrorCode::MemoryConflict
+    );
+    let facts = selected_facts(store, query)?;
+    if let Some(expected) = expected {
+        ensure!(
+            legion::cycle::memory_digest(&facts)? == expected,
+            ErrorCode::MemoryConflict
+        );
+    }
+    Ok(facts)
+}
+
 fn validate_split(job: &Job, mode: &Mode) -> Result<()> {
     ensure!(
         matches!(
@@ -252,15 +279,6 @@ impl Workspace {
             legion::patch::base_digest(&root, &legion::patch::snapshot(&root)?)? == stage.base,
             ErrorCode::InvalidRequest
         );
-        let input = serde_json::to_vec(&(
-            &root,
-            &job,
-            &mode,
-            &policy,
-            Vec::<legion::Fact>::new(),
-            &stage,
-        ))?;
-
         self.project_store(project, |store| {
             ensure!(
                 unchanged(store, &job, &mode)?
@@ -270,6 +288,10 @@ impl Workspace {
                         == serde_json::to_vec(&stage)?,
                 ErrorCode::InvalidRequest
             );
+            // Revalidate under the catalog lock before spending the checkpoint.
+            let memories =
+                checked_facts(store, job.recall.as_deref(), stage.memory_digest.as_deref())?;
+            let input = serde_json::to_vec(&(&root, &job, &mode, &policy, memories, &stage))?;
             store.continue_cycle(goal, job.autonomous)?;
             self.launch(store, project, goal, input, &job, permit)?;
             Ok(Reply::Accepted { duplicate: false })
@@ -454,10 +476,7 @@ impl Workspace {
             self.managed(store, &job)?;
             let policy = store.effort_policy()?;
             let label = serde_json::to_string(&(&job, &mode, &policy))?;
-            let memories = match &job.recall {
-                Some(q) => store.recall(q, 2, 12, 2048)?,
-                None => vec![],
-            };
+            let memories = selected_facts(store, job.recall.as_deref())?;
             let input =
                 serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories, ()))?;
             let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
@@ -495,7 +514,7 @@ impl Workspace {
             Ok(clock) => clock,
             Err(e) => {
                 store.finish_host_cycle(id, Err(e))?;
-                return Ok(());
+                return Err(ErrorCode::ClockStartFailed.into());
             }
         };
         let flag = Arc::new(AtomicBool::new(false));
@@ -669,4 +688,20 @@ impl Workspace {
         }
         Ok(())
     }
+}
+
+#[test]
+fn empty_recall_is_pinned_and_legacy_recall_fails_closed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut store = Store::open(&dir.path().join("test.sqlite3"), dir.path())?;
+    let query = Some("legiontest");
+    let empty = legion::cycle::memory_digest(&[])?;
+    assert!(checked_facts(&store, query, Some(&empty))?.is_empty());
+    assert!(checked_facts(&store, query, None).is_err());
+    store.remember("unrelated", "decision", "other")?;
+    assert!(checked_facts(&store, query, Some(&empty))?.is_empty());
+    store.remember("legiontest", "decision", "newfact")?;
+    assert!(checked_facts(&store, query, Some(&empty)).is_err());
+    assert!(checked_facts(&store, None, None)?.is_empty());
+    Ok(())
 }

@@ -237,3 +237,8 @@ pub enum WorkerEvent {
     Complete(String, Vec<crate::Edge>),
     Failed(String),
 }
+
+/// Bind a checkpoint to the exact prompt context without persisting graph text.
+pub fn memory_digest(facts: &[crate::Fact]) -> anyhow::Result<String> {
+    crate::patch::digest(&serde_json::to_vec(facts)?)
+}

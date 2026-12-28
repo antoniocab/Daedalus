@@ -772,6 +772,7 @@ mod tests {
         let (goal, _) = store.claim_host_cycle("test", "pause")?;
         let id = goal.id;
         let stage = Stage {
+            memory_digest: None,
             pending: None,
             base: "base".into(),
             completed: vec![0],

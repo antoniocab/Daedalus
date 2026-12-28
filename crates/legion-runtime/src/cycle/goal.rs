@@ -27,7 +27,7 @@ pub(super) fn admit(
             memory_digest: if memories.is_empty() {
                 None
             } else {
-                Some(files::digest(&serde_json::to_vec(memories)?)?)
+                Some(cycle::memory_digest(memories)?)
             },
             adapter: adapter.into(),
             model: model.into(),

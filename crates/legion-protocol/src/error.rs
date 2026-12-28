@@ -46,6 +46,8 @@ error_codes! {
     UnknownProject => "unknown_project",
     InvalidTransition => "invalid_transition",
     StorageError => "storage_error",
+    MemoryConflict => "memory_conflict",
+    ClockStartFailed => "clock_start_failed",
     PatchConflict => "patch_conflict",
     ApprovalRequired => "approval_required",
     OperationUncertain => "operation_uncertain",
