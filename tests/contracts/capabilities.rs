@@ -276,7 +276,16 @@ fn team_selection_never_guesses_or_promotes_a_launcher() {
         check_cycle_roles(&ambiguous, true, None),
         Err(E::InvalidRequest)
     );
-    let preferred = team(&["codex", "claude"], Some("codex"));
+    let preferred = team(&[" CoDeX ", "claude"], Some(" CODEX "));
+    assert_eq!(plan(&preferred).unwrap().selected.as_deref(), Some("codex"));
+    assert_eq!(
+        validate(&team(&["codex"], Some("  "))),
+        Err(E::InvalidRequest)
+    );
+    assert_eq!(
+        validate(&team(&["codex"], Some(" OpenCode "))),
+        Err(E::InvalidRequest)
+    );
     assert_eq!(check_cycle_roles(&preferred, true, None).unwrap(), "codex");
     assert_eq!(
         check_cycle_roles(&preferred, true, Some("claude")).unwrap(),

@@ -11,7 +11,9 @@ $bin --project piloto/d014 discover --file backend/src/total.py
 python3 piloto/aceptacion_d014.py "$bin"
 ```
 
-El ensayo de aceptación usa ejecutables de agentes simulados y verificadores reales. Trabaja en copias temporales. Introduce errores en dos lenguajes y comprueba el rechazo de pruebas vacías y de una herramienta ausente. También verifica la llegada a revisión humana sin modificar las fuentes de partida.
+El ensayo de aceptación usa ejecutables de agentes simulados y verificadores reales. Trabaja en copias temporales. Introduce errores en dos lenguajes y comprueba el rechazo de pruebas vacías. También verifica la llegada a revisión humana sin modificar las fuentes de partida.
+
+El modo manual comprueba primero si el comando está permitido. Un nombre inventado produce `Comando no permitido`. Solo después se comprueba la instalación de un ejecutable autorizado. Si falta, se obtiene `Herramienta ausente · <nombre>`. El piloto usa `discover` para elegir una herramienta opcional ausente sin ejecutarla y confirma el diagnóstico con `verify`. Si todas las candidatas están instaladas, el piloto avisa de que falta esa condición de prueba.
 
 ## Elegir el modo
 

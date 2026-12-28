@@ -2,6 +2,8 @@
 //! A nonblocking accept returns None while there is no new client.
 use std::io::{self, Read, Write};
 pub trait Channel: Read + Write + Send + 'static {
+    /// Bound a single best-effort read of a rejected peer's request ID.
+    fn rejection_timeout(&self) -> io::Result<()>;
     fn negotiated(&self) -> io::Result<()>;
 }
 pub trait Transport {

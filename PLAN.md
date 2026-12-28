@@ -702,9 +702,9 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 
 #### D-024.4 · Discovery, conexiones e identidades
 
-- [ ] AUD-003. Diferenciar un ejecutable prohibido de uno permitido ausente. Repetir el piloto D-014 completo con el binario de distribución y comprobar ambos diagnósticos.
-- [ ] AUD-004. Informar de saturación al exceder el límite de conexiones y admitir clientes de nuevo al liberar una plaza.
-- [ ] AUD-006. Normalizar el ejecutor predeterminado igual que los demás perfiles en CLI, IPC y selección de equipo. Cubrir espacios y mayúsculas.
+- [x] AUD-003. El [piloto D-014](piloto/DISCOVERY.md) distingue un comando prohibido de un ejecutable permitido ausente y comprueba los tres modos con el binario de distribución.
+- [x] AUD-004. El host devuelve [`connection_limit`](piloto/IPC.md#limite-sesiones) al superar 32 sesiones. La prueba cubre clientes con y sin saludo y la recuperación de capacidad sin reiniciar.
+- [x] AUD-006. CLI e IPC normalizan los perfiles de equipo y el ejecutor predeterminado antes de guardarlos. Los contratos verifican espacios, mayúsculas, selección, persistencia y rechazo de candidatos sin permiso.
 
 #### D-024.5 · Operación prolongada y proveedores
 

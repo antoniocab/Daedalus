@@ -60,7 +60,17 @@ with tempfile.TemporaryDirectory() as work:
     config = project / ".daedalus/legion.json"
     good = config.read_text()
     config.write_text(good.replace('"python3"', '"legion-missing-001"'))
-    run("verify", "--verification", "manual", failure="Herramienta ausente")
+    run("verify", "--verification", "manual", failure="Comando no permitido")
+    # Probe only with discover. Never execute an optional tool installed on the host.
+    for tool in ("vitest", "jest", "gradle", "mvn", "deno", "bun", "dotnet", "pnpm", "ruff", "ctest"):
+        config.write_text(good.replace('"python3"', json.dumps(tool)))
+        missing = f"Herramienta ausente · {tool}"
+        plan = json.loads(run("discover", "--verification", "manual"))
+        if any(missing in component["problems"] for component in plan):
+            run("verify", "--verification", "manual", failure=missing)
+            break
+    else:
+        raise AssertionError("El piloto necesita una herramienta permitida ausente")
     config.write_text(good)
     a = project / "backend/src/total.py"
     b = project / "frontend/src/total.js"
@@ -74,4 +84,4 @@ with tempfile.TemporaryDirectory() as work:
                  "--coordinator-model", "opencode/mock", "--worker", "codex", "--worker-model",
                  "mock", "--attempts", "1", "--verification", "assisted", "--key", "mix")
     assert "cycle approve" in result and "sum(items) + 1" in a.read_text() and "total / 10)" in b.read_text()
-    print("OK · fallos, ausencia de pruebas, herramienta ausente y ciclo mixto pendiente en copia temporal")
+    print("OK · fallos, ausencia de pruebas, comando prohibido, herramienta permitida ausente y ciclo mixto pendiente en copia temporal")

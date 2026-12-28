@@ -60,14 +60,30 @@ pub struct Team {
 }
 
 impl Team {
+    fn profile(id: &str) -> String {
+        id.trim().to_ascii_lowercase()
+    }
+
+    pub fn preferred(&self) -> Option<String> {
+        self.default_worker.as_deref().map(Self::profile)
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.coordinator = Self::profile(&self.coordinator);
+        self.default_worker = self.preferred();
+        for worker in &mut self.workers {
+            *worker = Self::profile(worker);
+        }
+        self
+    }
+
     /// Input IDs identify connection profiles, not vendor or model names.
     pub fn eligible(&self) -> Result<Vec<String>> {
-        let normalize = |s: &str| s.trim().to_ascii_lowercase();
-        let coordinator = normalize(&self.coordinator);
+        let coordinator = Self::profile(&self.coordinator);
         ensure!(!coordinator.is_empty(), "Falta el coordinador");
         let mut ids = Vec::new();
         for worker in &self.workers {
-            let id = normalize(worker);
+            let id = Self::profile(worker);
             ensure!(!id.is_empty(), "Perfil de ejecución vacío");
             if id != coordinator && !ids.contains(&id) {
                 ids.push(id);
@@ -76,9 +92,9 @@ impl Team {
         if self.role == Role::Participate {
             ids.push(coordinator);
         }
-        if let Some(worker) = &self.default_worker {
+        if let Some(worker) = self.preferred() {
             ensure!(
-                ids.contains(worker),
+                ids.contains(&worker),
                 "El ejecutor predeterminado debe pertenecer al equipo y tener permiso para participar"
             );
         }

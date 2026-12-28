@@ -215,7 +215,7 @@ D-019.2 añade `providers.check` a la misma negociación. Si está disponible, e
 
 El envío requiere su propia autorización. Si falta el ejecutable, Legion devuelve `provider_unavailable` antes de registrar un turno nuevo. En ciclos fijos comprueba ambos extremos antes de iniciar el trabajo. Una repetición con la misma clave conserva las reglas de idempotencia aunque desaparezca la CLI.
 
-D-019.3 añade `team.default_worker` opcional en `settings` y el agente directo `deepseek`. Los equipos anteriores se leen sin preferencia. En ciclos mixtos se resuelve primero el ejecutor explícito de la tarea, luego el preferido y finalmente el único candidato compatible. Si hay varios sin elección, usa `mode plan` para consultar `choose_worker` y especifica `--worker`. El plan describe roles del contrato. Para comprobar instalaciones usa `providers.check`. La selección del chat con `--provider project` solicita `settings`, `chat`, `workspace` y `external_chat` en la misma conexión. El turno conserva el destino concreto.
+D-019.3 añade `team.default_worker` opcional en `settings` y el agente directo `deepseek`. Los equipos anteriores se leen sin preferencia. Al guardar el equipo, la CLI y el host quitan espacios de los extremos y convierten las letras ASCII a minúsculas en los perfiles del coordinador, los ejecutores y el ejecutor preferido. El preferido debe pertenecer al equipo y tener permiso y capacidad para ejecutar. En ciclos mixtos se resuelve primero el ejecutor explícito de la tarea, luego el preferido y finalmente el único candidato compatible. Si hay varios sin elección, usa `mode plan` para consultar `choose_worker` y especifica `--worker`. El plan describe roles del contrato. Para comprobar instalaciones usa `providers.check`. La selección del chat con `--provider project` solicita `settings`, `chat`, `workspace` y `external_chat` en la misma conexión. El turno conserva el destino concreto.
 
 | Filtro `--role` | Alcance del contrato actual |
 |---|---|
@@ -294,3 +294,10 @@ En ciclos con delegación y `--recall`, el punto de control guarda una huella SH
 Si la selección cambia, `memory_conflict` mantiene el ciclo en pausa y conserva el punto de control. Se puede recuperar la selección original y volver a intentar la continuación o cancelar e iniciar otro ciclo. Los puntos manuales anteriores con consulta y sin huella requieren cancelar y empezar de nuevo. Los ciclos sin consulta siguen sin incorporar memoria.
 
 Si el reloj no puede iniciar un tramo, incluso por tiempo agotado, el host registra el motivo, marca el ciclo como `failed` y devuelve `clock_start_failed` al iniciar, continuar o cambiar de coordinador. Ningún agente arranca en ese tramo. Consulta el historial para ver el motivo. Repetir la clave inicial identifica el ciclo existente.
+
+<a id="limite-sesiones"></a>
+## D-024.4 · Límite de sesiones
+
+Cada host admite hasta 32 conexiones simultáneas, incluidas las que aún negocian permisos. Al superar ese límite responde con `connection_limit`, registra un aviso local por episodio de saturación y cierra la conexión adicional sin consumir credenciales ni abrir una sesión. Los clientes conectados conservan su sesión. Al cerrar una conexión se puede volver a negociar con el mismo host.
+
+El host intenta leer el identificador de la primera petición en una única lectura con una espera de 10 ms. Si todavía no hay una trama completa, puede devolver `request: null`. El cliente acepta esta excepción únicamente para `connection_limit` durante el saludo inicial con la versión correcta. Si la respuesta incluye identificador, debe coincidir con la petición.

@@ -138,6 +138,10 @@ fn connect(profile: &Path, db: Option<&Path>) -> Result<UnixStream> {
 }
 
 impl Channel for UnixStream {
+    fn rejection_timeout(&self) -> io::Result<()> {
+        self.set_read_timeout(Some(Duration::from_millis(10)))
+    }
+
     fn negotiated(&self) -> io::Result<()> {
         self.set_read_timeout(None)
     }
@@ -229,9 +233,19 @@ impl Transport for Local {
     }
 }
 
-fn receive(stream: &mut BufReader<UnixStream>, id: Uuid) -> Result<Response> {
+fn receive(stream: &mut BufReader<UnixStream>, id: Uuid, handshake: bool) -> Result<Response> {
     let frame = line(stream)?.ok_or_else(|| anyhow::anyhow!("Canal cerrado"))?;
     let response: Response = serde_json::from_slice(&frame)?;
+    // Only a rejection at admission can precede a complete request.
+    if handshake
+        && response.version == VERSION
+        && response.request.is_none_or(|request| request == id)
+        && let Reply::Error {
+            code: legion_protocol::ErrorCode::ConnectionLimit,
+        } = response.result
+    {
+        return Err(legion_protocol::ErrorCode::ConnectionLimit.into());
+    }
     ensure!(
         response.version == VERSION && response.request == Some(id),
         "Respuesta incompatible"
@@ -239,9 +253,20 @@ fn receive(stream: &mut BufReader<UnixStream>, id: Uuid) -> Result<Response> {
     Ok(response)
 }
 fn call(stream: &mut BufReader<UnixStream>, command: Command) -> Result<Response> {
+    let handshake = matches!(command, Command::Negotiate { .. } | Command::Hello);
     let req = Request::new(command);
-    send(stream.get_mut(), &req)?;
-    receive(stream, req.request)
+    if let Err(e) = send(stream.get_mut(), &req) {
+        // A busy host may have already sent the rejection and closed its end.
+        if !handshake
+            || !matches!(
+                e.downcast_ref::<io::Error>().map(io::Error::kind),
+                Some(ErrorKind::BrokenPipe | ErrorKind::ConnectionReset)
+            )
+        {
+            return Err(e);
+        }
+    }
+    receive(stream, req.request, handshake)
 }
 fn session(profile: &Path, db: Option<&Path>) -> Result<(BufReader<UnixStream>, Response)> {
     let mut stream = BufReader::new(connect(profile, db)?);
@@ -306,7 +331,7 @@ pub fn diagnose(profile: &Path, db: Option<&Path>, check_stream: bool) -> Result
         send(stream.get_mut(), &req)?;
         let mut completed = false;
         loop {
-            match receive(&mut stream, req.request)?.result {
+            match receive(&mut stream, req.request, false)?.result {
                 Reply::End if completed => break,
                 Reply::Event {
                     seq,
@@ -488,7 +513,7 @@ impl Live {
             .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
         send(stream.get_mut(), &req)?;
         loop {
-            let frame = receive(&mut stream, req.request)?.result;
+            let frame = receive(&mut stream, req.request, false)?.result;
             match &frame {
                 Reply::ChatEvent {
                     project,
@@ -665,5 +690,43 @@ fn git_disconnect_discards_stream_without_retry() -> Result<()> {
     peer.join().unwrap();
     assert!(live.stream.is_none());
     assert!(live.call(Command::Providers {}).is_err());
+    Ok(())
+}
+
+#[test]
+fn only_admission_accepts_uncorrelated_connection_limit() -> Result<()> {
+    use legion_protocol::ErrorCode;
+    let (a, mut b) = UnixStream::pair()?;
+    let mut stream = BufReader::new(a);
+    let id = Uuid::new_v4();
+    for (handshake, request, code, busy) in [
+        (true, None, ErrorCode::ConnectionLimit, true),
+        (false, None, ErrorCode::ConnectionLimit, false),
+        (
+            true,
+            Some(Uuid::new_v4()),
+            ErrorCode::ConnectionLimit,
+            false,
+        ),
+        (true, None, ErrorCode::PermissionDenied, false),
+    ] {
+        send(
+            &mut b,
+            &Response {
+                version: VERSION,
+                request,
+                result: Reply::error(code),
+            },
+        )?;
+        let err = receive(&mut stream, id, handshake).unwrap_err();
+        if busy {
+            assert_eq!(
+                err.downcast_ref::<ErrorCode>(),
+                Some(&ErrorCode::ConnectionLimit)
+            );
+        } else {
+            assert_eq!(err.to_string(), "Respuesta incompatible");
+        }
+    }
     Ok(())
 }

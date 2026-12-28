@@ -131,7 +131,7 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                     participate,
                 } => Some(Mode::Team {
                     team: Team {
-                        default_worker: default_worker.map(|w| w.trim().to_ascii_lowercase()),
+                        default_worker,
                         coordinator,
                         workers,
                         role: if participate {
@@ -139,7 +139,8 @@ pub(super) fn run(mut store: Config, cmd: Action, project: &Path) -> Result<()> 
                         } else {
                             Role::CoordinateOnly
                         },
-                    },
+                    }
+                    .normalized(),
                 }),
             };
             if saving && let Some(m) = &mode {

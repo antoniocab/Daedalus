@@ -39,6 +39,7 @@ error_codes! {
     UnknownTask => "unknown_task",
     NotActive => "not_active",
     NotCompleted => "not_completed",
+    ConnectionLimit => "connection_limit",
     ProfileBusy => "profile_busy",
     ProviderUnavailable => "provider_unavailable",
     UnknownProvider => "unknown_provider",

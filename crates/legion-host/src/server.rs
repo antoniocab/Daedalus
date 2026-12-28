@@ -19,6 +19,7 @@ type Grants =
     std::collections::HashMap<uuid::Uuid, (Capabilities, Option<crate::workspace::files::Root>)>;
 type Ticket = Arc<Mutex<Grants>>;
 type Shared = Arc<Mutex<Option<Journal>>>;
+const MAX_SESSIONS: usize = 32;
 const TICK: Duration = Duration::from_millis(500);
 const IDLE: Duration = Duration::from_secs(2);
 
@@ -605,6 +606,32 @@ fn serve(
     Ok(())
 }
 
+// Never allocate a session, redeem a ticket, or wait for a whole frame here.
+// A silent or fragmented peer gets a connection-level error without a request ID.
+fn reject_overflow(mut stream: impl Channel) {
+    #[derive(serde::Deserialize)]
+    struct Header {
+        request: uuid::Uuid,
+    }
+    let mut buf = [0; legion_protocol::MAX_FRAME + 1];
+    let request = stream
+        .rejection_timeout()
+        .ok()
+        .and_then(|_| stream.read(&mut buf).ok())
+        .and_then(|n| {
+            serde_json::from_slice::<Header>(buf[..n].split(|b| *b == b'\n').next()?).ok()
+        })
+        .map(|header| header.request);
+    let _ = send(
+        &mut stream,
+        &Response {
+            version: VERSION,
+            request,
+            result: Reply::error(ErrorCode::ConnectionLimit),
+        },
+    );
+}
+
 pub fn run(
     transport: impl Transport,
     profile: &Path,
@@ -636,11 +663,14 @@ pub fn run(
     let mut last = Instant::now();
     let mut tick = last;
     let mut active = false;
+    let mut saturated = false;
     loop {
         match transport.accept()? {
             Some(stream) => {
                 last = Instant::now();
-                if Arc::strong_count(&state) <= 32 {
+                // One reference belongs to this loop, one to each active session.
+                if Arc::strong_count(&state) <= MAX_SESSIONS {
+                    saturated = false;
                     let client = Arc::clone(&state);
                     let path = profile.join("diagnostics.sqlite3");
                     let scope = scope.clone();
@@ -658,6 +688,12 @@ pub fn run(
                             eprintln!("Sesión cerrada · {e}")
                         }
                     });
+                } else {
+                    if !saturated {
+                        eprintln!("IPC · {}", ErrorCode::ConnectionLimit);
+                        saturated = true;
+                    }
+                    reject_overflow(stream);
                 }
             }
             None => thread::sleep(Duration::from_millis(15)),

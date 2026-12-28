@@ -232,7 +232,7 @@ fn saved_team_survives_restart_and_stays_with_its_project() {
             "--worker",
             "codex",
             "--default-worker",
-            "codex",
+            "  CoDeX ",
             "--participate",
         ],
     );

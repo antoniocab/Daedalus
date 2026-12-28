@@ -127,6 +127,16 @@ fn modes_effort_and_validation_are_project_scoped() {
     let team = json!({"mode":"team","team":{"coordinator":"opencode","role":"participate","workers":["claude","codex"]}});
     assert_eq!(c.call(set(team.clone()))["type"], "saved");
     assert_eq!(c.call(get(p))["mode"], team);
+    let mut mixed = team.clone();
+    mixed["team"]["coordinator"] = json!("  OpenCode ");
+    mixed["team"]["workers"] = json!([" Claude ", "CODEX"]);
+    mixed["team"]["default_worker"] = json!(" CoDeX ");
+    assert_eq!(c.call(set(mixed.clone()))["type"], "saved");
+    mixed["team"]["default_worker"] = json!("  unknown ");
+    assert_eq!(c.call(set(mixed))["code"], "invalid_request");
+    let mut expected = team;
+    expected["team"]["default_worker"] = json!("codex");
+    assert_eq!(c.call(get(p))["mode"], expected);
     assert_eq!(c.call(get(p))["effort"], policy);
 }
 

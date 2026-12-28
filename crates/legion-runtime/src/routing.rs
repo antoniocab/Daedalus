@@ -44,9 +44,9 @@ fn candidates(team: &Team) -> Result<Vec<String>, E> {
 pub fn validate(mode: &Mode) -> Result<(), E> {
     mode.validate().map_err(|_| E::InvalidRequest)?;
     if let Mode::Team { team } = mode
-        && let Some(w) = &team.default_worker
+        && let Some(w) = team.preferred()
     {
-        BUILTIN.require(w, Role::Executor)?;
+        BUILTIN.require(&w, Role::Executor)?;
     }
     Ok(())
 }
@@ -108,13 +108,10 @@ pub fn plan(mode: &Mode) -> Result<Plan, E> {
             } else {
                 p.reviewer = Some(id);
                 p.executors = candidates(team)?;
-                p.selected = team
-                    .default_worker
-                    .clone()
-                    .or_else(|| match p.executors.as_slice() {
-                        [one] => Some(one.clone()),
-                        _ => None,
-                    });
+                p.selected = team.preferred().or_else(|| match p.executors.as_slice() {
+                    [one] => Some(one.clone()),
+                    _ => None,
+                });
                 if p.selected.is_none() {
                     p.blocked = Some(if p.executors.is_empty() {
                         "no_eligible_executor"

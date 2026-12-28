@@ -467,7 +467,13 @@ impl Store {
     }
     pub fn set_mode(&self, mode: &crate::Mode) -> Result<()> {
         mode.validate()?;
-        self.db.execute("INSERT INTO project_settings(project,mode_json) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET mode_json=excluded.mode_json",params![self.project,serde_json::to_string(mode)?])?;
+        let json = match mode {
+            crate::Mode::Team { team } => serde_json::to_string(&crate::Mode::Team {
+                team: team.clone().normalized(),
+            })?,
+            _ => serde_json::to_string(mode)?,
+        };
+        self.db.execute("INSERT INTO project_settings(project,mode_json) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET mode_json=excluded.mode_json",params![self.project,json])?;
         Ok(())
     }
 }
