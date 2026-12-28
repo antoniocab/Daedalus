@@ -16,6 +16,8 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 Legion already supports persistent chat in the terminal. The desktop app is planned. [Roadmap in Spanish](PLAN.md)
 
+The [D-024.14 acceptance run](piloto/d024/RESULTADOS.md#d-02414) passed 295 tests and 50 rounds on macOS arm64 with simulated providers. The engine is ready for desktop integration. An alpha release is still pending.
+
 ### One interface across three desktops
 
 Open [Mapa.html](Mapa.html) locally and switch between macOS, Windows, and Linux below the window. Try opening the terminal or typing a draft before switching. Window controls, shortcuts, and materials are simulated. The mockup runs offline with sample data.
@@ -40,11 +42,11 @@ cargo build --locked --release
 ./target/release/legion doctor
 ```
 
-On Windows, use `target\release\legion.exe`. You can also run commands from the repository root with `cargo run --locked --bin legion --` followed by the Legion arguments.
+These steps were tested on Apple Silicon Macs. Linux validation is pending and Windows still needs a host transport. The shared desktop interface is a mockup. To run the CLI from the repository, use `cargo run --locked --bin legion --` followed by the arguments.
 
 ### Autonomous cycle with final approval
 
-Project Discovery selects checks for each component in automatic, manual, or assisted mode. The `discover` command previews the local plan. The `verify` command runs the checks for the Rust, Python, and JavaScript sample. [Project Discovery and pilot D-014 (Spanish)](piloto/DISCOVERY.md)
+Project Discovery selects checks for each component in automatic, manual, or assisted mode. The `discover` command previews the local plan. The `verify` command runs the checks for the Rust, Python, and JavaScript sample. [Project Discovery and pilot D-014 (Spanish)](piloto/DISCOVERY.md) Assisted verification uses an OpenCode advisor. Automatic and manual verification work without that advisor.
 
 ```sh
 ./target/release/legion --project piloto/d014 discover
@@ -89,7 +91,7 @@ Choose `claude`, `codex`, `antigravity`, `opencode` or `deepseek`. Use `--projec
 
 `doctor` reports executable paths without launching the programs. `chat --check` asks the selected CLI for its version. `chat` opens that CLI in the project's directory and your terminal. Legion looks on your PATH and checks known macOS installation locations for Codex, OpenCode, and the Claude Code VS Code extension. Use `chat --bin /absolute/path` to select a trusted executable for that session.
 
-The agent CLI manages its own authentication, permissions, configuration, history, and quota. Direct mode leaves the conversation with that CLI. Legion adds instructions when you configure a native worker. Direct mode runs with the selected CLI's existing permissions and tools, so check those settings before starting.
+The agent CLI manages its own authentication, permissions, configuration, history, and quota. Direct mode leaves the conversation with that CLI. Legion adds instructions when you configure a native worker. Direct mode runs with the selected CLI's existing permissions and tools, so check those settings before starting. This launcher does not sandbox team processes.
 
 ### Project routing · D-019.3
 
@@ -145,11 +147,13 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-024.6 · [Local Legion acceptance](piloto/d024/README.md).** On macOS arm64, scan the Git history with Gitleaks, then run `bash piloto/d024/accept.sh` from the repository root with dependencies cached. The script checks formatting, Clippy, locked builds, all workspace tests including ignored tests, and four acceptance pilots. It uses temporary projects and simulated agents. Set `LEGION_ROUNDS=50` for the extended run.
 
+**D-024.11–13 · Quotas, cancellation and recovery.** Only hosted `/goal` accepts `--quota`. It checks the coordinator, executor and explicit `--agent` slots before planning. Use `--delegation propose`, `auto` or `adaptive` with `/goal`. Reserve `manual` for `cycle run`. When local Ollama unloading is enabled, Legion keeps the lock while requesting model unload on cancellation. A [restored project](piloto/PORTABILIDAD.md) starts with manual delegation until you opt back in with a fresh grant.
+
 **D-022.4 · [Automatic quota management](piloto/CUOTAS.md#automatic).** Opt in per project with `--quota-root` on the host and per goal with `--quota balanced|saving|night`. Legion checks all reported windows before each model call. It can pause and resume from a checkpoint after a restart. Managed goals run their subtasks sequentially and still require approval to apply changes.
 
-**D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Use a separate refresh grant with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.
+**D-022.3 · [Account usage](piloto/CUOTAS.md#usage).** `/usage` reads cached limits for registered instances. Pass the host grant from `--issue-usage` via stdin for cached reads. Use `--issue-usage-refresh` with `--refresh codex`, `opencode` or `claude` to read Codex App Server, OpenCode Go usage or a local Claude status file. Project chat counts stay separate from account limits.
 
-**D-022.2 · [Instance registry](piloto/CUOTAS.md#registro).** Use `instances register`, `list` and `remove` with a project grant from the host. Instances retain their IDs across restarts. Codex configuration names share one quota reference. Registration checks local availability without signing in or starting a model.
+**D-022.2 · [Instance registry](piloto/CUOTAS.md#registro).** Use `instances register`, `list` and `remove` with a project grant from the host. Instances retain their IDs across restarts. Codex aliases using `--config-profile` share a quota reference. Use `--current-account` to distinguish verified accounts. Registration checks local availability without signing in or starting a model.
 
 **D-022.1 · [Quota simulator](piloto/CUOTAS.md).** Run `legion quota-simulate` with a JSON scenario on stdin to test concurrent reservations across five-hour and weekly windows. It uses in-memory SQLite. Live agent calls are still independent of the simulator.
 
@@ -306,8 +310,8 @@ Legion associates each project folder with a UUID. If you move a folder, use `ba
 | System | Default database |
 |---|---|
 | macOS | `~/Library/Application Support/Daedalus/legion.sqlite3` |
-| Windows | `%LOCALAPPDATA%\Daedalus\legion.sqlite3` |
-| Linux | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` or `~/.local/share/Daedalus/legion.sqlite3` |
+| Windows (planned) | `%LOCALAPPDATA%\Daedalus\legion.sqlite3` |
+| Linux (untested) | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` or `~/.local/share/Daedalus/legion.sqlite3` |
 
 ### Development
 
@@ -431,7 +435,7 @@ With a running host, use `legion --host-profile PATH thread new "Demo"`. Replace
 - `thread watch ID --after 0` follows the active turn and prints one JSON event per line. Reconnect with the last processed `seq` in place of 0. Closing the reader lets Cabra continue. The reader exits when caught up on an idle thread. [Disconnect walkthrough in Spanish](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Branch"` copies history. `thread archive ID` hides the thread, `thread list --archived` finds it and `thread archive ID --undo` restores it.
 
-Cabra remains the local default. With or without a host, `--history` includes up to 16 KiB of recent context, keeping exchanges intact. The [acceptance tests](tests/contracts/acceptance.rs) restore conversations from an encrypted package and check project isolation. Hosted Claude Code, OpenCode and Codex turns require a one-use ticket and may consume provider quota. Select a model and optionally an effort level. Only `--history` includes recent exchanges, which may come from another provider in the same thread. Hosted requests exclude files and graph memory. Use `thread` for Legion conversations and `chat` for the provider CLI. Tested with simulated CLIs. See [permissions and examples in Spanish](piloto/IPC.md#turnos-con-proveedores-externos).
+Cabra remains the local default. With or without a host, `--history` includes up to 16 KiB of recent context, keeping exchanges intact. The [acceptance tests](tests/contracts/acceptance.rs) restore conversations from an encrypted package and check project isolation. Hosted Claude Code, OpenCode and Codex turns require a one-use ticket and may consume provider quota. Select a model and optionally an effort level. Only `--history` includes recent exchanges, which may come from another provider in the same thread. Hosted chat keeps attachments local by default. Review the full text with `--share-files --preview`, then send the same turn with `--share-files --confirm-context HASH` and a fresh chat grant. Graph recall with `thread send --recall` requires offline CLI mode. Use `thread` for Legion conversations and `chat` for the provider CLI. Tested with simulated CLIs. See [permissions and examples in Spanish](piloto/IPC.md#turnos-con-proveedores-externos).
 
 **Agent cycles.** A running host requires a [one-use session ticket](piloto/IPC.md#ciclos-de-proyecto) to start or cancel work, approve a proposal, or apply a patch. An interrupted cycle is never relaunched automatically. If a patch has an uncertain outcome, review the files and run [`cycle reconcile ID`](piloto/IPC.md#reconciliacion) on the blocked attempt. Confirmation preserves the working tree and requires Apply permission on a running host. See the [roadmap (Spanish)](PLAN.md#d-0172--operaciones-de-proyecto-en-legion-host).
 

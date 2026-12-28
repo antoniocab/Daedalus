@@ -53,45 +53,46 @@ fn main() -> anyhow::Result<()> {
 fn run() -> anyhow::Result<()> {
     use clap::Parser;
     #[derive(Parser)]
+    #[command(name = "legion-host", version, about = "Host local de Legion")]
     struct Args {
         #[arg(long)]
         profile: std::path::PathBuf,
         /// Autoriza lecturas y reanudaciones automáticas de /goal --quota en esta raíz
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         quota_root: Vec<std::path::PathBuf>,
-        /// Print a single-use controller ticket to the launching desktop's private pipe.
+        /// Entrega un permiso de control de un uso al cliente de escritorio
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_desktop: bool,
-        /// Pace local Cabra chunks for streaming and reconnection exercises.
+        /// Intervalo entre fragmentos de Cabra para probar la reconexión
         #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u64).range(0..=500))]
         cabra_delay_ms: u64,
-        /// Database reserved for the whole host lifetime.
+        /// Base de datos reservada durante la ejecución del host
         #[arg(long, conflicts_with = "chat_db")]
         db: Option<std::path::PathBuf>,
-        /// Emit a one-use capability for a diagnostic acknowledgement only.
+        /// Emite un permiso de diagnóstico de un solo uso
         #[arg(long)]
         issue_approval: bool,
-        /// Allow read-only chat streaming for a single project in this database.
+        /// Permite seguir el chat de un proyecto en modo de solo lectura
         #[arg(long, requires = "chat_project")]
         chat_db: Option<std::path::PathBuf>,
         #[arg(long, requires = "chat_db")]
         chat_project: Option<uuid::Uuid>,
-        /// Print a one-use ticket for one external chat turn.
+        /// Emite un permiso para un turno de chat externo
         #[arg(long,action=clap::ArgAction::Count,conflicts_with_all=["chat_db","issue_approval","issue_cycle"])]
         issue_chat: u8,
-        /// One ticket per flag. Each permits run, approve, apply or approve+apply.
+        /// Un permiso por opción para run, approve, apply o approve+apply
         #[arg(long,conflicts_with_all=["issue_approval","chat_db"],value_parser=["run","approve","apply","approve+apply"])]
         issue_cycle: Vec<String>,
-        /// One single-session file ticket per root. Read only.
+        /// Permite leer archivos en una sesión de esta raíz
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_files: Vec<std::path::PathBuf>,
-        /// One single-session ticket to read and save existing text in a root.
+        /// Permite leer y guardar archivos de texto existentes en una sesión
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_edit: Vec<std::path::PathBuf>,
-        /// One single-session read-only Git ticket per repository root.
+        /// Permite consultar Git en una sesión de esta raíz
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_git: Vec<std::path::PathBuf>,
-        /// One interactive shell as this user. The directory is not a sandbox.
+        /// Abre una terminal con los permisos del usuario, sin aislamiento
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_terminal: Vec<std::path::PathBuf>,
         /// Concede gestión del registro de instancias de una raíz, sin permiso de ejecución
@@ -103,25 +104,25 @@ fn run() -> anyhow::Result<()> {
         /// Autoriza una actualización de cuota para un proveedor registrado
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_usage_refresh: Vec<std::path::PathBuf>,
-        /// Allow one external document open in this project.
+        /// Permite abrir un documento del proyecto en otra aplicación
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_open: Vec<std::path::PathBuf>,
-        /// Allow one reveal in the local file manager.
+        /// Permite mostrar un elemento en el gestor de archivos
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_reveal: Vec<std::path::PathBuf>,
-        /// Allow one simulated clock session. No real desktop input.
+        /// Permite simular el reloj sin controlar el escritorio real
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_simulation: Vec<std::path::PathBuf>,
-        /// One attempt to stage a single path.
+        /// Permite preparar una ruta una vez
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_stage: Vec<std::path::PathBuf>,
-        /// One attempt to unstage a single change.
+        /// Permite retirar un cambio del índice una vez
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_unstage: Vec<std::path::PathBuf>,
-        /// One attempt to commit the reviewed index.
+        /// Permite crear un commit con el índice revisado una vez
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_commit: Vec<std::path::PathBuf>,
-        /// One attempt to publish the reviewed HEAD.
+        /// Permite publicar el HEAD revisado una vez
         #[arg(long, conflicts_with_all=["chat_db","issue_approval"])]
         issue_publish: Vec<std::path::PathBuf>,
     }

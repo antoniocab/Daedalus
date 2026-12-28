@@ -16,6 +16,8 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 El chat persistente de Legion ya funciona desde la terminal. La aplicación de escritorio está en el [plan de desarrollo](PLAN.md).
 
+La [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) superó 295 pruebas y 50 rondas en macOS arm64 con proveedores simulados. El motor está listo para integrar la interfaz. La publicación de la alpha sigue pendiente.
+
 ### Una interfaz para tres sistemas
 
 Abre [Mapa.html](Mapa.html) en local. Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo.
@@ -40,11 +42,11 @@ cargo build --locked --release
 ./target/release/legion doctor
 ```
 
-En Windows usa `target\release\legion.exe`. En cualquier plataforma puedes sustituir `./target/release/legion` por `cargo run --locked --bin legion --` desde el proyecto.
+Esta guía se ha validado en macOS con Apple Silicon. Linux está pendiente de validación y Windows todavía necesita un transporte para el host. La interfaz compartida es una maqueta. Para ejecutar la CLI desde el repositorio puedes usar `cargo run --locked --bin legion --` seguido de los argumentos.
 
 ### Ciclo autónomo con aprobación final
 
-[Project Discovery · piloto D-014](piloto/DISCOVERY.md) selecciona verificadores por componente en modo automático, manual o asistido. Para ver el plan local usa `./target/release/legion --project piloto/d014 discover`. Para ejecutar las pruebas de Rust, Python y JavaScript usa `./target/release/legion --project piloto/d014 verify`.
+[Project Discovery · piloto D-014](piloto/DISCOVERY.md) selecciona verificadores por componente en modo automático, manual o asistido. Para ver el plan local usa `./target/release/legion --project piloto/d014 discover`. Para ejecutar las pruebas de Rust, Python y JavaScript usa `./target/release/legion --project piloto/d014 verify`. El asesor del modo asistido requiere OpenCode. El modo automático y el manual funcionan sin ese asesor.
 
 En macOS, `legion cycle run` puede coordinar a Opus y Sonnet en Claude Code para modificar varias fuentes. Legion compila y ejecuta las pruebas en una copia, pide una revisión, devuelve los fallos al ejecutor y deja el diff pendiente de tu decisión. También admite un solo modelo o un equipo donde OpenCode planifica y revisa y el ejecutor elegido implementa (`--worker claude` o `--worker codex`). [Guía del ciclo y ensayos D-011 a D-013](piloto/CICLO.md).
 
@@ -140,11 +142,13 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-024.6 · [Aceptación local de Legion](piloto/d024/README.md).** En macOS arm64, revisa el historial con Gitleaks y ejecuta `bash piloto/d024/accept.sh` desde la raíz con las dependencias en caché. El script comprueba formato, Clippy, compilaciones con Cargo.lock, todas las pruebas del workspace incluidas las ignoradas y cuatro pilotos de aceptación. Usa proyectos temporales y agentes simulados. Añade `LEGION_ROUNDS=50` para el ensayo prolongado.
 
+**D-024.11–13 · Cuotas, cancelación y restauración.** Solo `/goal` con host admite `--quota`. Comprueba el coordinador, el ejecutor y los destinos de `--agent` antes de planificar. Usa `--delegation propose`, `auto` o `adaptive` con `/goal`. Reserva `manual` para `cycle run`. Al cancelar con la descarga local de Ollama activada, Legion solicita liberar el modelo y mantiene el bloqueo durante la petición. Al [restaurar](piloto/PORTABILIDAD.md) un proyecto, la delegación vuelve a manual hasta que la actives con un permiso nuevo.
+
 **D-022.4 · [Gestión automática de cuotas](piloto/CUOTAS.md#automatic).** Actívala por proyecto con `--quota-root` en el host y por objetivo con `--quota balanced|saving|night`. Legion comprueba todas las ventanas disponibles antes de cada llamada. Puede pausar y retomar el trabajo tras reiniciar. Las subtareas del objetivo se ejecutan en serie y aplicar los cambios sigue requiriendo aprobación.
 
-**D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Con un permiso de actualización y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.
+**D-022.3 · [Cuotas por perfil](piloto/CUOTAS.md#usage).** `/usage` lee los límites guardados de las instancias registradas. Pasa el permiso de `--issue-usage` por la entrada estándar para leer la caché. Con `--issue-usage-refresh` y `--refresh codex`, `opencode` o `claude` consulta Codex App Server, OpenCode Go o el archivo local de estado de Claude. Los turnos del proyecto se muestran por separado.
 
-**D-022.2 · [Registro de instancias](piloto/CUOTAS.md#registro).** Usa `instances register`, `list` y `remove` con un permiso del host por proyecto. Los identificadores sobreviven al reinicio. Las configuraciones de Codex comparten una referencia de cuota. El registro comprueba la disponibilidad local sin iniciar sesión ni invocar modelos.
+**D-022.2 · [Registro de instancias](piloto/CUOTAS.md#registro).** Usa `instances register`, `list` y `remove` con un permiso del host por proyecto. Los identificadores sobreviven al reinicio. Los alias de Codex con `--config-profile` comparten una referencia de cuota. Usa `--current-account` para distinguir cuentas verificadas. El registro comprueba la disponibilidad local sin iniciar sesión ni invocar modelos.
 
 **D-022.1 · [Simulador de cuotas](piloto/CUOTAS.md).** Ejecuta `legion quota-simulate` con un escenario JSON por entrada estándar para probar reservas entre instancias con ventanas de cinco horas y semanales. Usa SQLite en memoria. Las llamadas reales aún funcionan de forma independiente.
 
@@ -298,8 +302,8 @@ Legion vincula cada carpeta con un UUID. Si la mueves, usa `backup list` y luego
 | Sistema | Archivo predeterminado |
 |---|---|
 | macOS | `~/Library/Application Support/Daedalus/legion.sqlite3` |
-| Windows | `%LOCALAPPDATA%\Daedalus\legion.sqlite3` |
-| Linux | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` o `~/.local/share/Daedalus/legion.sqlite3` |
+| Windows (previsto) | `%LOCALAPPDATA%\Daedalus\legion.sqlite3` |
+| Linux (sin validar) | `$XDG_DATA_HOME/Daedalus/legion.sqlite3` o `~/.local/share/Daedalus/legion.sqlite3` |
 
 ### Desarrollo
 
@@ -425,7 +429,7 @@ Con un perfil activo, usa `legion --host-profile RUTA thread new "Prueba"`. Sust
 - `thread watch ID --after 0` sigue el turno activo e imprime un evento JSON por línea. Para reconectar, sustituye 0 por el último `seq` procesado. Cerrar el lector deja que Cabra continúe. Al alcanzar el final de un hilo inactivo, el lector termina. [Ensayo de desconexión](piloto/IPC.md#streaming-de-chat-local).
 - `thread fork ID "Rama"` copia el historial. `thread archive ID` oculta el hilo, `thread list --archived` lo encuentra y `thread archive ID --undo` lo reactiva.
 
-Cabra sigue siendo el valor local predeterminado. Con o sin host, `--history` incluye hasta 16 KiB de contexto reciente y conserva los intercambios completos. Las [pruebas de aceptación](tests/contracts/acceptance.rs) recuperan los hilos desde una copia cifrada y comprueban el aislamiento entre proyectos. Para usar Claude Code, OpenCode o Codex en el host, consulta [permisos y ejemplos](piloto/IPC.md#turnos-con-proveedores-externos). Cada turno externo consume un permiso de un uso y puede gastar cuota. Elige el modelo y, si procede, el esfuerzo. Solo `--history` añade intercambios anteriores, incluso de otro proveedor del hilo. Los archivos y el grafo se quedan fuera del envío en vivo. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor. Los contratos se han probado con simuladores.
+Cabra sigue siendo el valor local predeterminado. Con o sin host, `--history` incluye hasta 16 KiB de contexto reciente y conserva los intercambios completos. Las [pruebas de aceptación](tests/contracts/acceptance.rs) recuperan los hilos desde una copia cifrada y comprueban el aislamiento entre proyectos. Para usar Claude Code, OpenCode o Codex en el host, consulta [permisos y ejemplos](piloto/IPC.md#turnos-con-proveedores-externos). Cada turno externo consume un permiso de un uso y puede gastar cuota. Elige el modelo y, si procede, el esfuerzo. Solo `--history` añade intercambios anteriores, incluso de otro proveedor del hilo. En el chat con host, los adjuntos se quedan en local por defecto. Revisa el texto completo con `--share-files --preview` y envía el mismo turno con `--share-files --confirm-context HUELLA` y un permiso nuevo de chat. El grafo con `thread send --recall` requiere la CLI en frío. `thread` gestiona hilos de Legion y `chat` abre la CLI del proveedor. Los contratos se han probado con simuladores.
 
 ### Diagnóstico con AppKit
 

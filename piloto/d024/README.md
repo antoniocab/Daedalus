@@ -19,6 +19,19 @@ El [script](accept.sh) se detiene si falla cualquier etapa. Ejecuta formato, com
 
 La comprobación habitual usa cinco rondas de D-024 con veinte mil hechos sintéticos. Para la aceptación prolongada ejecuta `LEGION_ROUNDS=50 bash piloto/d024/accept.sh`. Registra el SHA, las versiones de las herramientas, los resultados y las métricas de carga en [RESULTADOS.md](RESULTADOS.md). La distribución de escritorio y el acceso a proveedores reales tienen validaciones separadas.
 
+## Candidato del motor · D-024.14
+
+Para validar cambios locales antes de crear el commit, registra también la huella de las fuentes y los pilotos. Comprueba que se mantiene al acabar. El informe de resultados y el estado del plan se actualizan después del ensayo.
+
+```sh
+git diff --check
+git diff HEAD | gitleaks stdin --redact --no-banner
+git diff --binary HEAD -- Cargo.toml Cargo.lock crates tests piloto apps ':!piloto/d024/RESULTADOS.md' | shasum -a 256
+LEGION_ROUNDS=50 bash piloto/d024/accept.sh
+```
+
+La última ronda cancela A mientras sus proveedores esperan. Antes de liberar la barrera se exige que ambos hayan terminado, que A conste como cancelado y que B siga en ejecución. La prueba usa proveedores simulados. Las pruebas de Ollama comprueban la solicitud de descarga en un servidor local simulado, sin medir la memoria física.
+
 ## Reproducción
 
 Ejecutar desde la raíz en macOS con las herramientas de línea de comandos de Apple, Rust, Git, Python 3.9 o posterior y las dependencias de Cargo en caché. Los ensayos requieren procesos hijos, sockets Unix, PTY y las utilidades de macOS ps, lsof, nc y sandbox-exec.

@@ -8,13 +8,18 @@ mkdir -p "$contents/MacOS" "$contents/Helpers"
 rm -f "$contents/Helpers/legion"
 cp target/release/legion-host "$contents/Helpers/"
 swiftc apps/macos/Diagnostic/main.swift apps/macos/Diagnostic/Providers.swift -o "$contents/MacOS/DaedalusDiagnostic"
-cat > "$contents/Info.plist" <<'PLIST'
+version=$(target/release/legion-host --version)
+version=${version##* }
+short=${version%%-*}
+cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>DaedalusDiagnostic</string>
 <key>CFBundleIdentifier</key><string>local.daedalus.diagnostic</string>
 <key>CFBundleName</key><string>DaedalusDiagnostic</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$short</string>
+<key>LegionVersion</key><string>$version</string>
 <key>CFBundleVersion</key><string>1</string>
 </dict></plist>
 PLIST

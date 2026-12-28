@@ -58,7 +58,7 @@ pub struct Job {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub autonomous: bool,
-    /// Gestiona la cuota de /goal con un host autorizado. Sin esta opción se conserva el modo manual
+    /// Solo /goal con host autorizado. cycle run no admite esta opción ni las que dependen de ella
     #[arg(long,value_parser=["balanced","saving","night"])]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota: Option<String>,
@@ -66,7 +66,7 @@ pub struct Job {
     #[arg(long,requires="quota",value_parser=clap::value_parser!(u16).range(1..=10000))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_cost: Option<u16>,
-    /// Expected local Codex profile UUID for managed goals. Never switches accounts.
+    /// UUID local de Codex esperado para /goal con cuota. No cambia de cuenta.
     #[arg(long, requires = "quota")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_profile: Option<uuid::Uuid>,
@@ -75,7 +75,7 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub important: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Reparto por encargo. Requiere host y equipo
+    /// Requiere host y equipo. El valor manual solo se admite en cycle run
     #[arg(long,value_parser=["manual","auto","propose","adaptive"])]
     delegation: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

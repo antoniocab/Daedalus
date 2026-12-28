@@ -35,14 +35,14 @@ pub enum Cmd {
         #[arg(long)]
         attach: Vec<String>,
     },
-    /// Follow the running host, one JSON event per line. Resume after the last saved seq.
+    /// Sigue eventos JSON del host desde la última secuencia guardada
     #[cfg(unix)]
     Watch {
         id: Uuid,
         #[arg(long, default_value_t = 0)]
         after: u64,
     },
-    /// Show durable entries after a thread-local sequence number.
+    /// Muestra los eventos posteriores a una secuencia del hilo
     Resume {
         id: Uuid,
         #[arg(long, default_value_t = 0)]
@@ -71,7 +71,7 @@ pub enum Cmd {
         #[arg(long, required = true)]
         confirm: bool,
     },
-    /// Offline by default. Choose a provider explicitly to spend quota.
+    /// Cabra funciona en local. Elegir un proveedor externo puede consumir cuota
     Send(Send),
 }
 #[derive(Clone, Copy, ValueEnum)]
@@ -87,7 +87,7 @@ enum Provider {
 #[derive(Args)]
 pub struct Send {
     id: Uuid,
-    /// Omit to use the saved draft.
+    /// Omite el texto para usar el borrador guardado
     text: Option<String>,
     #[arg(long)]
     key: Option<Uuid>,
@@ -102,16 +102,16 @@ pub struct Send {
     /// Comparte el contenido completo. Revisa antes con --preview y elimina los secretos.
     #[arg(long)]
     share_files: bool,
-    /// Live attachment consent from --share-files --preview for this exact turn.
+    /// Huella de --share-files --preview para este turno con host
     #[arg(long, requires = "share_files", conflicts_with = "preview")]
     confirm_context: Option<String>,
-    /// Include completed exchanges since clear or compact.
+    /// Incluye intercambios completados desde el último borrado o resumen
     #[arg(long)]
     history: bool,
-    /// Include a bounded snapshot of local graph sources.
+    /// Solo en frío. Incluye fuentes del grafo para el proveedor externo
     #[arg(long)]
     recall: Option<String>,
-    /// Print the exact prompt locally, without saving it or calling a provider.
+    /// Muestra el contexto sin guardar ni invocar al proveedor. Cabra no procesa adjuntos ni fuentes
     #[arg(long)]
     preview: bool,
 }

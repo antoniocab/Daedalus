@@ -124,3 +124,23 @@ En D-024 se aplicaron 50 propuestas, se rechazaron 49 y se canceló una en 121,7
 El [candidato D-024.9](https://github.com/antoniocab/Daedalus/commit/2d7ecdf487778340b56c20680d0b8bca1a68d9a4) superó la aceptación local con 281 pruebas, sin fallos ni omisiones, y los cuatro pilotos. El árbol ensayado fue `16d9f143b760305af887ec4811e5a85b8eee11e8`. Solo se añadió el resultado al plan antes del commit.
 
 En 50 rondas con dos proyectos y 20 000 hechos, Legion aplicó 50 propuestas, rechazó 49 y canceló una en 122,46 segundos. Las comprobaciones de integridad y claves foráneas de SQLite pasaron. Tras 100 lecturas adicionales se mantuvo el tamaño de la base y quedó un proceso con 11 232 KiB de RSS y nueve descriptores.
+
+<a id="d-02414"></a>
+## D-024.14 · Aceptación local antes de M3
+
+Legion `0.1.0-dev` sobre [15fde5c](https://github.com/antoniocab/Daedalus/commit/15fde5c073a8ca2b937635aa5606ad7454320b8f) con los cambios locales de D-024.14. El [procedimiento](README.md) produjo la misma huella SHA-256 del diff de fuentes y pilotos antes y después del ensayo, `5e82579c2232e01106eaed0122ef5767699f3283f037f785ac63718542760f77`. Para contrastarla después del commit, sustituir HEAD en el comando del diff por `15fde5c` sobre el árbol de D-024.14.
+
+Entorno local con macOS 27.3.1 arm64, Rust y Cargo 1.100.1, Python 3.9.6, Node 26.13.0 y Gitleaks 8.30.1. Gitleaks revisó 67 commits y el diff local sin hallazgos. Formato, compilación bloqueada, Clippy con avisos como errores y 295 pruebas del workspace superados, sin omisiones. La aplicación de diagnóstico compiló con firma local verificable y declaró la misma versión del motor que su host.
+
+| Piloto | Evidencia |
+|---|---|
+| D-014 | Rust, Python y Node en automático, manual y asistido con asesor simulado. |
+| D-015 | Restauración cifrada, delegación manual, aprobación renovada, aislamiento y repetición de importaciones. |
+| D-016 | Consultas de 3 y 12 relaciones, con 378 y 1.669 bytes y medianas de 10,45 y 31,91 ms respectivamente. |
+| D-024 | 20.000 hechos sintéticos y dos proyectos durante 50 rondas. 100 objetivos, 50 aplicaciones únicas, 49 rechazos y una cancelación. |
+
+El piloto D-024 tardó 119,92 segundos y recogió 467 muestras. Se denegaron las 50 reaplicaciones. En la última ronda terminaron los dos proveedores de A antes de liberar la barrera y B siguió en ejecución. SQLite superó las comprobaciones de integridad y referencias. El host cerró sin errores registrados y ningún proceso muestreado seguía vivo al finalizar.
+
+Los máximos observados del árbol fueron 423.248 KiB de RSS, 39,8 % de CPU, 13 procesos y 95 descriptores. Tras cien lecturas finales permanecían un proceso, 9 descriptores y 11.296 KiB de RSS. La base conservó sus 7.720 KiB. Son mediciones locales con simuladores, sin el coste de cargar modelos reales.
+
+**Decisiones.** Puede iniciarse M3. El motor local cumple los criterios técnicos del candidato para macOS arm64. Publicar una alpha requiere una decisión de distribución aparte. El ensayo no certifica proveedores reales, memoria física liberada por Ollama, automatización del escritorio ni otras plataformas.

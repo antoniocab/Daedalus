@@ -11,7 +11,7 @@ pub enum Cmd {
     Register {
         alias: String,
         adapter: String,
-        /// Register the active Codex account with a read-only quota probe.
+        /// Registra la cuenta activa de Codex mediante una consulta de solo lectura
         #[arg(long, conflicts_with = "config_profile")]
         current_account: bool,
         #[arg(long, default_value = "chat")]
@@ -25,7 +25,7 @@ pub enum Cmd {
         #[arg(long)]
         thread: Option<Uuid>,
     },
-    /// Confirm an interrupted call has stopped. Retain its full estimated debit.
+    /// Confirma que la llamada interrumpida terminó y conserva el cargo estimado
     Reconcile {
         id: Uuid,
         reservation: Uuid,
