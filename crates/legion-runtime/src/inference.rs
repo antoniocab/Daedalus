@@ -50,6 +50,14 @@ fn read_output(mut file: File) -> Result<String> {
 
 // A diagnostic can contain several responses. Only the last status is
 // authoritative, and its delay must come from its own contiguous headers.
+pub(crate) fn retry_seconds(raw: &str) -> Option<u64> {
+    let value = raw.trim_matches([' ', '\t']);
+    if !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 fn retry_after(lines: std::str::Lines<'_>) -> Option<u64> {
     let mut delay = None;
     for line in lines {
@@ -60,11 +68,10 @@ fn retry_after(lines: std::str::Lines<'_>) -> Option<u64> {
             break;
         }
         if key.eq_ignore_ascii_case("retry-after") {
-            let value = value.trim();
-            if delay.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            if delay.is_some() {
                 return None;
             }
-            delay = Some(value.parse().ok()?);
+            delay = Some(retry_seconds(value)?);
         }
     }
     delay
@@ -107,7 +114,11 @@ fn response_status(raw: &str) -> Option<(u64, Option<u64>)> {
                     .filter(|n| (100..600).contains(n))
             })
         {
-            status = Some((code, None));
+            // Some CLIs echo the same HTTP status in a final JSON diagnostic.
+            // A new HTTP status line always starts its own header block.
+            if !matches!(status, Some((previous, _)) if previous == code) {
+                status = Some((code, None));
+            }
         }
     }
     status
@@ -332,13 +343,12 @@ impl Coordinator for OpenCode {
 
 fn claude_reply(raw: &str) -> Result<String> {
     let response: Value = serde_json::from_str(raw).context("JSON de Claude Code no válido")?;
-    ensure!(
-        response["type"] == "result"
-            && response["subtype"] == "success"
-            && response["is_error"] == false,
-        "Claude Code: {}",
-        failure(raw)
-    );
+    if response["type"] != "result"
+        || response["subtype"] != "success"
+        || response["is_error"] != false
+    {
+        return Err(failure(raw).context("Claude Code"));
+    }
     Ok(response["result"]
         .as_str()
         .context("Falta el resultado de Claude Code")?
@@ -546,4 +556,27 @@ fn avoid_pausing_on_quota_chatter_or_superseded_errors() {
             "{raw}"
         );
     }
+}
+
+#[test]
+fn json_echo_preserves_only_the_current_http_delay() {
+    let raw = "HTTP/2 429\nRetry-After: 5\n\n";
+    assert_eq!(
+        response_status(&format!("{raw}{}", r#"{"error":{"statusCode":429}}"#)),
+        Some((429, Some(5)))
+    );
+    assert_eq!(
+        response_status(&format!("{raw}{}", r#"{"statusCode":503}"#)),
+        Some((503, None))
+    );
+    assert_eq!(
+        response_status(&format!("{raw}HTTP/2 429")),
+        Some((429, None))
+    );
+    assert_eq!(
+        claude_reply(r#"{"type":"result","is_error":true,"statusCode":429}"#)
+            .unwrap_err()
+            .downcast_ref::<Failure>(),
+        Some(&Failure::Quota)
+    );
 }

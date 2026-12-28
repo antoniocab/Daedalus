@@ -27,3 +27,6 @@ legion-runtime = { path = "../legion-runtime" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["termios", "fs"] }
+
+[dev-dependencies]
+rusqlite.workspace = true

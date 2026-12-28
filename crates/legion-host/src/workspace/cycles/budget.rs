@@ -54,16 +54,19 @@ enum Outcome {
     Wait(u64, &'static str),
     Hold(&'static str),
 }
-fn source(a: &Admission) -> Result<Source> {
-    match a.adapter.as_str() {
+fn source(adapter: &str, model: &str) -> Result<Source> {
+    match adapter {
         "codex" => Ok(Source::Codex),
         "claude" => Ok(Source::Claude),
-        "opencode" if a.model.starts_with("opencode-go/") => Ok(Source::Opencode),
+        "opencode" if model.starts_with("opencode-go/") => Ok(Source::Opencode),
         _ => anyhow::bail!(ErrorCode::UnsupportedRole),
     }
 }
 fn binding(store: &Store, a: &Admission, job: &Job) -> Result<Binding> {
-    let src = source(a)?;
+    resolve_binding(store, &a.adapter, &a.model, job)
+}
+fn resolve_binding(store: &Store, adapter: &str, model: &str, job: &Job) -> Result<Binding> {
+    let src = source(adapter, model)?;
     for b in store.bindings()? {
         if src == Source::Codex
             && !job
@@ -72,18 +75,53 @@ fn binding(store: &Store, a: &Admission, job: &Job) -> Result<Binding> {
         {
             continue;
         }
-        if b.adapter != a.adapter {
+        if b.adapter != adapter {
             continue;
         }
         let (probe, config): (Probe, Option<String>) = serde_json::from_str(&b.spec)?;
         if config.is_none()
-            && probe.model.as_deref().is_none_or(|m| m == a.model)
+            && probe.model.as_deref().is_none_or(|m| m == model)
             && (src != Source::Opencode || probe.model.is_some())
         {
             return Ok(b);
         }
     }
-    anyhow::bail!("Falta una instancia registrada para {}", a.adapter)
+    anyhow::bail!(ErrorCode::ProviderUnavailable)
+}
+
+// Check only the slots offered to this plan. No probes, reservations or model
+// calls here. Admission still verifies the active identity at dispatch time.
+pub(super) fn preflight(store: &Store, job: &Job, mode: &Mode) -> Result<()> {
+    if job.quota.is_none() {
+        return Ok(());
+    }
+    let Mode::Team { team } = mode else {
+        anyhow::bail!(ErrorCode::UnsupportedRole)
+    };
+    let brain = job
+        .coordinator_model
+        .as_deref()
+        .ok_or(ErrorCode::InvalidRequest)?;
+    let worker = legion_runtime::check_cycle_roles(mode, true, job.worker.as_deref())?;
+    resolve_binding(
+        store,
+        &team.coordinator.trim().to_ascii_lowercase(),
+        brain,
+        job,
+    )?;
+    resolve_binding(
+        store,
+        &worker,
+        job.worker_model
+            .as_deref()
+            .ok_or(ErrorCode::InvalidRequest)?,
+        job,
+    )?;
+    for slot in &job.agents {
+        let (adapter, model) = slot.split_once('/').ok_or(ErrorCode::InvalidRequest)?;
+        resolve_binding(store, adapter, model, job)?;
+    }
+    Ok(())
 }
 fn night_wait(t: u64) -> Option<u64> {
     let day = t % 86400;
@@ -268,6 +306,7 @@ impl Workspace {
             let (job, mode, policy): (Job, Mode, legion::effort::Policy) =
                 serde_json::from_str(&s.cycle_label(w.goal, State::Paused)?)?;
             self.managed(s, &job)?;
+            preflight(s, &job, &mode)?;
             ensure!(
                 unchanged(s, &job, &mode)? && policy == s.effort_policy()?,
                 ErrorCode::InvalidRequest
@@ -306,7 +345,7 @@ impl Workspace {
             let Ok(_lock) = self.refreshing.try_lock() else {
                 return Ok(());
             };
-            let data = read(source(&w.admission)?)
+            let data = read(source(&w.admission.adapter, &w.admission.model)?)
                 .ok()
                 .map(|s| serde_json::to_string(&s))
                 .transpose()?;
@@ -355,6 +394,7 @@ impl Workspace {
                     && binding(s, &w.admission, &job)?.id == w.binding,
                 ErrorCode::InvalidRequest
             );
+            preflight(s, &job, &mode)?;
             // Legacy admissions omitted the digest for an empty selection.
             // A newer split checkpoint also pins an explicitly empty result.
             let digest = w

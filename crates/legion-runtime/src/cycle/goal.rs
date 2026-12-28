@@ -126,6 +126,10 @@ pub(super) fn verify(
                             "Faltan pruebas o cambios"
                         );
                         (engine.log)(&checked.evidence)?;
+                        let diff = files::digest(checked.diff.as_bytes())?;
+                        if point.rejections.contains(&diff) {
+                            return stall(rx);
+                        }
                         if job.quota.is_some() {
                             admit(
                                 brain_id,
@@ -140,10 +144,6 @@ pub(super) fn verify(
                             plan: serde_json::to_string(&point.plan)?,
                             edits: std::mem::take(&mut point.edits),
                         };
-                        let diff = files::digest(checked.diff.as_bytes())?;
-                        if point.rejections.contains(&diff) {
-                            return stall(rx);
-                        }
                         verified(&draft, &checked, attempt)?;
                         (engine.log)("Revisión final del objetivo")?;
                         let verdict = engine.review(&draft, &checked)?;

@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 33 · Interfaz unificada y ejecución adaptativa**\
+**Revisión 34 · Cuotas y preparación de la alpha del motor**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · CLI funcional en macOS. [D-017.2](#d-0172--operaciones-de-proyecto-en-legion-host) validado en macOS con agentes simulados. Chat persistente validado en la CLI local de macOS con agentes simulados. Distribución final pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Host, CLI y motor en validación local para macOS arm64. Auditoría D-024.10 consolidada. Quedan las correcciones y la aceptación del candidato antes de la alpha. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -762,23 +762,47 @@ Validado en macOS arm64 con proveedores simulados. Pasaron 279 pruebas incluidas
 
 #### D-024.10 · Auditoría híbrida independiente antes de M3
 
-Revisar el candidato `2d7ecdf487778340b56c20680d0b8bca1a68d9a4` en un clon limpio de macOS arm64. Abrir una sesión nueva de OpenCode Go por bloque, sin compartir auditorías previas ni los resultados de otros bloques. Usar la cuota incluida y mantener desactivado el gasto adicional. Los modelos elegidos para esta revisión no son dependencias de Legion.
+Se revisó el candidato `2d7ecdf487778340b56c20680d0b8bca1a68d9a4` en un clon independiente de macOS arm64. Los modelos usados para la revisión no son dependencias de Legion.
 
 | Bloque | Auditor | Pregunta de aceptación |
 |---|---|---|
-| A | GLM-5.4 | ¿Puede el cliente de M3 operar por protocolo sin duplicar la lógica del motor ni acceder a SQLite en vivo? |
-| B | GLM-5.4 | ¿Terminan correctamente el trabajo y sus procesos al cancelar, cerrar o perder el host, preservando los demás proyectos? |
-| C | GLM-5.4 | ¿Son coherentes las transacciones, el historial y la memoria tras un reinicio o una restauración? |
-| D | GLM-5.4 | ¿Se respetan permisos, ámbito del proyecto y consentimiento al compartir contexto? |
-| E | Kimi K3.2 Flash | ¿Qué comportamientos importantes carecen de pruebas o de aserciones suficientes? |
-| F | Kimi K3.2 Flash | ¿Coinciden las capacidades declaradas con la ejecución, los relevos y las pausas de cuota? |
-| G | Kimi K3.2 Flash | ¿Qué promesas de los README y del plan están respaldadas por la versión auditada? |
+| A | GLM-5.3 Fast | ¿Puede el cliente de M3 operar por protocolo sin duplicar la lógica del motor ni acceder a SQLite en vivo? |
+| B | GLM-5.3 Fast | ¿Terminan correctamente el trabajo y sus procesos al cancelar, cerrar o perder el host, preservando los demás proyectos? |
+| C | GLM-5.3 Fast | ¿Son coherentes las transacciones, el historial y la memoria tras un reinicio o una restauración? |
+| D | GLM-5.3 Fast | ¿Se respetan permisos, ámbito del proyecto y consentimiento al compartir contexto? |
+| E | Hydrogen | ¿Qué comportamientos importantes carecen de pruebas o de aserciones suficientes? |
+| F | Hydrogen | ¿Coinciden las capacidades declaradas con la ejecución, los relevos y las pausas de cuota? |
+| G | Hydrogen | ¿Qué promesas de los README y del plan están respaldadas por la versión auditada? |
 
-- [ ] Completar los siete informes locales. Guardar avances por comprobación, con alcance pendiente, archivos y líneas, pruebas, limitaciones y confianza. Usar datos temporales y proveedores simulados. Mantener el candidato intacto y los informes fuera del repositorio público.
-- [ ] Consolidar con Astra una vez cerrados los bloques. Agrupar por causa, reproducir los hallazgos con pruebas locales y distinguir fallos confirmados, hipótesis y lagunas de cobertura. Registrar desacuerdos y emitir veredictos separados para la alpha del motor y el inicio de M3.
+- [x] Completar los siete informes locales. Guardar avances por comprobación, con alcance pendiente, archivos y líneas, pruebas, limitaciones y confianza. Usar datos temporales y proveedores simulados. Mantener el candidato intacto y los informes fuera del repositorio público.
+- [x] Consolidar con Astra una vez cerrados los bloques. Agrupar por causa, reproducir los hallazgos con pruebas locales y distinguir fallos confirmados, hipótesis y lagunas de cobertura. Registrar desacuerdos y emitir veredictos separados para la alpha del motor y el inicio de M3.
 - [ ] Corregir y volver a probar los fallos críticos y altos antes de la alpha. Evaluar individualmente los medios con una decisión documentada y pasar los menores al backlog. Si queda un riesgo grave sin verificar, identificar la prueba pendiente antes de decidir. Limitar la siguiente revisión a las correcciones y sus regresiones.
 
-**Decisión de versión.** Mantener Legion en `0.1.0-dev`. Revisar el resultado de D-024.10 antes de iniciar M3. Para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64, resolver los bloqueos de la auditoría y repetir la aceptación local de 50 rondas sobre el candidato de publicación. La alpha de escritorio tendrá su propia aceptación.
+#### D-024.11 · Contabilidad y admisión de cuotas
+
+- [x] Distinguir las reservas previas al envío de las revisiones realizadas. Probar estancamiento, reinicio y coste local.
+- [x] Validar fuentes e instancias de los participantes antes de planificar y al reanudar. Mantener el control de identidad por llamada.
+- [x] Preservar el plazo de HTTP 429 y el tipo de error en API y CLI. Ante un plazo ambiguo, mantener la pausa sin reintento automático.
+
+Validación local en macOS arm64 con 287 pruebas superadas, incluidas las ignoradas por defecto. Los proveedores fueron simulados.
+
+#### D-024.12 · Recuperación, cancelación y adjuntos
+
+- [x] Cerrar el grupo del proveedor al perder un worker bloqueado en chat o ciclos (f3e0c27).
+- [ ] Verificar el fin de los procesos y el estado del objetivo tras caída o cancelación, antes de liberar simuladores. Comprobar la descarga de Ollama al cancelar.
+- [ ] Probar varios adjuntos, caracteres escapados y límites de trama, sin truncar el consentimiento. Mantener las pruebas ignoradas en la aceptación local.
+
+#### D-024.13 · Permisos, restauración y mantenimiento
+
+- [ ] Unificar la lectura acotada de permisos de CLI, comprobar la paridad de objetivos en frío y en vivo y reforzar los avisos al compartir archivos.
+- [ ] Informar al restaurar la delegación manual y exigir confirmación para reactivar la automática. Usar perfiles temporales en las pruebas.
+
+#### D-024.14 · Documentación y candidato de la alpha
+
+- [ ] Alinear ambos README, ayuda de CLI y plan con los adjuntos, permisos, modos y plataformas realmente validados. Documentar las limitaciones de verificación asistida y Computer Use.
+- [ ] Revisar las regresiones, ejecutar Gitleaks y repetir en macOS arm64 la aceptación local con 50 rondas sobre el candidato final. Decidir por separado la publicación del motor y el inicio de M3.
+
+**Decisión de versión.** Mantener Legion en `0.1.0-dev`. Antes de iniciar M3, validar los contratos de cuotas, recuperación y consentimiento de D-024.11 a D-024.13. Para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64, resolver los bloqueos de la auditoría y repetir la aceptación local de 50 rondas sobre el candidato de publicación. La alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 

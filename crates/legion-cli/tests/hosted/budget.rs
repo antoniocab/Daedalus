@@ -27,6 +27,12 @@ if msg.startswith('Planifica'):
 elif msg.startswith('Diagnostica'):
  record('diagnose')
  reply=dict(task_id=0,instruction='Correct value')
+elif (p/'reject').exists() and msg.startswith('Implementa'):
+ record('implement')
+ reply=[dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]
+elif (p/'reject').exists() and msg.startswith('Corrige'):
+ record('repair')
+ reply=[dict(file='src/lib.rs',before='{ 2 }',after='{  2 }' if (p/'duplicate').exists() else '{ 1 + 1 }')]
 elif msg.startswith('Implementa') and (p/'repair').exists():
  record('implement')
  reply=[dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]
@@ -36,13 +42,14 @@ elif msg.startswith('Implementa') or msg.startswith('Corrige'):
   (p/'limited').touch()
   (p/'blocked').touch()
   print('HTTP/1.1 503 Busy\nRetry-After: 90\n\nHTTP/2 429\nRetry-After: 2',file=sys.stderr)
+  print(json.dumps(dict(statusCode=429)))
   sys.exit(1)
  repair=msg.startswith('Corrige')
  record('repair' if repair else 'implement')
  reply=[dict(file='src/lib.rs',before='{ 3 }' if repair else '{ 1 }',after='{ 2 }')]
 else:
  record('review')
- reply=dict(approved=True,review='verified')
+ reply=dict(approved=not (p/'reject').exists(),review='verified')
 pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(reply))
 "###;
 
@@ -75,6 +82,15 @@ fn boot(root: &Path) -> Host {
     Host(child, proofs)
 }
 fn run(root: &Path, proof: &str, args: &[&str]) -> String {
+    let out = invoke(root, proof, args);
+    assert!(
+        out.status.success(),
+        "{args:?} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+fn invoke(root: &Path, proof: &str, args: &[&str]) -> std::process::Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_legion"))
         .env("PATH", root)
         .arg("--project")
@@ -90,14 +106,17 @@ fn run(root: &Path, proof: &str, args: &[&str]) -> String {
     if !proof.is_empty() {
         writeln!(c.stdin.take().unwrap(), "{proof}").unwrap();
     }
-    let out = c.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "{args:?} {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+    c.wait_with_output().unwrap()
 }
+
+fn catalog(root: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open_with_flags(
+        root.join("ipc/legion.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+}
+
 fn trial(case: &str) {
     let cancel = case == "cancel";
     let repair = case == "repair";
@@ -124,6 +143,12 @@ fn trial(case: &str) {
     }
     if case == "crash" {
         fs::write(root.join("stall"), "").unwrap();
+    }
+    if matches!(case, "reject" | "duplicate") {
+        fs::write(root.join("reject"), "").unwrap();
+    }
+    if case == "duplicate" {
+        fs::write(root.join("duplicate"), "").unwrap();
     }
     let h = boot(root);
     run(
@@ -196,6 +221,48 @@ fn trial(case: &str) {
     if let Some(id) = &profile {
         args.extend(["--codex-profile", id.as_str()]);
     }
+    if case == "preflight" {
+        run(
+            root,
+            "",
+            &[
+                "mode",
+                "team",
+                "--coordinator",
+                "codex",
+                "--worker",
+                "opencode",
+                "--worker",
+                "codex",
+                "--participate",
+            ],
+        );
+        let mut extra = args.clone();
+        extra.extend(["--agent", "opencode/opencode/test-free"]);
+        let mut missing = args.clone();
+        for (flag, value) in [
+            ("--worker", "opencode"),
+            ("--worker-model", "opencode-go/test"),
+        ] {
+            let index = missing.iter().position(|v| *v == flag).unwrap();
+            missing[index + 1] = value;
+        }
+        for (ticket, command, error) in [
+            (&h.1[0], extra, "unsupported_role"),
+            (&h.1[1], missing, "provider_unavailable"),
+        ] {
+            let out = invoke(root, ticket, &command);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && stderr.contains(error), "{stderr}");
+        }
+        drop(h);
+        assert!(!root.join("calls").exists());
+        let count: usize = catalog(root)
+            .query_row("SELECT count(*) FROM goals", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+        return;
+    }
     run(root, &h.1[0], &args);
     let calls = || fs::read_to_string(root.join("calls")).unwrap_or_default();
     let state = || {
@@ -236,6 +303,37 @@ fn trial(case: &str) {
         .unwrap();
         assert_eq!(result[0]["state"], "idle");
         assert_eq!(calls().matches("plan").count(), 1);
+        return;
+    }
+    if matches!(case, "reject" | "duplicate") {
+        wait(|| state().to_string().contains("sin progreso"));
+        drop(h);
+        let restarted = boot(root);
+        assert_eq!(state()["state"], "paused");
+        drop(restarted);
+        let expected = if case == "reject" {
+            "plan\nimplement\nreview\ndiagnose\nrepair\nreview\n"
+        } else {
+            "plan\nimplement\nreview\ndiagnose\nrepair\n"
+        };
+        assert_eq!(calls().replace("read\n", ""), expected);
+        let db = catalog(root);
+        let count: usize = db
+            .query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, expected.lines().count());
+        // Refresh can retire older charges. The latest one must survive restart.
+        let ledger: String = db
+            .query_row("SELECT ledger FROM quota_pools", [], |row| row.get(0))
+            .unwrap();
+        let data: Value = serde_json::from_str(&ledger).unwrap();
+        let charges = data["calls"].as_object().unwrap();
+        assert!(!charges.is_empty());
+        for charge in charges.values() {
+            assert_eq!(charge["finished"][1], 100);
+        }
         return;
     }
     wait(|| state().to_string().contains("Retry-After"));
@@ -312,4 +410,22 @@ fn quota_stops_on_account_change() {
 #[ignore = "Unix host, mock CLI"]
 fn quota_requires_identity() {
     trial("unknown")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn quota_repeated_review_is_charged_after_restart() {
+    trial("reject")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn quota_duplicate_formatted_patch_skips_second_review() {
+    trial("duplicate")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI"]
+fn quota_rejects_unsupported_or_unregistered_slots_before_planning() {
+    trial("preflight")
 }

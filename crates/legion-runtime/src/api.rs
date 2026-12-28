@@ -204,9 +204,23 @@ pub(crate) fn agent(timeout: u64) -> ureq::Agent {
         .build()
         .new_agent()
 }
-fn http_failure(status: u16, body: &[u8]) -> anyhow::Error {
+fn retry_delay(headers: &ureq::http::HeaderMap) -> Option<u64> {
+    let mut values = headers.get_all("retry-after").iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() {
+        return None;
+    }
+    crate::inference::retry_seconds(value)
+}
+
+fn http_failure(status: u16, headers: &ureq::http::HeaderMap, body: &[u8]) -> anyhow::Error {
     let reason = match status {
-        429 => Some(Failure::Quota),
+        429 => {
+            if let Some(delay) = retry_delay(headers) {
+                return legion::cycle::Throttle(Some(delay)).into();
+            }
+            Some(Failure::Quota)
+        }
         408 | 504 => Some(Failure::Timeout),
         400 | 422 => serde_json::from_slice::<serde_json::Value>(body)
             .ok()
@@ -323,7 +337,7 @@ impl Session {
             } else {
                 vec![]
             };
-            return Err(http_failure(status, &body));
+            return Err(http_failure(status, response.headers(), &body));
         }
         let bytes = response
             .body_mut()
@@ -358,15 +372,33 @@ mod tests {
             (429, Failure::Quota),
             (504, Failure::Timeout),
         ] {
-            let err = http_failure(code, body);
+            let err = http_failure(code, &Default::default(), body);
             assert_eq!(err.downcast_ref::<Failure>(), Some(&kind));
             assert!(!format!("{err:#}").contains("SECRET"));
         }
         assert!(
-            http_failure(400, b"SECRET")
+            http_failure(400, &Default::default(), b"SECRET")
                 .downcast_ref::<Failure>()
                 .is_none()
         );
+    }
+    #[test]
+    fn retry_after_requires_one_numeric_header() {
+        let mut headers = ureq::http::HeaderMap::new();
+        assert_eq!(retry_delay(&headers), None);
+        for bad in ["+4", "1.5", "2, 3", "18446744073709551616"] {
+            headers.insert("retry-after", bad.parse().unwrap());
+            assert_eq!(retry_delay(&headers), None);
+        }
+        headers.insert("Retry-After", "42".parse().unwrap());
+        let err = http_failure(429, &headers, b"");
+        assert_eq!(
+            err.downcast_ref::<legion::cycle::Throttle>().map(|t| t.0),
+            Some(Some(42))
+        );
+        assert!(!http_failure(503, &headers, b"").is::<legion::cycle::Throttle>());
+        headers.append("retry-after", "42".parse().unwrap());
+        assert_eq!(retry_delay(&headers), None);
     }
     #[test]
     fn output_budget() {

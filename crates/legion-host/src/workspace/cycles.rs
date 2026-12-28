@@ -253,6 +253,7 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
             self.managed(store, &job)?;
+            budget::preflight(store, &job, &mode)?;
             if job.quota.is_some() && store.quota_control(goal, false)? {
                 return Ok(None);
             }
@@ -289,6 +290,7 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
             // Revalidate under the catalog lock before spending the checkpoint.
+            budget::preflight(store, &job, &mode)?;
             let memories =
                 checked_facts(store, job.recall.as_deref(), stage.memory_digest.as_deref())?;
             let input = serde_json::to_vec(&(&root, &job, &mode, &policy, memories, &stage))?;
@@ -474,6 +476,9 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
             self.managed(store, &job)?;
+            if !known {
+                budget::preflight(store, &job, &mode)?;
+            }
             let policy = store.effort_policy()?;
             let label = serde_json::to_string(&(&job, &mode, &policy))?;
             let memories = selected_facts(store, job.recall.as_deref())?;
@@ -569,6 +574,9 @@ impl Workspace {
                             point,
                             legion::cycle::Barrier::Admission(_)
                                 | legion::cycle::Barrier::GoalStage(_)
+                                // Duplicate patches stall before admission. A pending
+                                // charge at this boundary belongs to a completed call.
+                                | legion::cycle::Barrier::Goal(legion::cycle::GoalBoundary::Stalled)
                         ) && let Some(previous) = charge.take()
                         {
                             previous.finish(store)?;

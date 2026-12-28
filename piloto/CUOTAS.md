@@ -186,6 +186,10 @@ daedalus_consulta /goal "Corrige el fallo de paginación y comprueba las pruebas
 
 La prioridad respeta la reserva. `--quota-cost` estima el consumo por intento en puntos básicos (1 a 10000, por defecto 100, equivalente al 1 %). La estimación protege frente a llamadas concurrentes entre lecturas. El consumo real puede ser mayor. El presupuesto de llamadas también cuenta los intentos rechazados por el proveedor.
 
+Con `--quota`, antes de crear o reanudar el objetivo Legion comprueba el coordinador, el ejecutor y cada destino añadido con `--agent`. Los demás integrantes del equipo pueden quedarse sin configurar. Una fuente incompatible devuelve `unsupported_role` y la ausencia de una instancia compatible devuelve `provider_unavailable`. Esta comprobación local no consulta saldos ni sustituye la admisión de cada llamada.
+
+Una propuesta que coincide con otra rechazada tras el formateo se detiene antes de reservar otra revisión. Si dos propuestas distintas reciben el mismo rechazo, ambas revisiones cuentan aunque la segunda deje el objetivo en pausa.
+
 Dentro del perfil seleccionado, Legion elige el primer alias compatible por orden alfabético. OpenCode Go requiere registrar el modelo exacto `opencode-go/…` y configurar `LEGION_GO_KEY_FILE`. Claude usa `LEGION_CLAUDE_USAGE_FILE`. Codex debe confirmar que permite el uso ordinario. La API genérica queda fuera. Comprueba que las fuentes coinciden con la cuenta activa y revisa los ajustes de gasto adicional del proveedor. Claude y OpenCode Go siguen usando una referencia compartida por adaptador.
 
 ### Pausa y recuperación
@@ -194,7 +198,7 @@ Antes de planificar, implementar, diagnosticar, corregir o revisar, Legion compr
 
 Un HTTP 429 con `Retry-After` en segundos impone una espera compartida por perfil. Se permite un reintento automático por objetivo dentro del presupuesto. Un segundo rechazo o un límite sin plazo confirmado requiere intervención. Usa `/goal pause ID` para mantener la pausa, `/goal resume ID` para volver a comprobar la cuota o `/goal clear ID` para cancelar. Solicita un permiso de ejecución por operación.
 
-Si una CLI encadena varias respuestas, Legion usa el último estado HTTP o JSON reconocido. En una respuesta HTTP solo acepta un `Retry-After` numérico en las cabeceras de ese mismo 429. Si el primer intento devuelve 503 con 90 segundos y el último devuelve 429 con 2 segundos, toma 2. Una fecha, un valor duplicado o una línea en el cuerpo no autorizan un reintento automático. Sin estado estructurado, los mensajes explícitos de límite agotado permiten detectar la cuota. Una comprobación satisfactoria como `quota check passed` no activa una pausa.
+Si una CLI encadena varias respuestas, Legion usa el último estado HTTP o JSON reconocido. En una respuesta HTTP solo acepta un `Retry-After` numérico en las cabeceras de ese mismo 429. Si el primer intento devuelve 503 con 90 segundos y el último devuelve 429 con 2 segundos, toma 2. Si el JSON final repite el código 429, se conserva el plazo del último bloque HTTP. Un nuevo bloque HTTP reemplaza al anterior incluso si repite el código. La API genérica también interpreta el plazo en segundos sin habilitar la gestión automática de cuotas. Una fecha, un valor duplicado o una línea en el cuerpo no autorizan un reintento automático. Sin estado estructurado, los mensajes explícitos de límite agotado permiten detectar la cuota. Una comprobación satisfactoria como `quota check passed` no activa una pausa.
 
 Puedes desconectar el cliente. Si reinicias el host, conserva el perfil, la ruta autorizada y la configuración del proyecto. Legion comprueba la base de trabajo antes de retomar la etapa guardada. Dentro de cada objetivo gestionado las subtareas se ejecutan en serie, incluso en modo adaptativo. La aprobación final sigue siendo manual. El chat y los ciclos fijos quedan fuera.
 
