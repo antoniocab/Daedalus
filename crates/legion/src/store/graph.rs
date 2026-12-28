@@ -41,7 +41,7 @@ fn fact(r: &Row<'_>) -> rusqlite::Result<Fact> {
     })
 }
 
-fn search_terms(text: &str) -> Result<String> {
+fn search_terms(text: &str) -> Result<Vec<String>> {
     ensure!(text.len() <= 4096, MemoryInput("Consulta demasiado larga"));
     let mut seen = HashSet::new();
     let terms: Vec<_> = text
@@ -81,7 +81,7 @@ fn search_terms(text: &str) -> Result<String> {
         !terms.is_empty(),
         MemoryInput("Indica términos de búsqueda")
     );
-    Ok(terms.join(" OR "))
+    Ok(terms)
 }
 
 impl Store {
@@ -122,13 +122,25 @@ impl Store {
         );
         let terms = search_terms(query)?;
         let tx = self.db.unchecked_transaction()?;
+        // FTS5 bm25 uses corpus-wide statistics even after filtering by project.
+        // Score each distinct term once per field group, before the top-64 cut.
+        // Only parameter indices are interpolated. FTS5 still tokenizes the terms.
+        let matches = (2..=terms.len() + 1)
+            .map(|i| format!(
+                "SELECT rowid AS id, 2 AS weight FROM facts_search WHERE source MATCH ?{i}
+                 UNION ALL
+                 SELECT rowid, 1 FROM facts_search WHERE facts_search MATCH ('{{relation target}} : ' || ?{i})"
+            ))
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ");
         let mut seeds = tx.prepare(&format!(
-            "{SELECT} JOIN facts_search ON facts_search.rowid=f.id
-            WHERE f.project=? AND facts_search MATCH ? AND coalesce(g.state,'')!='rejected'
-            ORDER BY bm25(facts_search,2,1,1), f.id DESC LIMIT 64"
+            "{SELECT} JOIN ({matches}) AS hit ON hit.id=f.id
+            WHERE f.project=?1 AND coalesce(g.state,'')!='rejected'
+            GROUP BY f.id ORDER BY sum(hit.weight) DESC, f.id DESC LIMIT 64"
         ))?;
         let mut queue = VecDeque::new();
-        for row in seeds.query_map(params![self.project, terms], fact)? {
+        let args = std::iter::once(&self.project).chain(terms.iter());
+        for row in seeds.query_map(rusqlite::params_from_iter(args), fact)? {
             queue.push_back((row?, 0));
         }
         let mut adjacent = tx.prepare(&format!(

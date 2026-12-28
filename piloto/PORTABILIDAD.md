@@ -47,7 +47,9 @@ mkdir "$ENSAYO/proyecto"
 
 Para un lote añade `--id UUID` a restore por cada proyecto. Por defecto solo se importa memoria. Puedes recuperar el código por tu cuenta y apuntar a esa carpeta. Si HEAD difiere, se muestra un aviso. Para recuperar también los archivos desde un paquete con código, añade `--code` desde la primera restauración y comprueba `git status`, `git diff` y `git diff --cached`. Para extraer solo la configuración junto a la memoria usa `--config`. Ambas opciones requieren un directorio vacío. Revisa el código y la configuración antes de ejecutar cualquier tarea.
 
-Para la recuperación definitiva usa el proyecto real y omite `--db` si usas la base predeterminada. Se conserva el UUID. Para crear una copia independiente en la misma base añade `--fork`. Legion rechaza mezclar proyectos y reconoce una importación idéntica en la misma carpeta. Los identificadores numéricos de tareas pueden cambiar. Las tareas en cola quedan pausadas y las activas se registran como interrumpidas. Consulta `cycle show ID` para revisar de nuevo una propuesta pendiente. La aprobación anterior caduca y se valida la base antes de aplicar. Vuelve a autenticar los proveedores cuando sea necesario.
+Para la recuperación definitiva usa el proyecto real y omite `--db` si usas la base predeterminada. Se conserva el UUID. Para crear una copia independiente en la misma base añade `--fork`. Legion rechaza mezclar proyectos y reconoce una importación idéntica en la misma carpeta. Los identificadores numéricos de tareas pueden cambiar. Las tareas manuales en cola quedan pausadas. Los ciclos en cola, en ejecución o en pausa se importan como interrumpidos (`failed`). La copia conserva el historial y excluye los puntos de continuación y los temporizadores de cuota. Revisa el objetivo y el estado del proyecto antes de iniciar otro ciclo con una clave nueva. No se repiten llamadas al restaurar.
+
+Consulta `cycle show ID` para revisar de nuevo una propuesta pendiente. La aprobación anterior caduca y se valida la base antes de aplicar. Vuelve a autenticar los proveedores cuando sea necesario.
 
 ## Comprobar el chat recuperado
 

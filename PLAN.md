@@ -718,7 +718,25 @@ Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persiste
 - [ ] Automatizar en CI formato, Clippy, compilación bloqueada y pruebas del workspace con `--include-ignored` en macOS. Ejecutar D-014, D-015, D-016 y D-024 con datos temporales, sin cuentas ni llamadas a modelos.
 - [ ] Repetir las regresiones de los diez puntos en un candidato identificado. Registrar resultados, riesgos pendientes y pruebas que requieren otros sistemas o proveedores.
 
-**Decisión de versión.** Mantener Legion en `0.1.0-dev` hasta revisar D-024.6. Si se cumplen los criterios, proponer `0.1.0-alpha.1` para motor, host y CLI en macOS arm64 y comenzar M3 con la interfaz unificada. La alpha de escritorio tendrá su propia aceptación.
+#### D-024.7 · Aislamiento de memoria y recuperación de copias
+
+- [x] Mantener la selección y el orden del contexto de A al cambiar la frecuencia de términos en B. Comprobar límites de uno y dos resultados y reanudación tras reiniciar el host. Un cambio relevante en A debe seguir bloqueando la continuación.
+- [x] Registrar como interrumpidos los ciclos en cola, activos o pausados al importar sin punto de continuación. Conservar su historial, exigir una clave nueva y evitar reactivar temporizadores de cuota o permisos. Mantener las pausas manuales y la revisión de parches con aprobación renovada.
+- [x] Validar el ciclo con agentes simulados y la restauración cifrada repetida, incluida una pausa por cuota. Medir la búsqueda sobre 15 000 hechos.
+
+En macOS arm64 pasaron formato, Clippy, 276 pruebas y los cuatro pilotos con cinco rondas de carga. Las consultas de D-016 dieron medianas de 10,67 y 32,72 ms. FTS5 selecciona coincidencias y cada término aporta dos puntos por origen y uno por relación o destino, con desempate por identificador descendente. Si cambia el contexto de una pausa anterior a la actualización, se mantiene el control de conflicto.
+
+#### D-024.8 · Procesos y detección de cuotas
+
+- [ ] Unificar el cierre de procesos propios y sus descendientes ante cancelación, respuesta inválida y tiempo agotado en chat y consulta de versiones. Verificar que ningún hijo escribe tras el cierre y que los procesos independientes siguen activos.
+- [ ] Asociar `Retry-After` al bloque HTTP correspondiente. Probar un 503 seguido de un 429 con esperas distintas, un 429 sin cabecera y un diagnóstico de configuración que menciona una comprobación de cuota satisfactoria.
+
+#### D-024.9 · Adjuntos del chat y aceptación definitiva
+
+- [ ] Distinguir referencias locales de contenido compartido en el contrato de chat. Mostrar una vista previa del contexto y exigir autorización explícita. Verificar con un proveedor simulado que un archivo de prueba solo llega cuando se autoriza.
+- [ ] Repetir las regresiones, los cuatro pilotos y 50 rondas de carga sobre el candidato final. Registrar SHA, métricas y ejecución verde en GitHub Actions. La primera ejecución de D-024.6 quedó sin runner macOS y no ejecutó pasos.
+
+**Decisión de versión.** Mantener Legion en `0.1.0-dev` hasta completar D-024.9 y confirmar la automatización. Entonces evaluar `0.1.0-alpha.1` para motor, host y CLI en macOS arm64. M3 puede comenzar en paralelo sobre el cliente persistente. La alpha de escritorio tendrá su propia aceptación.
 
 **Después de la primera alpha.** Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 

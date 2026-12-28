@@ -453,7 +453,8 @@ else:
                 true,
             );
             fs::write(root.join("expect-memory"), "").unwrap();
-            args.extend(["--recall", "legiontest"]);
+            cli(root, &["remember", "beta", "decision", "otro"], true);
+            args.extend(["--recall", "legiontest beta"]);
         }
         if case == Scenario::ChildTimeout {
             args.extend(["--time-budget", "15", "--subtask-timeout", "1"]);
@@ -613,6 +614,14 @@ else:
             fs::write(root.join("go"), "").unwrap();
             paused();
             drop(h);
+            if case == Scenario::MemoryResume {
+                let neighbor = tempfile::tempdir().unwrap();
+                let mut other =
+                    legion::Store::open(&root.join("test.sqlite3"), neighbor.path()).unwrap();
+                for n in 0..6 {
+                    other.remember("beta", "decision", &n.to_string()).unwrap();
+                }
+            }
             let h = host(root, &["run"; 3]);
             call(root, &h.1[0], &["continue", "1"], true);
             call(root, &h.1[1], &["continue", "1"], false);

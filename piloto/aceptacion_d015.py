@@ -60,6 +60,10 @@ with tempfile.TemporaryDirectory() as work:
                                (ids[str(source)], state, state)).lastrowid
         review = str(goal("review"))
         goal("running")
+        paused = goal("paused")
+        con.execute("INSERT INTO cycle_checkpoints(goal,phase) VALUES (?, 'quota')", (paused,))
+        con.execute("INSERT INTO quota_schedule(goal,wake) VALUES (?, 1)", (paused,))
+        goal("queued")
         receipt = dict(base="obsolete", task="test", result=dict(
             plan="plan", review="ok", evidence="ok", diff="stale patch", attempt=1))
         con.execute("INSERT INTO events(goal,state,detail) VALUES (?, 'review', ?)", (review, json.dumps(receipt)))
@@ -126,8 +130,11 @@ with tempfile.TemporaryDirectory() as work:
     cli("cycle", "approve", review, new_token, fail="base cambió", **opts)
     with sqlite3.connect(clean) as con:
         assert con.execute("SELECT state FROM goals ORDER BY id").fetchall() == [
-            ("paused",), ("review",), ("failed",)]
-        assert con.execute("SELECT count(*) FROM events WHERE detail LIKE 'Interrumpida%'").fetchone()[0] == 2
+            ("paused",), ("review",), ("failed",), ("failed",), ("failed",)]
+        assert con.execute("SELECT count(*) FROM quota_schedule").fetchone()[0] == 0
+        assert con.execute("SELECT count(*) FROM cycle_checkpoints").fetchone()[0] == 0
+        assert con.execute("SELECT count(*) FROM events WHERE state='failed' AND detail LIKE '%clave nueva%'").fetchone()[0] == 3
+        assert con.execute("SELECT count(*) FROM events WHERE detail LIKE 'Interrumpida%'").fetchone()[0] == 4
     other = tmp / "other"
     other.mkdir()
     git(other, "init", "-q")

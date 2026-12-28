@@ -308,7 +308,11 @@ impl Store {
         }
         let mut ids = BTreeMap::new();
         for g in &data.goals {
+            // Portable history deliberately excludes checkpoints and quota schedules.
+            let interrupted_cycle =
+                g.kind == "cycle" && matches!(g.state.as_str(), "queued" | "paused" | "running");
             let state = match g.state.as_str() {
+                _ if interrupted_cycle => "failed",
                 "running" => "failed",
                 "queued" => "paused",
                 s => s,
@@ -326,7 +330,15 @@ impl Store {
                 )?;
             }
             if state != g.state {
-                tx.execute("INSERT INTO events(goal,state,detail) VALUES(?,?,'Interrumpida al restaurar. Sin reanudación automática.')",params![new,state])?;
+                let detail = if interrupted_cycle {
+                    "Interrumpida al restaurar. Sin punto de continuación. Revisa el objetivo e inicia un ciclo con una clave nueva."
+                } else {
+                    "Interrumpida al restaurar. Sin reanudación automática."
+                };
+                tx.execute(
+                    "INSERT INTO events(goal,state,detail) VALUES(?,?,?)",
+                    params![new, state, detail],
+                )?;
             }
             for (from, rel, to) in &g.evidence {
                 tx.execute(

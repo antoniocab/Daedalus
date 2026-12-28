@@ -120,3 +120,30 @@ fn failed_cycle_indexes_only_the_clippy_rule_and_file() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn ranking_is_stable_when_another_project_changes_term_frequency() -> Result<()> {
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let db = a.path().join("memory.db");
+    let mut store = Store::open(&db, a.path())?;
+    let mut other = Store::open(&db, b.path())?;
+    let alpha = store.remember("alpha", "dep", "x")?;
+    let beta = store.remember("beta", "dep", "y")?;
+    let ids = |limit| -> Result<Vec<i64>> {
+        Ok(store
+            .recall("alpha beta", 0, limit, 2048)?
+            .into_iter()
+            .map(|f| f.id)
+            .collect())
+    };
+    assert_eq!(ids(2)?, [beta, alpha]);
+    for n in 0..6 {
+        other.remember("beta", "dep", &n.to_string())?;
+    }
+    assert_eq!(ids(1)?, [beta]);
+    assert_eq!(ids(2)?, [beta, alpha]);
+    store.forget(beta)?;
+    assert_eq!(ids(2)?, [alpha]);
+    Ok(())
+}
