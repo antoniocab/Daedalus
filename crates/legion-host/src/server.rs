@@ -1,3 +1,5 @@
+mod authority;
+pub(crate) use authority::start as tickets;
 mod control;
 use crate::{journal::Journal, workspace::Workspace};
 use anyhow::Result;
@@ -7,6 +9,7 @@ use legion_protocol::{
     Command, Reply, Request, Response, VERSION,
     capabilities::{Capabilities, EngineCapability},
     line, send,
+    session::Permission,
 };
 use std::{
     io::{BufReader, ErrorKind},
@@ -17,7 +20,7 @@ use std::{
 };
 type Grants =
     std::collections::HashMap<uuid::Uuid, (Capabilities, Option<crate::workspace::files::Root>)>;
-type Ticket = Arc<Mutex<Grants>>;
+type Ticket = Arc<Mutex<authority::Tickets>>;
 type Shared = Arc<Mutex<Option<Journal>>>;
 const MAX_SESSIONS: usize = 32;
 const TICK: Duration = Duration::from_millis(500);
@@ -115,6 +118,7 @@ fn serve(
     workspace: Arc<Workspace>,
     background: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<()> {
+    let mut owner: Option<Arc<authority::Controller>> = None;
     let mut control = control::Control::default();
     control.background = background;
     let mut reader = BufReader::new(stream);
@@ -125,6 +129,9 @@ fn serve(
     let mut terminal = crate::workspace::terminal::Session::default();
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
+        if owner.as_ref().is_some_and(|c| c.revoked()) {
+            break;
+        }
         let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
             send(
                 reader.get_mut(),
@@ -136,7 +143,7 @@ fn serve(
             )?;
             break;
         };
-        let mut reply = |result| {
+        let respond = |reader: &mut BufReader<_>, result| {
             send(
                 reader.get_mut(),
                 &Response {
@@ -147,12 +154,12 @@ fn serve(
             )
         };
         if req.version != VERSION {
-            reply(Reply::error(ErrorCode::IncompatibleVersion))?;
+            respond(&mut reader, Reply::error(ErrorCode::IncompatibleVersion))?;
             break;
         }
         if matches!(req.command, Command::Hello | Command::Negotiate { .. }) {
             if session.is_some() {
-                reply(Reply::error(ErrorCode::AlreadyNegotiated))?;
+                respond(&mut reader, Reply::error(ErrorCode::AlreadyNegotiated))?;
                 break;
             }
             let mut offered = Capabilities::diagnostic();
@@ -175,9 +182,9 @@ fn serve(
                         let grant = ticket
                             .lock()
                             .map_err(|_| anyhow::anyhow!("Permisos interrumpidos"))?
-                            .remove(&key);
+                            .redeem(key, reader.get_ref(), &mut owner)?;
                         let Some((grant, root)) = grant else {
-                            reply(Reply::error(ErrorCode::PermissionDenied))?;
+                            respond(&mut reader, Reply::error(ErrorCode::PermissionDenied))?;
                             break;
                         };
                         file_root = root;
@@ -185,7 +192,11 @@ fn serve(
                         offered.desktop.extend(grant.desktop);
                         offered.permissions = grant.permissions;
                     }
-                    offered.negotiate(&requested)
+                    let mut granted = offered.negotiate(&requested);
+                    if !granted.engine.contains(&EngineCapability::Workspace) {
+                        granted.engine.remove(&EngineCapability::SessionControl);
+                    }
+                    granted
                 }
                 _ => unreachable!(),
             };
@@ -323,19 +334,11 @@ fn serve(
             if granted.engine.contains(&EngineCapability::Workspace) {
                 capabilities.push("cycle.show".into());
                 capabilities.push("cycle.reconcile".into());
-                if granted.engine.contains(&EngineCapability::RunCycles) {
-                    capabilities.extend(["cycle.run", "cycle.cancel"].map(String::from));
-                }
-                if granted.engine.contains(&EngineCapability::Decisions) {
-                    if granted.permissions.approve {
-                        capabilities.extend(["cycle.approve", "cycle.reject"].map(String::from));
-                    }
-                    if granted.permissions.apply {
-                        capabilities.push("cycle.apply".into());
+                for permission in Permission::ALL {
+                    if permission.allowed_cycle(&granted) {
+                        capabilities.extend(permission.actions().iter().copied().map(String::from));
                     }
                 }
-            }
-            if granted.engine.contains(&EngineCapability::Workspace) {
                 capabilities.extend(["session.status", "goal.status"].map(String::from));
             }
             if granted.engine.contains(&EngineCapability::SessionControl) {
@@ -348,15 +351,19 @@ fn serve(
                     .map(String::from),
                 );
             }
-            reply(Reply::Ready {
-                pid: std::process::id(),
-                capabilities,
-                granted: granted.clone(),
-            })?;
+            respond(
+                &mut reader,
+                Reply::Ready {
+                    pid: std::process::id(),
+                    capabilities,
+                    granted: granted.clone(),
+                },
+            )?;
             session = Some(granted);
             reader.get_ref().negotiated()?;
             continue;
         }
+        let mut reply = |result| respond(&mut reader, result);
         let Some(granted) = &session else {
             reply(Reply::error(ErrorCode::HelloRequired))?;
             break;
@@ -371,25 +378,9 @@ fn serve(
             continue;
         }
         if granted.engine.contains(&EngineCapability::SessionControl)
-            && matches!(
-                &req.command,
-                Command::GitChange { .. }
-                    | Command::Cycle {
-                        operation: legion_protocol::cycle::CycleOp::Approve { .. }
-                            | legion_protocol::cycle::CycleOp::Apply { .. }
-                            | legion_protocol::cycle::CycleOp::Reconcile {
-                                confirm: Some(_),
-                                ..
-                            },
-                        ..
-                    }
-            )
+            && let Some((project, needed)) = Permission::required(&req.command)
         {
-            if !granted.engine.contains(&EngineCapability::Workspace) {
-                reply(Reply::error(ErrorCode::PermissionDenied))?;
-            } else {
-                reply(control.execute(req.command, &workspace, granted))?;
-            }
+            reply(control.execute(req.command, &workspace, project, needed))?;
             continue;
         }
         if scope.is_some() && matches!(req.command, Command::Memory { .. }) {
@@ -538,7 +529,7 @@ fn serve(
                 ))?
             }
             Command::Cycle { project, operation } => {
-                reply(workspace.cycle(project, operation, granted))?
+                reply(workspace.cycle(project, operation, |p| p.allowed_cycle(granted)))?
             }
             command @ (Command::Memory { .. }
             | Command::Settings { .. }
@@ -638,7 +629,7 @@ pub fn run(
     transport: impl Transport,
     profile: &Path,
     database: std::path::PathBuf,
-    proof: Grants,
+    ticket: Ticket,
     scope: Scope,
     cabra_delay: Duration,
     quota_roots: Vec<std::path::PathBuf>,
@@ -648,19 +639,23 @@ pub fn run(
     let workspace = Arc::new(ws);
     workspace.start_scheduler()?;
     // Give the launching client time to review a proposal and redeem its tickets.
-    let idle = if proof.values().any(|(grant, _)| {
-        grant
-            .engine
-            .iter()
-            .any(|c| *c != EngineCapability::SessionControl)
-            || !grant.desktop.is_empty()
-    }) {
+    let idle = if ticket
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Permisos interrumpidos"))?
+        .grants
+        .values()
+        .any(|(grant, _)| {
+            grant
+                .engine
+                .iter()
+                .any(|c| *c != EngineCapability::SessionControl)
+                || !grant.desktop.is_empty()
+        }) {
         Duration::from_secs(120)
     } else {
         IDLE
     };
     let background = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let ticket = Arc::new(Mutex::new(proof));
     let state: Shared = Arc::new(Mutex::new(None));
     let mut last = Instant::now();
     let mut tick = last;

@@ -181,7 +181,7 @@ D-018.4 conserva el historial en Legion. Cada turno se inicia en una carpeta tem
 
 El esfuerzo opcional `--effort low|medium|high` se pasa al adaptador. Omitirlo conserva el valor predeterminado del proveedor. Comprueba que tu modelo admite el nivel elegido. Las referencias de formato son [Claude Code](https://code.claude.com/docs/en/cli-reference), [OpenCode](https://opencode.ai/docs/cli/) y [Codex](https://developers.openai.com/codex/noninteractive/).
 
-**Permisos.** Inicia el host con `--issue-chat` por cada turno que quieras autorizar. Cada opción imprime un UUID privado. Lee las líneas desde una tubería privada sin registrarlas. El cliente debe negociar `workspace`, `chat` y `external_chat` con ese permiso y utilizar `send_provider` una sola vez. Un intento inválido también consume la autorización. No habilita ciclos, aprobaciones ni commits. Para nuevos permisos una vez agotados, reinicia el host cuando termine el trabajo pendiente. La CLI en frío usa la selección explícita del proveedor sin este mecanismo del host.
+**Permisos de la CLI.** Inicia el host con `--issue-chat` por cada turno que quieras autorizar. Cada opción imprime un UUID privado. Lee las líneas desde una tubería privada sin registrarlas. El cliente debe negociar `workspace`, `chat` y `external_chat` con ese permiso y utilizar `send_provider` una sola vez. Un intento inválido también consume la autorización. No habilita ciclos, aprobaciones ni commits. Para reponer los comprobantes estáticos de la CLI, reinicia el host cuando termine el trabajo pendiente. El [controlador de escritorio](#sesion-persistente) puede autorizar cada turno en caliente. La CLI en frío usa la selección explícita del proveedor sin este mecanismo del host.
 
 **Ejemplo de un turno real con Claude en macOS**. Ejecutar en zsh o bash desde la raíz tras compilar ambos binarios. Desactiva el trazado de comandos. El segundo bloque envía el mensaje al proveedor.
 
@@ -294,24 +294,47 @@ cargo test --locked -p legion --lib store::cycles
 ```
 
 <a id="sesion-persistente"></a>
-## D-023.2 · Sesión persistente
+## D-023.2 y D-024.16 · Sesión persistente y permisos por proyecto
 
 En la pestaña Legion, selecciona una carpeta y pulsa «Probar chat local» para crear un hilo de diagnóstico con Cabra. El cliente conserva el identificador de hilo y la última secuencia leída en memoria. Si se corta el socket, vuelve a leer los eventos posteriores con `chat.event` y `after`. Nunca reenvía el turno. Cerrar la aplicación descarta el cursor de la ventana. El historial permanece en Legion.
 
-Al arrancar el auxiliar, la app recibe por una tubería un comprobante de un solo uso de `--issue-desktop`. El host lo consume en `negotiate`. Pedir `session_control` sin ese comprobante no concede autoridad. La conexión a un host existente permite consultar el estado, sin heredar el control de la sesión anterior. Las credenciales tradicionales de CLI siguen su contrato propio.
+### Recuperación del control local
 
-| Comando v1 | Resultado |
-| --- | --- |
-| `session_status` | Capacidades negociadas, permiso temporal activo, tiempo restante y segundo plano |
-| `request_permission` | Sustituye el permiso anterior por uno de `approve`, `apply`, `commit` o `publish`, ligado a la raíz del proyecto |
-| `revoke_permission` | Descarta el permiso pendiente de esa conexión |
-| `goal_status` | Estado, última secuencia, motivo de espera y próxima comprobación de cuota cuando existe |
-| `background` | Con control de sesión, amplía el reposo del host local de 2 a 300 segundos o vuelve al valor normal |
+El lanzador de macOS inicia `legion-host --profile RUTA --issue-desktop --renew-desktop` con dos tuberías privadas. Este modo es exclusivo del lanzador. No se combina con la emisión de credenciales estáticas para la CLI. La opción `--issue-desktop` por sí sola mantiene el arranque de un solo uso.
 
-Autorizar desde la ventana no ejecuta la operación. El permiso temporal dura 60 segundos como máximo. Una ejecución coincidente lo consume incluso si falla. La previsualización de Git conserva el permiso para confirmar el cambio exacto. Los controles de revisión y las confirmaciones de Git siguen siendo obligatorios. Al desconectar se pierden tanto el permiso como el control de sesión. El reposo comienza al acabar el trabajo y cerrar el último cliente. Los perfiles con permisos de CLI o programación de cuotas conservan sus propias reglas de actividad.
+1. El host entrega un UUID por la salida privada. El cliente comprueba que el PID del extremo del socket corresponde a su auxiliar y presenta la prueba en `negotiate`. Solicita `workspace` y `session_control`, además de `chat` si quiere autorizar envíos externos.
+2. Si se corta el socket, el lanzador conserva las tuberías y escribe `renew` seguido de LF en la entrada privada. La renovación invalida la prueba pendiente, revoca el controlador anterior y cierra su socket. La nueva prueba es válida una sola vez durante 60 segundos. Nunca se registra, se guarda en SQLite ni se comparte con los proveedores.
+3. Tras negociar de nuevo, consulta `session_status` y reanuda la lectura desde el cursor. No repitas automáticamente un turno ni una escritura cuya respuesta se perdió. Comprueba primero el estado del trabajo ya admitido.
+4. Mientras el proceso lanzador conserva las tuberías, puede recuperar el control incluso en segundo plano. Si el lanzador termina, un cliente nuevo puede leer los datos ordinarios pero necesita otro arranque autorizado para controlar el host. Conocer la ruta del perfil, el PID o el UUID de proyecto no otorga esa autoridad.
 
-El ensayo de macOS incluye `--probe-session` en un perfil temporal. Para comprobar por separado el rechazo de clientes sin permisos, el aislamiento de proyectos, el commit local y la aplicación y revocación de un parche real, usa `cargo test --locked -p legion-host --test contracts session:: -- --ignored`.
+### Autorización en una conexión de escritorio
 
+`session_status` devuelve las capacidades negociadas en `granted`, los permisos que se pueden solicitar en `requestable` y la autorización actual en `active`. Esta última contiene proyecto, permiso, acciones, uso único y milisegundos restantes. Consultar el estado no amplía el plazo.
+
+La interfaz debe pedir consentimiento antes de transmitir `request_permission`. Por ejemplo, para permitir guardar un archivo existente envía el siguiente comando dentro de la solicitud v1.
+
+```json
+{"op":"request_permission","project":"9db83f8b-c397-4d58-9ed2-dce257bf8da8","permission":"file_write"}
+```
+
+El host verifica la identidad de la raíz y sustituye la autorización anterior. Solo hay una activa por controlador. Dura hasta 60 segundos medidos con reloj monotónico. Una operación de un uso consume la autorización al admitir el intento, incluso si falla. Una operación distinta o sobre otro proyecto se deniega sin consumirla. Legion sigue comprobando la base del parche y la confirmación de los cambios.
+
+| Permiso | Alcance |
+|---|---|
+| `files`, `file_write` | Listar y leer durante el plazo, o guardar una vez con la revisión del archivo. |
+| `git` | Estado, diferencias y previsualización, sin confirmar cambios. |
+| `stage`, `unstage`, `commit`, `publish` | Una confirmación del tipo elegido. Obtener la previsualización conserva el permiso. |
+| `terminal` | Una PTY por proyecto, hasta ocho simultáneas por controlador. Para volver a una PTY tras cambiar de permiso o vencer el plazo, vuelve a autorizar su proyecto. Cerrar la PTY consume el permiso. |
+| `external_chat` | Un envío a proveedor. La vista previa se obtiene con `chat`. El permiso de envío no sustituye la confirmación de adjuntos. |
+| `run`, `pause`, `continue`, `switch`, `cancel`, `policy` | Una acción de ciclo concreta. El trabajo admitido puede continuar tras perder la conexión. |
+| `approve`, `reject`, `apply` | Una decisión. Aplicar y confirmar una reconciliación requieren `apply`. |
+| `usage`, `refresh_usage` | Lectura de caché durante el plazo o un refresco. |
+| `instances`, `register_instance`, `remove_instance`, `reconcile_instance` | Consultar las instancias o efectuar una modificación específica. |
+| `open_external`, `reveal`, `computer_use` | Autorizar un destino para el cliente local o la simulación del reloj. No se controla el escritorio real. |
+
+`revoke_permission` descarta el permiso activo y cierra las PTY de esa conexión. Desconectar o renovar el controlador también las cierra. `background` cambia el reposo del host de dos a 300 segundos, salvo las reglas de actividad de los perfiles con planificador. La preferencia del host sobrevive a la pérdida de conexión. El controlador recuperado puede desactivarla.
+
+**Comprobación local.** Ejecuta `cargo test --locked -p legion-host --test contracts session:: -- --include-ignored --test-threads=1`. El recorrido en macOS usa dos proyectos, Git y PTY temporales, dos turnos externos simulados, consultas de cuota locales y un ciclo con verificación real y rechazo del parche. Tras compilar el diagnóstico, `--probe-session --profile RUTA_TEMPORAL` comprueba PID, cursor, renovación y pérdida de permisos sin consumir cuota.
 
 ## D-024.1 · Esperas y desconexiones
 

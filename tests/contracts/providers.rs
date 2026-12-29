@@ -1,7 +1,7 @@
 use super::*;
 use std::{fs, io::Write, os::unix::fs::PermissionsExt};
 
-const FAKE: &str = r#"#!/usr/bin/python3
+pub(super) const FAKE: &str = r#"#!/usr/bin/python3
 import sys,json,time,pathlib,os
 exe=pathlib.Path(__file__)
 name=exe.name

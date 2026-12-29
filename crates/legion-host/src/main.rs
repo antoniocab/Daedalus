@@ -63,6 +63,12 @@ fn run() -> anyhow::Result<()> {
         /// Entrega un permiso de control de un uso al cliente de escritorio
         #[arg(long,conflicts_with_all=["chat_db","issue_approval"])]
         issue_desktop: bool,
+        /// Permite al proceso lanzador renovar el control por sus dos tuberías privadas
+        #[arg(long, requires="issue_desktop",conflicts_with_all=[
+            "issue_chat","issue_cycle","issue_files","issue_edit","issue_git","issue_terminal",
+            "issue_instances","issue_usage","issue_usage_refresh","issue_open","issue_reveal",
+            "issue_simulation","issue_stage","issue_unstage","issue_commit","issue_publish"])]
+        renew_desktop: bool,
         /// Intervalo entre fragmentos de Cabra para probar la reconexión
         #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u64).range(0..=500))]
         cabra_delay_ms: u64,
@@ -143,11 +149,13 @@ fn run() -> anyhow::Result<()> {
             output.metadata()?.file_type().is_fifo(),
             "El cliente debe capturar el permiso por una tubería privada"
         );
-        let key = uuid::Uuid::new_v4();
-        let mut grant = Capabilities::default();
-        grant.engine.insert(EngineCapability::SessionControl);
-        tickets.insert(key, (grant, None));
-        println!("{key}");
+        if !args.renew_desktop {
+            let key = uuid::Uuid::new_v4();
+            let mut grant = Capabilities::default();
+            grant.engine.insert(EngineCapability::SessionControl);
+            tickets.insert(key, (grant, None));
+            println!("{key}");
+        }
     }
     if args.issue_approval {
         let mut grant = Capabilities::default();
@@ -243,7 +251,7 @@ fn run() -> anyhow::Result<()> {
         transport,
         &args.profile,
         database,
-        tickets,
+        server::tickets(tickets, args.renew_desktop)?,
         scope,
         std::time::Duration::from_millis(args.cabra_delay_ms),
         args.quota_root

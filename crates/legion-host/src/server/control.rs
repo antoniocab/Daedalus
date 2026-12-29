@@ -1,9 +1,8 @@
 use super::*;
-use crate::workspace::files::Root;
+use crate::workspace::{desktop, files::Root, git, terminal};
 use legion_protocol::{
-    cycle::CycleOp,
-    git::MutationKind,
     session::{Grant, Permission},
+    terminal::TerminalOp,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
@@ -21,20 +20,41 @@ struct Lease {
 pub(super) struct Control {
     lease: Option<Lease>,
     pub background: Arc<AtomicBool>,
+    snapshot: Option<git::Snapshot>,
+    desktop: desktop::Session,
+    terminals: std::collections::HashMap<Uuid, terminal::Session>,
 }
 impl Control {
     fn expire(&mut self, now: Instant) {
         if self.lease.as_ref().is_some_and(|l| l.until <= now) {
-            self.lease = None;
+            self.clear_lease();
         }
+    }
+    fn clear_lease(&mut self) {
+        self.lease = None;
+        self.snapshot = None;
+        self.desktop = desktop::Session::default();
     }
     fn status(&self, base: &Capabilities) -> Reply {
         Reply::SessionStatus {
             granted: base.clone(),
+            requestable: Permission::ALL
+                .iter()
+                .copied()
+                .filter(|p| p.available(base))
+                .collect(),
             background: self.background.load(Ordering::Acquire),
             active: self.lease.as_ref().map(|l| Grant {
                 project: l.project,
                 permission: l.permission,
+                actions: l
+                    .permission
+                    .actions()
+                    .iter()
+                    .copied()
+                    .map(String::from)
+                    .collect(),
+                single_use: l.permission.single_use(),
                 remaining_ms: l
                     .until
                     .saturating_duration_since(Instant::now())
@@ -52,7 +72,17 @@ impl Control {
         self.expire(Instant::now());
         let manager = base.engine.contains(&EngineCapability::SessionControl);
         match cmd {
-            Command::SessionStatus {} => {}
+            Command::SessionStatus {} => {
+                if !base.engine.contains(&EngineCapability::Workspace) {
+                    return Some(Reply::error(ErrorCode::PermissionDenied));
+                }
+                if let Some(lease) = &self.lease
+                    && ws.authorized_root(&lease.root, lease.project).is_err()
+                {
+                    self.terminals.remove(&lease.project);
+                    self.clear_lease();
+                }
+            }
             Command::RequestPermission { .. }
             | Command::RevokePermission {}
             | Command::Background { .. }
@@ -64,7 +94,10 @@ impl Control {
                 project,
                 permission,
             } => {
-                self.lease = None;
+                self.clear_lease();
+                if !permission.available(base) {
+                    return Some(Reply::error(ErrorCode::PermissionDenied));
+                }
                 let root = match ws.pin(*project, profile) {
                     Ok(root) => root,
                     Err(e) => {
@@ -82,71 +115,106 @@ impl Control {
                     until: Instant::now() + TTL,
                 });
             }
-            Command::RevokePermission {} => self.lease = None,
+            Command::RevokePermission {} => {
+                self.clear_lease();
+                self.terminals.clear();
+            }
             Command::Background { enabled } => self.background.store(*enabled, Ordering::Release),
             _ => return None,
         }
         Some(self.status(base))
     }
 
-    pub fn execute(&mut self, cmd: Command, ws: &Arc<Workspace>, base: &Capabilities) -> Reply {
-        use Permission::*;
+    pub fn execute(
+        &mut self,
+        cmd: Command,
+        ws: &Arc<Workspace>,
+        project: Uuid,
+        needed: Permission,
+    ) -> Reply {
         let denied = || Reply::error(ErrorCode::PermissionDenied);
-        let (project, needed, consume) = match &cmd {
-            Command::Cycle {
-                project,
-                operation: CycleOp::Approve { .. },
-            } => (*project, Approve, true),
-            Command::Cycle {
-                project,
-                operation:
-                    CycleOp::Apply { .. }
-                    | CycleOp::Reconcile {
-                        confirm: Some(_), ..
-                    },
-            } => (*project, Apply, true),
-            Command::GitChange {
-                project,
-                change,
-                confirm,
-            } => {
-                let permission = match change.kind() {
-                    MutationKind::Commit => Commit,
-                    MutationKind::Publish => Publish,
-                    _ => return denied(),
-                };
-                (*project, permission, confirm.is_some())
-            }
-            _ => return denied(),
-        };
         self.expire(Instant::now());
         let Some(lease) = self.lease.take() else {
             return denied();
         };
-        if lease.project != project || lease.permission != needed {
+        // A Git read grant can preview a change, never confirm one.
+        let preview = matches!(cmd, Command::GitChange { confirm: None, .. });
+        if lease.project != project
+            || (lease.permission != needed && !(preview && lease.permission == Permission::Git))
+        {
             self.lease = Some(lease);
             return denied();
         }
         if ws.authorized_root(&lease.root, project).is_err() || Instant::now() >= lease.until {
+            self.clear_lease();
+            self.terminals.remove(&project);
             return denied();
         }
-        let result = match cmd {
-            Command::Cycle { operation, .. } => {
-                let mut caps = base.clone();
-                caps.engine.insert(EngineCapability::Decisions);
-                caps.permissions.approve = needed == Approve;
-                caps.permissions.apply = needed == Apply;
-                ws.cycle(project, operation, &caps)
+        let closing = matches!(
+            cmd,
+            Command::Terminal {
+                operation: TerminalOp::Close { .. },
+                ..
             }
+        );
+        let root = &lease.root;
+        let result = match cmd {
+            Command::Cycle { operation, .. } => ws.cycle(project, operation, |p| p == needed),
             Command::GitChange {
                 change, confirm, ..
-            } => ws.git_change(&lease.root, project, change, confirm),
-            _ => unreachable!(),
+            } => {
+                self.snapshot = None;
+                ws.git_change(root, project, change, confirm)
+            }
+            Command::Git { operation, .. } => ws.git(root, project, operation, &mut self.snapshot),
+            Command::Files { operation, .. } => {
+                ws.files(root, project, operation, needed == Permission::FileWrite)
+            }
+            Command::Chat { operation, .. } => ws.chat(project, operation),
+            Command::Usage { refresh, .. } => ws.usage(root, project, refresh),
+            Command::Instances { operation, .. } => ws.instances(root, project, operation),
+            Command::Desktop { operation, .. } => self.desktop.handle(ws, root, project, operation),
+            Command::Terminal { operation, .. } => self.terminal(ws, root, project, operation),
+            _ => return denied(),
         };
-        if !consume {
+        // The use is spent even on a failed or uncertain mutation.
+        let closed = closing && matches!(result, Reply::TerminalAck { .. });
+        if preview || (!lease.permission.single_use() && !closed) {
             self.lease = Some(lease);
         }
         result
+    }
+
+    // One PTY per project and controller. A tab can be parked, but using it
+    // again requires the matching live lease. Revocation closes every PTY.
+    fn terminal(
+        &mut self,
+        ws: &Workspace,
+        root: &Root,
+        project: Uuid,
+        operation: TerminalOp,
+    ) -> Reply {
+        const MAX_TERMINALS: usize = 8;
+        if matches!(operation, TerminalOp::Open { .. }) {
+            if self.terminals.contains_key(&project) || self.terminals.len() >= MAX_TERMINALS {
+                return Reply::error(ErrorCode::PermissionDenied);
+            }
+            let mut session = terminal::Session::default();
+            let reply = session.handle(ws, root, project, operation);
+            if matches!(reply, Reply::TerminalOpened { .. }) {
+                self.terminals.insert(project, session);
+            }
+            return reply;
+        }
+        let Some(session) = self.terminals.get_mut(&project) else {
+            return Reply::error(ErrorCode::NotActive);
+        };
+        let closing = matches!(operation, TerminalOp::Close { .. });
+        let reply = session.handle(ws, root, project, operation);
+        if closing && matches!(reply, Reply::TerminalAck { .. }) {
+            self.terminals.remove(&project);
+        }
+        reply
     }
 }
 

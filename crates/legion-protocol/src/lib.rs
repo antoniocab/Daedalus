@@ -191,6 +191,8 @@ pub enum Reply {
     SessionStatus {
         granted: Capabilities,
         active: Option<session::Grant>,
+        #[serde(default)]
+        requestable: Vec<session::Permission>,
         background: bool,
     },
     GoalStatus {

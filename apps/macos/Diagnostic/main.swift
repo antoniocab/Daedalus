@@ -16,6 +16,9 @@ typealias Frame = [String:Any]
 final class Session {
     private var connection: FileHandle?
     private var helper: Process?
+    private var launcherProfile: URL?
+    private var renewal: FileHandle?
+    private var proofs: FileHandle?
     private(set) var controls = false
     private(set) var project: String?
     private(set) var title = ""
@@ -54,7 +57,23 @@ final class Session {
         try? connection?.close()
         connection = nil
         controls = false
-        helper = nil
+    }
+
+    // Only the launching process owns the private pipe pair. A replacement
+    // socket must belong to that same helper before it receives a fresh proof.
+    private func controllerProof(_ handle: FileHandle, profile: URL, first: Bool) throws -> String? {
+        guard let helper, helper.isRunning, launcherProfile == profile,
+              let renewal, let proofs else { return nil }
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout.size(ofValue: pid))
+        guard getsockopt(handle.fileDescriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
+              pid == helper.processIdentifier else { throw Failure("El auxiliar ha cambiado.") }
+        if !first { try renewal.write(contentsOf:Data("renew\n".utf8)) }
+        var event = pollfd(fd:proofs.fileDescriptor,events:Int16(POLLIN),revents:0)
+        guard poll(&event,1,4000) > 0 else {throw Failure("Tiempo de autorización agotado.")}
+        let value = String(decoding:proofs.availableData,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let uuid = UUID(uuidString:value) else {throw Failure("Sin autorización de escritorio.")}
+        return uuid.uuidString
     }
 
     func call(_ command: Frame) throws -> Frame {
@@ -133,9 +152,16 @@ final class Session {
               let mode = attrs[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0
         else { throw Failure("El perfil debe ser privado y pertenecer al usuario.") }
         let path = profile.appendingPathComponent("host.sock").path
-        var proof: String?
+        if helper?.isRunning != true {
+            helper = nil
+            renewal = nil
+            proofs = nil
+            launcherProfile = nil
+        }
+        var first = false
         for _ in 0..<100 {
             if let handle = try connectSocket(path) {
+                let proof = try controllerProof(handle,profile:profile,first:first)
                 connection = handle
                 var hello:Frame = ["op":"negotiate","requested":["engine":["workspace","chat","tasks","session_control"]]]
                 if let proof { hello["proof"] = proof }
@@ -152,21 +178,22 @@ final class Session {
             if helper == nil {
                 let process = Process()
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion-host")
-                process.arguments = ["--profile", profile.path, "--issue-desktop"]
+                process.arguments = ["--profile", profile.path, "--issue-desktop", "--renew-desktop"]
                 if CommandLine.arguments.contains("--probe-session") {
                     process.arguments?.append(contentsOf:["--cabra-delay-ms","300"])
                 }
-                let pipe = Pipe()
-                process.standardInput = FileHandle.nullDevice
-                process.standardOutput = pipe
+                let commands = Pipe(), replies = Pipe()
+                process.standardInput = commands
+                process.standardOutput = replies
                 process.standardError = FileHandle.nullDevice
+                guard fcntl(commands.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1) != -1
+                    else { throw Failure("Tubería privada no disponible.") }
                 try process.run()
                 helper = process
-                let source = pipe.fileHandleForReading
-                var event = pollfd(fd:source.fileDescriptor,events:Int16(POLLIN),revents:0)
-                guard poll(&event,1,4000) > 0 else {close(); throw Failure("Arranque agotado.")}
-                let line = String(decoding:source.availableData,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
-                proof = UUID(uuidString:line)?.uuidString
+                launcherProfile = profile
+                renewal = commands.fileHandleForWriting
+                proofs = replies.fileHandleForReading
+                first = true
             }
             Thread.sleep(forTimeInterval: 0.03)
         }
@@ -195,16 +222,20 @@ if CommandLine.arguments.contains("--probe-providers") {
         guard let id = session.project else {exit(1)}
         let grant = try session.call(["op":"request_permission","project":id,"permission":"apply"])
         guard grant["active"] is Frame else {exit(1)}
+        _ = try session.call(["op":"background","enabled":true])
         try session.startTest()
         _ = try session.resume()
         let cursor = session.lastSeq
         session.close()
         _ = try session.open(profile:profile)
-        guard first.hasPrefix(session.title), !session.controls, cursor > 0,
-              try session.call(["op":"session_status"])["active"] is NSNull else {exit(1)}
+        let recovered = try session.call(["op":"session_status"])
+        guard first.hasPrefix(session.title), session.controls, cursor > 0,
+              recovered["active"] is NSNull, recovered["background"] as? Bool == true,
+              try session.call(["op":"background","enabled":false])["background"] as? Bool == false
+              else {exit(1)}
         for _ in 0..<50 {
             if let state = try session.resume(), state.contains("completed"), session.lastSeq > cursor {
-                print("OK · mismo PID, cursor recuperado y permiso descartado")
+                print("OK · mismo PID, control y cursor recuperados sin heredar permisos")
                 session.close()
                 exit(0)
             }

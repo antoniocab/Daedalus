@@ -685,7 +685,7 @@ D-022.4 comprobó la pausa y la reanudación con un proveedor simulado. Falta va
 
 ##### D-023.2 · Cliente persistente y permisos dinámicos
 
-Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persistente) y contratos sobre sockets Unix. La sesión que arranca el auxiliar controla los permisos. Una reconexión conserva los datos y pierde esa autoridad. El host conserva la propiedad de SQLite y de la cola.
+Validado en macOS con el [cliente de diagnóstico](piloto/IPC.md#sesion-persistente) y contratos sobre sockets Unix. La sesión que arranca el auxiliar controla los permisos. Una reconexión conserva los datos. Desde D-024.16 el lanzador puede recuperar el control con una prueba nueva. Los permisos anteriores caducan al desconectar. El host conserva la propiedad de SQLite y de la cola.
 
 - [x] Arrancar el auxiliar desde el cliente o conectar con el proceso existente. Probar el cierre junto con la app y la continuidad en segundo plano cuando el usuario la habilite.
 - [x] Solicitar y revocar permisos durante la sesión sin reiniciar el host. Restringirlos por proyecto y operación. Comprobar que un cliente sin autorización no puede concederse permisos, aprobar, aplicar, confirmar ni publicar.
@@ -835,8 +835,12 @@ El identificador local queda en SQLite. El paquete portable lleva el UUID y la r
 
 #### D-024.16 · Permisos dinámicos y recuperación del controlador · P0
 
-- [ ] Renovar y revocar permisos mínimos por proyecto y operación en un mismo host. Recuperar el control tras desconexión y durante trabajo en segundo plano, sin heredar privilegios de otra sesión.
-- [ ] Con dos proyectos, probar lectura y edición, terminal, preparar y retirar cambios de Git, dos turnos de chat externo, ejecución de ciclo y rechazo. Verificar que la sesión anterior pierde acceso y las capacidades anunciadas coinciden con las autorizadas.
+- [x] Renovar y revocar permisos mínimos por proyecto y operación en un mismo host. Recuperar el control tras desconexión y durante trabajo en segundo plano, sin heredar privilegios de otra sesión.
+- [x] Con dos proyectos, probar lectura y edición, terminal, preparar y retirar cambios de Git, dos turnos de chat externo, ejecución de ciclo y rechazo. Verificar que la sesión anterior pierde acceso y las capacidades anunciadas coinciden con las autorizadas.
+
+**Contrato v1.** El [controlador local](piloto/IPC.md#sesion-persistente) recibe una credencial de un uso por tuberías privadas. Puede renovarla sin reiniciar Legion. La rotación invalida el socket anterior y las pruebas pendientes. Cada autorización se limita a un proyecto, una raíz verificada y una operación durante un máximo de 60 segundos. El estado separa los permisos solicitables de las acciones autorizadas. Los permisos estáticos de la CLI siguen disponibles.
+
+**Validación local.** Pasaron 310 pruebas en macOS arm64, incluidas 94 de contrato. El diagnóstico Swift recuperó el control y el cursor del chat en el mismo proceso, con el permiso anterior descartado. Con el planificador activo, consultar el estado a mitad del plazo no prolongó la autorización. Las cinco rondas de D-024 con 20.000 hechos sintéticos y proveedores simulados terminaron con cinco propuestas aplicadas, cuatro rechazadas y una cancelada.
 
 #### D-024.17 · Contrato de objetivos, progreso y acciones · P0
 

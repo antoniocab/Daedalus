@@ -26,8 +26,8 @@ fn unchanged(store: &Store, job: &Job, mode: &Mode) -> Result<bool> {
 
 use legion_protocol::{
     ErrorCode, Reply,
-    capabilities::{Capabilities, EngineCapability as Cap},
     cycle::{CycleOp, Job},
+    session::Permission,
 };
 use std::sync::{
     Arc,
@@ -94,25 +94,13 @@ fn select(store: &mut Store, project: Uuid) -> Result<()> {
 }
 
 impl Workspace {
-    pub fn cycle(self: &Arc<Self>, project: Uuid, op: CycleOp, session: &Capabilities) -> Reply {
-        let permissions = &session.permissions;
-        let allowed = match op {
-            CycleOp::Policy { .. }
-            | CycleOp::Continue { .. }
-            | CycleOp::Pause { .. }
-            | CycleOp::Switch { .. }
-            | CycleOp::Run { .. }
-            | CycleOp::Cancel { .. } => session.engine.contains(&Cap::RunCycles),
-            CycleOp::Show { .. } | CycleOp::Reconcile { confirm: None, .. } => true,
-            CycleOp::Approve { .. } | CycleOp::Reject { .. } => {
-                session.engine.contains(&Cap::Decisions) && permissions.approve
-            }
-            CycleOp::Apply { .. }
-            | CycleOp::Reconcile {
-                confirm: Some(_), ..
-            } => session.engine.contains(&Cap::Decisions) && permissions.apply,
-        };
-        if !allowed {
+    pub fn cycle(
+        self: &Arc<Self>,
+        project: Uuid,
+        op: CycleOp,
+        allowed: impl FnOnce(Permission) -> bool,
+    ) -> Reply {
+        if Permission::cycle(&op).is_some_and(|permission| !allowed(permission)) {
             return Reply::error(ErrorCode::PermissionDenied);
         }
         match op {

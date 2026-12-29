@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+mod dynamic;
 
 fn launch_desktop() -> Host {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
@@ -292,4 +293,40 @@ fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> an
     assert_eq!(fs::read_to_string(repo.join("a.py"))?, "local=1\n");
     assert_eq!(fs::read_to_string(repo.join("b.py"))?, "b=2\n");
     Ok(())
+}
+
+#[test]
+#[ignore = "Unix sockets and temporary projects"]
+fn desktop_renews_file_permissions_without_preassigned_roots() {
+    let h = launch_desktop();
+    let mut client = h.raw();
+    client.call(hello(Some(h.ticket)));
+    let roots = ["a", "b"].map(|name| {
+        let path = h.dir.path().join(name);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("README"), name).unwrap();
+        open(&mut client, &path)
+    });
+    let [a, b] = &roots;
+    denied(&mut client, files::read(a, "README"));
+    let grant = client.call(request(a, "files"));
+    assert_eq!(grant["active"]["project"], *a);
+    denied(&mut client, files::read(b, "README"));
+    let doc = client.call(files::read(a, "README"));
+    assert_eq!(doc["text"], "a");
+    let save = files::save(a, &doc["revision"]);
+    denied(&mut client, save.clone());
+    client.call(request(a, "file_write"));
+    denied(&mut client, files::read(a, "README"));
+    denied(&mut client, files::save(b, &doc["revision"]));
+    assert_ne!(client.call(save.clone())["type"], "error");
+    denied(&mut client, save);
+    client.call(request(b, "files"));
+    assert_eq!(client.call(files::read(b, "README"))["text"], "b");
+    client.call(json!({"op":"revoke_permission"}));
+    denied(&mut client, files::read(b, "README"));
+    assert_eq!(
+        fs::read_to_string(h.dir.path().join("a/README")).unwrap(),
+        "edited"
+    );
 }

@@ -138,6 +138,12 @@ fn connect(profile: &Path, db: Option<&Path>) -> Result<UnixStream> {
 }
 
 impl Channel for UnixStream {
+    fn disconnect_handle(&self) -> io::Result<Box<dyn Fn() + Send + Sync>> {
+        let socket = self.try_clone()?;
+        Ok(Box::new(move || {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }))
+    }
     fn rejection_timeout(&self) -> io::Result<()> {
         self.set_read_timeout(Some(Duration::from_millis(10)))
     }

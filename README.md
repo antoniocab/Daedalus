@@ -141,7 +141,7 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-023.1 · [Project concurrency](piloto/IPC.md#concurrencia).** The host bounds concurrent work per project. Provider inspection and Git patch checks release the catalog lock so another project can keep working. The host checks approval and the file base again before applying changes.
 
-**D-023.2 · [Persistent diagnostic client](piloto/IPC.md#sesion-persistente).** The macOS client starts or joins the local host and resumes chat events from its cursor. The launching session can authorize one approval, patch application, commit or push for one project. Grants expire after 60 seconds and disappear on disconnect. Optional background mode extends idle time to five minutes.
+**D-024.16 · [Permissions and reconnection](piloto/IPC.md#sesion-persistente).** The macOS diagnostic client can regain control of the same host and resume chat from its cursor. Each grant covers one project and operation for up to 60 seconds. Reconnecting requires fresh proof from the launcher and discards previous grants. Optional background mode extends idle time to five minutes.
 
 **D-024 · [Engine acceptance on macOS](piloto/d024/RESULTADOS.md).** Two temporary Rust projects ran side by side for 50 rounds with simulated providers. The host applied 50 patches exactly once, rejected 49 and cancelled one task while the other project finished. A separate human-approved run applied A once and left B unchanged after rejection. A [live traffic check](piloto/d024/RESULTADOS.md#trafico-real) sampled one low-effort turn each with Codex and OpenCode Go. Only the external clients showed IP sockets during sampling.
 
