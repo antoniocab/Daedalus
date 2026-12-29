@@ -39,6 +39,10 @@ fn error_code_wire_contract() {
         (ErrorCode::ConnectionLimit, "connection_limit"),
         (ErrorCode::ProfileBusy, "profile_busy"),
         (ErrorCode::UnknownProject, "unknown_project"),
+        (
+            ErrorCode::ProjectIdentityConflict,
+            "project_identity_conflict",
+        ),
         (ErrorCode::InvalidTransition, "invalid_transition"),
         (ErrorCode::StorageError, "storage_error"),
         (ErrorCode::MemoryConflict, "memory_conflict"),

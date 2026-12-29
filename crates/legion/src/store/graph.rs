@@ -87,6 +87,7 @@ fn search_terms(text: &str) -> Result<Vec<String>> {
 impl Store {
     /// Only explicit user decisions are stored here. Runtime observations come from evidence.
     pub fn remember(&mut self, source: &str, relation: &str, target: &str) -> Result<i64> {
+        self.cycle_root()?;
         let (source, relation, target) = (source.trim(), relation.trim(), target.trim());
         for (s, max) in [(source, 256), (relation, 80), (target, 2048)] {
             ensure!(
@@ -105,6 +106,7 @@ impl Store {
     }
 
     pub fn forget(&self, id: i64) -> Result<()> {
+        self.cycle_root()?;
         ensure!(
             self.db.execute(
                 "DELETE FROM facts WHERE project=? AND id=?",
@@ -116,6 +118,7 @@ impl Store {
     }
 
     pub fn recall(&self, query: &str, hops: u8, limit: usize, bytes: usize) -> Result<Vec<Fact>> {
+        self.cycle_root()?;
         ensure!(
             hops <= 2 && (1..=64).contains(&limit) && (2..=32768).contains(&bytes),
             MemoryInput("Usa 0–2 saltos, 1–64 resultados y 2–32768 bytes")

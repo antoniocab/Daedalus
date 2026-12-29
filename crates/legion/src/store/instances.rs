@@ -50,7 +50,7 @@ impl Store {
         thread: Option<Uuid>,
         key: Option<&str>,
     ) -> Result<()> {
-        ensure!(!self.project.is_empty(), "no selected project");
+        self.cycle_root()?;
         let tx = self.db.transaction()?;
         // Never split an existing pool when attaching its first verified identity.
         tx.execute(
@@ -85,7 +85,7 @@ impl Store {
         Ok(())
     }
     pub fn bindings(&self) -> Result<Vec<Binding>> {
-        ensure!(!self.project.is_empty(), "no selected project");
+        self.cycle_root()?;
         let mut stmt=self.db.prepare("SELECT i.id,i.alias,p.id,p.adapter,i.spec,i.thread,p.is_default,p.account_key IS NOT NULL FROM runtime_instances i JOIN runtime_profiles p ON p.id=i.profile WHERE i.project=? ORDER BY i.alias")?;
         let mut rows = stmt.query([&self.project])?;
         let mut result = Vec::new();
@@ -318,12 +318,13 @@ mod profile_tests {
             let d = tempfile::tempdir()?;
             let path = d.path().join("db");
             let (project, profile) = legacy(&path, full, false)?;
-            let s = Store::open(&path, d.path())?;
+            let mut s = Store::open_catalog(&path)?;
+            s.resolve_project(project.parse()?, d.path(), crate::ProjectDecision::Bind)?;
             assert_eq!(s.project_id(), project);
             assert_eq!(s.list()?[0].objective, "legacy");
             assert_eq!(
                 s.db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?,
-                9
+                10
             );
             assert!(!s.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
             if full {
@@ -339,7 +340,8 @@ mod profile_tests {
                 .find(|f| f.file_name().to_string_lossy().contains("pre-v8"))
                 .unwrap();
             std::fs::copy(backup.path(), d.path().join("restore"))?;
-            let restored = Store::open(&d.path().join("restore"), d.path())?;
+            let mut restored = Store::open_catalog(&d.path().join("restore"))?;
+            restored.resolve_project(project.parse()?, d.path(), crate::ProjectDecision::Bind)?;
             assert_eq!(restored.project_id(), project);
             assert_eq!(restored.bindings()?.len(), usize::from(full));
         }

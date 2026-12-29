@@ -190,6 +190,7 @@ pub(super) fn restore(db: &Connection, project: &str, s: &Session) -> Result<()>
 
 impl Store {
     pub fn threads(&self) -> Result<Vec<(Uuid, String)>> {
+        self.cycle_root()?;
         let mut q = self
             .db
             .prepare("SELECT id,title FROM chat_sessions WHERE project=? ORDER BY title,id")?;
@@ -208,6 +209,7 @@ impl Store {
         after: Option<Uuid>,
         archived: bool,
     ) -> Result<Option<(Uuid, String)>> {
+        self.cycle_root()?;
         let row = self
             .db
             .query_row(
@@ -226,6 +228,7 @@ impl Store {
         row.map(|(id, title)| Ok((id.parse()?, title))).transpose()
     }
     pub fn thread_info(&self, id: Uuid) -> Result<Option<(String, Draft, i64, bool)>> {
+        self.cycle_root()?;
         let row = self.db.query_row(
             "SELECT title,draft,COALESCE(e.seq,0),COALESCE(json_extract(e.body,'$.kind'),'')='archive'
              FROM chat_sessions s LEFT JOIN chat_events e ON e.project=s.project AND e.session=s.id
@@ -236,6 +239,7 @@ impl Store {
             .transpose()
     }
     pub fn chat_next(&self, id: Uuid, after: i64) -> Result<Option<Entry>> {
+        self.cycle_root()?;
         ensure!(after >= 0, "Cursor inválido");
         let row=self.db.query_row("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? AND seq>? ORDER BY seq LIMIT 1",
             params![self.project,id.to_string(),after],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,String>(2)?))).optional()?;
@@ -249,6 +253,7 @@ impl Store {
         .transpose()
     }
     pub fn chat_request(&self, id: Uuid, key: Uuid) -> Result<Option<Entry>> {
+        self.cycle_root()?;
         let seq=self.db.query_row("SELECT seq FROM chat_events WHERE project=? AND session=? AND json_extract(body,'$.kind')='user' AND json_extract(body,'$.request')=?",
             params![self.project,id.to_string(),key.to_string()],|r|r.get::<_,i64>(0)).optional()?;
         match seq {
@@ -270,6 +275,11 @@ impl Store {
         };
         let mut recovered = 0;
         for (project, id) in rows {
+            match super::identity::verified_root(&tx, &project) {
+                Ok(_) => {}
+                Err(e) if e.is::<super::ProjectIdentityConflict>() => continue,
+                Err(e) => return Err(e),
+            }
             let id = id.parse()?;
             // The profile lease already excludes new CLI writers. IPC-only
             // sessions have no sidecar and recovery must not create one.
@@ -298,6 +308,7 @@ impl Store {
         Ok(Some(raw.parse()?))
     }
     pub fn responding(&self, id: Uuid) -> Result<bool> {
+        self.cycle_root()?;
         let raw=self.db.query_row("SELECT body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1",params![self.project,id.to_string()],|r|r.get::<_,String>(0)).optional()?;
         Ok(raw
             .map(|s| serde_json::from_str::<Body>(&s))
@@ -307,6 +318,7 @@ impl Store {
     }
     /// Fetch only recent, complete exchanges. Never truncate the middle of a turn.
     pub fn chat_history(&self, id: Uuid) -> Result<Vec<(String, String)>> {
+        self.cycle_root()?;
         let mut query=self.db.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 512")?;
         let mut rows = query.query(params![self.project, id.to_string()])?;
         let mut events = vec![];
@@ -348,6 +360,7 @@ impl Store {
         Ok(history)
     }
     pub fn session(&self, id: Uuid) -> Result<Session> {
+        self.cycle_root()?;
         let tx = self.db.unchecked_transaction()?;
         let (title, draft): (String, String) = tx
             .query_row(
@@ -382,6 +395,7 @@ impl Store {
         })
     }
     pub fn new_thread(&mut self, title: String, from: Option<Uuid>) -> Result<Uuid> {
+        self.cycle_root()?;
         let id = Uuid::new_v4();
         let events = if let Some(source) = from {
             self.session(source)?.events
@@ -403,6 +417,7 @@ impl Store {
         Ok(id)
     }
     pub fn draft(&self, id: Uuid, d: &Draft) -> Result<()> {
+        self.cycle_root()?;
         ensure!(
             self.thread_info(id)?
                 .is_some_and(|(_, _, _, archived)| !archived),
@@ -420,6 +435,7 @@ impl Store {
         Ok(())
     }
     pub fn delete_thread(&self, id: Uuid) -> Result<()> {
+        self.cycle_root()?;
         ensure!(
             self.db.execute(
                 "DELETE FROM chat_sessions WHERE project=? AND id=?",
@@ -431,6 +447,7 @@ impl Store {
     }
     // A crashed CLI releases this advisory lock. Never replay an unfinished request.
     pub fn writer(&mut self, id: Uuid) -> Result<Option<Writer>> {
+        self.cycle_root()?;
         let Some(file) = self.chat_lock(&self.project, id, true)? else {
             return Ok(None);
         };
@@ -440,6 +457,7 @@ impl Store {
         Ok(Some(file))
     }
     pub fn chat_append(&mut self, id: Uuid, body: &Body) -> Result<()> {
+        self.cycle_root()?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -487,8 +505,10 @@ mod tests {
         store.db.execute_batch(
             "DROP TABLE chat_events; DROP TABLE chat_sessions; PRAGMA user_version=7;",
         )?;
+        let id = store.project_id().parse()?;
         drop(store);
-        let mut store = Store::open(&path, dir.path())?;
+        let mut store = Store::open_catalog(&path)?;
+        store.resolve_project(id, dir.path(), crate::ProjectDecision::Bind)?;
         assert_eq!(store.list()?[0].objective, "anterior");
         store.new_thread("prueba".into(), None)?;
         let backup = std::fs::read_dir(dir.path())?

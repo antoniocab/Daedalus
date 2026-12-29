@@ -1,6 +1,8 @@
 pub mod chat;
 mod cycles;
 mod graph;
+mod identity;
+pub use identity::{LinkStatus, ProjectDecision, ProjectIdentityConflict, ProjectLink};
 mod instances;
 mod schedule;
 mod usage;
@@ -131,10 +133,10 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=9).contains(&version),
+            (0..=10).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
-        if (1..9).contains(&version) && path != Path::new(":memory:") {
+        if (1..10).contains(&version) && path != Path::new(":memory:") {
             portable::safety_copy(path, version)?;
         }
         if version == 0 {
@@ -200,17 +202,29 @@ impl Store {
             );
             tx.pragma_update(None, "user_version", 9)?;
         }
-        let project = if let Some(project) = project {
-            workspace::register(&tx, &project)?
-        } else {
-            String::new()
-        };
+        if version < 10 {
+            tx.execute_batch(include_str!("../migrations/010.sql"))?;
+            ensure!(
+                !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                "Referencias rotas al migrar proyectos"
+            );
+        }
+        // Keep the migration even when the checkout still needs confirmation.
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
-        Ok(Self { db, project })
+        let mut store = Self {
+            db,
+            project: String::new(),
+        };
+        if let Some(path) = project {
+            let id = store.register_project(Path::new(&path))?;
+            store.project = id.to_string();
+        }
+        Ok(store)
     }
 
     pub fn list(&self) -> Result<Vec<Goal>> {
+        self.cycle_root()?;
         let mut query = self
             .db
             .prepare("SELECT id, objective, state FROM goals WHERE project=? ORDER BY id DESC")?;
@@ -231,6 +245,7 @@ impl Store {
         kind: &str,
         state: State,
     ) -> Result<(Goal, bool)> {
+        self.cycle_root()?;
         let objective = objective.trim();
         ensure!(!objective.is_empty(), "El objetivo está vacío");
         let key = key.map(str::trim);
@@ -264,6 +279,7 @@ impl Store {
     }
 
     pub fn change(&mut self, id: i64, action: Transition) -> Result<Goal> {
+        self.cycle_root()?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -293,6 +309,7 @@ impl Store {
     }
 
     pub fn history(&self, id: i64) -> Result<Vec<Event>> {
+        self.cycle_root()?;
         let mut stmt=self.db.prepare("SELECT seq,created,e.state,detail FROM events e JOIN goals g ON e.goal=g.id WHERE g.project=? AND g.id=? ORDER BY seq")?;
         let events = stmt
             .query_map(params![self.project, id], |r| {
@@ -395,6 +412,7 @@ impl Store {
 
     /// Keep a single graph response within the IPC frame, even for escaped text.
     pub fn bounded_memory(&self, id: i64, origin: &str, depth: u8) -> Result<(Vec<Edge>, bool)> {
+        self.cycle_root()?;
         ensure!(
             !origin.trim().is_empty(),
             MemoryInput("Falta el nodo de origen")
@@ -454,6 +472,7 @@ impl Store {
 
 impl Store {
     pub fn mode(&self) -> Result<Option<crate::Mode>> {
+        self.cycle_root()?;
         let raw: Option<String> = self
             .db
             .query_row(
@@ -466,6 +485,7 @@ impl Store {
             .transpose()
     }
     pub fn set_mode(&self, mode: &crate::Mode) -> Result<()> {
+        self.cycle_root()?;
         mode.validate()?;
         let json = match mode {
             crate::Mode::Team { team } => serde_json::to_string(&crate::Mode::Team {
@@ -490,6 +510,7 @@ fn decode_effort_policy(raw: Option<String>) -> Result<crate::effort::Policy> {
 
 impl Store {
     pub fn effort_policy(&self) -> Result<crate::effort::Policy> {
+        self.cycle_root()?;
         let raw: Option<String> = self
             .db
             .query_row(EFFORT_SELECT_SQL, [&self.project], |r| r.get(0))
@@ -497,6 +518,7 @@ impl Store {
         decode_effort_policy(raw)
     }
     pub fn set_effort_policy(&self, policy: &crate::effort::Policy) -> Result<()> {
+        self.cycle_root()?;
         self.db.execute(
             EFFORT_UPSERT_SQL,
             params![self.project, serde_json::to_string(policy)?],
@@ -508,6 +530,7 @@ impl Store {
         &mut self,
         edit: impl FnOnce(&mut crate::effort::Policy) -> Result<()>,
     ) -> Result<crate::effort::Policy> {
+        self.cycle_root()?;
         let project = &self.project;
         crate::atomic::update_json(
             &mut self.db,
@@ -532,6 +555,7 @@ impl Store {
     }
 
     pub fn cycle_review(&self, id: i64) -> Result<(State, String)> {
+        self.cycle_root()?;
         Self::review_row(&self.db, &self.project, id)
     }
 
@@ -553,6 +577,7 @@ impl Store {
         approve: bool,
         action: impl FnOnce(&str) -> Result<()>,
     ) -> Result<()> {
+        self.cycle_root()?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

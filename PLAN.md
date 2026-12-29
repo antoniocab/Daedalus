@@ -2,7 +2,7 @@
 
 **Revisión 35 · Aceptación local del motor y paso a M3**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion 0.1.0-dev superó la [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) en macOS arm64. La interfaz compartida de M3 puede comenzar. La publicación de la alpha sigue pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion 0.1.0-dev superó la [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) en macOS arm64. La [revisión cruzada](#revision-cruzada) abre D-024.15 a D-024.24. M3 puede avanzar con datos simulados mientras se valida el contrato del motor. La alpha sigue pendiente. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -808,9 +808,75 @@ Validación local en macOS arm64 con 295 pruebas y el piloto de restauración ci
 
 **Resultado.** 295 pruebas y los cuatro pilotos superados. En 50 rondas con dos proyectos y 20.000 hechos sintéticos se aplicaron 50 propuestas, se rechazaron 49 y se canceló una. Las 50 reaplicaciones se denegaron.
 
-**M3.** Puede comenzar el cliente de escritorio compartido sobre el protocolo de Legion. La aceptación cubre el motor local en macOS arm64 con proveedores simulados. Computer Use real, clientes de otros sistemas y validación del escritorio conservan sus propios criterios.
+Esta aceptación corresponde al candidato de D-024.14 en macOS arm64 con proveedores simulados. Las correcciones posteriores requieren una nueva ejecución sobre el candidato final. Legion sigue en `0.1.0-dev`. Computer Use real, clientes de otros sistemas y validación del escritorio conservan sus propios criterios.
 
-**Versión.** El candidato satisface la aceptación técnica para proponer `0.1.0-alpha.1` del motor, host y CLI en macOS arm64. Se mantiene `0.1.0-dev` hasta decidir la publicación. Verificar los artefactos de distribución y su versión antes de etiquetar. Repetir la aceptación si cambia el comportamiento del candidato.
+<a id="revision-cruzada"></a>
+### Revisión cruzada · Condiciones para integrar M3
+
+El diseño de la ventana, las pestañas y la accesibilidad pueden avanzar con datos simulados. Antes de fijar el protocolo que usará el escritorio hay que resolver los P0 de D-024.15 a D-024.18 y el consentimiento de chat de D-024.19. Los demás cambios pueden avanzar en paralelo con la interfaz. Completar recuperación e instancias antes de trabajar con datos reales. Cada corrección debe tener una prueba reproducible y una condición de cierre observable.
+
+#### D-024.15 · Identidad y aislamiento de proyectos · P0
+
+- [x] Separar el UUID portable de la identidad local de la carpeta. Una ruta reutilizada, una carpeta trasladada o una entrada histórica sin verificar requieren una decisión explícita. Conservar ambos historiales al separar proyectos.
+- [x] Exigir una selección válida para operar sobre un proyecto. Tras una selección fallida, impedir escrituras sin dueño. La recuperación debe devolver la selección previa incluso si falla.
+- [x] Probar reapertura normal, traslado, reemplazo con el host activo y tras reiniciarlo, dos clientes y dos proyectos, migración desde v9 y restauración en otro perfil. Un parche ya autorizado tampoco puede seguir a una carpeta sustituida.
+
+**Validación local.** En macOS arm64 pasaron 305 pruebas, incluidas las 90 de contrato, y los cuatro pilotos. Las cinco rondas de D-024 con dos proyectos y 20.000 hechos sintéticos terminaron con cinco propuestas aplicadas, cuatro rechazadas y una cancelada. Se usaron perfiles temporales y proveedores simulados.
+
+**Operación local.** El esquema 10 conserva los UUID existentes y guarda una copia previa a la migración de catálogos anteriores. La primera apertura de una entrada heredada requiere confirmación. Con el host cerrado, `legion backup links` muestra rutas, UUID y estado. Usa el mismo `--db` si elegiste un catálogo personalizado.
+
+| Decisión | Comando |
+|---|---|
+| Confirmar la carpeta actual y conservar el historial | `legion --project RUTA backup bind UUID` |
+| Localizar el original en otra carpeta | `legion --project NUEVA_RUTA backup move UUID` |
+| Empezar con otro UUID y conservar el anterior separado | `legion --project RUTA backup separate UUID` |
+
+El identificador local queda en SQLite. El paquete portable lleva el UUID y la restauración comprueba la carpeta de destino. Las copias `--all` requieren resolver previamente las entradas pendientes, incluidas las separadas. Un proyecto verificado puede exportarse por separado.
+
+#### D-024.16 · Permisos dinámicos y recuperación del controlador · P0
+
+- [ ] Renovar y revocar permisos mínimos por proyecto y operación en un mismo host. Recuperar el control tras desconexión y durante trabajo en segundo plano, sin heredar privilegios de otra sesión.
+- [ ] Con dos proyectos, probar lectura y edición, terminal, preparar y retirar cambios de Git, dos turnos de chat externo, ejecución de ciclo y rechazo. Verificar que la sesión anterior pierde acceso y las capacidades anunciadas coinciden con las autorizadas.
+
+#### D-024.17 · Contrato de objetivos, progreso y acciones · P0
+
+- [ ] Permitir que un cliente sin caché recupere UUID, texto completo, hilo, fase, progreso, último cursor, motivo de espera y acciones disponibles de cada objetivo.
+- [ ] Distinguir pausa manual, espera programada por cuota, envío incierto, revisión y cancelación. Reconectar durante cada fase y comprobar que un objetivo cancelado nunca ofrece reintento.
+
+#### D-024.18 · Cuotas y memoria al reanudar · P0
+
+- [ ] Comparar un ciclo de tres llamadas con otro pausado repetidamente antes del envío. Ambos mantienen el mismo presupuesto. Conservar el cargo de un envío incierto y evitar repetirlo automáticamente.
+- [ ] Distinguir consulta ausente, consulta vacía y resultados fijados. Si la memoria cambia de cero a uno o de uno a dos resultados durante la espera previa a la planificación, detener la reanudación antes de enviar contexto diferente.
+
+#### D-024.19 · Transporte IPC, adjuntos y archivos grandes · P0 para chat y P1 para el resto
+
+- [ ] Medir el mensaje completo serializado, incluidos metadatos y escapes. Con historial con comillas y dos adjuntos de 7.800 bytes cada uno, comparar lo mostrado, lo autorizado y lo enviado. Ante exceso, fragmentar o rechazar antes del envío sin truncar ni desconectar al cliente.
+- [ ] Probar lectura y guardado con rutas largas y paginar cuotas agregadas con seis perfiles simulados de veinte ventanas. Mantener el orden y la continuidad de la sesión.
+
+#### D-024.20 · Recuperación independiente y cierre de procesos · P1
+
+- [ ] Aislar una incidencia local de un fallo general de SQLite. Un recibo dañado en A debe permitir arrancar y operar en B sin repetir trabajo incierto.
+- [ ] Simular un fallo transitorio al cerrar una ejecución. Reconciliar proceso, estado, evento y reservas sin actividad fantasma ni doble ejecución.
+
+#### D-024.21 · Chat, borradores, errores e instancias · P1
+
+- [ ] Proteger borradores con revisión y conflicto explícito ante escrituras tardías. Distinguir respuesta completa, límite de longitud y error tipado conservando la causa.
+- [ ] Aislar una instancia incompatible y permitir consultar las demás. Distinguir una mutación confirmada de un fallo al refrescar la lista para evitar repetir la operación.
+
+#### D-024.22 · Project Discovery y compatibilidad · P1
+
+- [ ] Distinguir fallos esperados de pruebas efectivamente superadas en `unittest`. Mostrar por componente qué comandos aportan verificación y advertir si un comando manual tiene alcance desconocido.
+- [ ] Probar un proyecto mixto y un workspace en el que `rustfmt` deba respetar la edición heredada del paquete.
+
+#### D-024.23 · Mantenimiento, copias, Git y estabilidad prolongada · P2
+
+- [ ] Coordinar el cierre del planificador con las copias en frío. Probar trabajos temporales concurrentes y medir la lectura de copias históricas.
+- [ ] Conservar la causa de los errores de Git, incluido el bloqueo del índice. Aclarar el comportamiento de cursores de diagnóstico futuros y medir la latencia de B mientras A bifurca un historial de 30.000 eventos.
+
+#### D-024.24 · Aceptación final del candidato corregido
+
+- [ ] Registrar el SHA exacto y los resultados de formato, compilación bloqueada, Clippy sin avisos, pruebas incluidas las ignoradas, Gitleaks y los cuatro pilotos. Ejecutar `LEGION_ROUNDS=50 bash piloto/d024/accept.sh` en macOS arm64 con proveedores simulados y perfiles desechables.
+- [ ] Recorrer dos proyectos con el cliente del protocolo, desde la apertura hasta la reconexión, revisión y cierre. Verificar las regresiones de D-024.15 a D-024.23 y documentar los límites restantes antes de proponer `0.1.0-alpha.1`. La aceptación es local. GitHub Actions y otra auditoría general quedan como opciones.
 
 **Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
@@ -837,7 +903,7 @@ Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue ab
 | **M1.1 · Portabilidad y recuperación** | UUID por proyecto, exportación selectiva, copias cifradas y restauración en una instalación limpia. | D-015 recupera memoria y código opcional en otra ruta, sin mezclar proyectos, repetir tareas ni reutilizar permisos. |
 | **M1.2 · Medición y presupuestos** | D-022, perfiles e instancias simultáneas, consumo por cuenta y reservas. | Dos sesiones comparten un límite sin duplicarlo y un perfil independiente mantiene su propio saldo. |
 | **M2 · Delegación** | Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable. | El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales. |
-| **M3 · Interfaz común en macOS** | Chat, adaptación visual de macOS, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
+| **M3 · Interfaz común en macOS** | Diseño con datos simulados y conexión gradual según los [criterios de integración](#revision-cruzada). Chat, adaptación visual de macOS, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
 | **M4 · Computer Use** | Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003. | Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat. |
 | **M5 · Windows y Linux** | Validar el mismo cliente con los adaptadores de Windows y Linux, permisos y paquetes propios. | Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita. |
 | **M6 · Ampliación** | Ollama opcional, visor de grafos, búsqueda semántica optativa y funciones avanzadas de Git. | Probar cada adaptador sin los otros, comprobar fallos de autenticación y validar que nunca se publica un commit sin la acción del usuario. |

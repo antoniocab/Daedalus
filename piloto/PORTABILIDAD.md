@@ -18,7 +18,23 @@ CLAVE="$HOME/legion.daedalus-key"
 
 Genera la clave una sola vez. Conserva otra copia de la clave fuera del equipo, separada del paquete y del proyecto, en un almacén seguro. En Unix usa permisos 600. En Windows restringe el acceso mediante permisos de usuario. **Si pierdes la clave, perderás el acceso al paquete.** Una copia en el mismo disco no protege frente a un formateo. Legion confirma la escritura local, no la sincronización de un proveedor externo.
 
-El primer acceso a una base de los esquemas 1 a 8 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 9. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+El primer acceso a una base de los esquemas 1 a 9 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 10. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+
+## Identidad de la carpeta y traslado
+
+Legion conserva el UUID en el paquete portable y verifica la carpeta de destino al restaurar. La evidencia de la carpeta solo se guarda en el catálogo local. Si una carpeta se sustituye, el host rechaza el acceso con `project_identity_conflict`. El contenido de un repositorio puede cambiar normalmente dentro de la misma carpeta.
+
+Cierra el host y los demás clientes antes de cambiar vínculos. Ejecuta `"$LEGION" backup links` y comprueba la ruta y el UUID. Si usas un catálogo personalizado, especifica siempre el mismo `--db`.
+
+| Estado | Qué hacer |
+|---|---|
+| `verified` | La carpeta coincide. Puedes usar el proyecto. |
+| `unverified` | El catálogo anterior carece de evidencia local. Si reconoces el proyecto, confirma la ruta con `"$LEGION" --project "$RUTA" backup bind "$UUID"`. |
+| `replaced` | La carpeta cambió. Confirma con `bind` solo si sigue siendo el proyecto original. Si es otro proyecto, usa `"$LEGION" --project "$RUTA" backup separate "$UUID"` para darle un UUID nuevo. |
+| `unavailable` | Reconecta la unidad o localiza el original con `"$LEGION" --project "$NUEVA_RUTA" backup move "$UUID"`. |
+| `detached` | El historial anterior sigue en el catálogo. Usa `move` con su UUID y la carpeta original para recuperarlo. |
+
+Al confirmar una identidad local diferente se retiran las aprobaciones pendientes y se suspenden las reanudaciones automáticas por cuota. Las aplicaciones de resultado incierto quedan pendientes de reconciliación. Para exportar con `--all` resuelve primero los vínculos pendientes. Mientras tanto puedes exportar cada proyecto verificado por separado.
 
 ## Delegación tras restaurar
 

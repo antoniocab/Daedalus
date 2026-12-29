@@ -481,6 +481,13 @@ impl Live {
                 project,
                 root: actual,
             } if actual == root => project,
+            Reply::Error {
+                code: ErrorCode::ProjectIdentityConflict,
+            } => {
+                return Err(anyhow::anyhow!(ErrorCode::ProjectIdentityConflict).context(
+                    "Cierra el host y consulta backup links antes de vincular el proyecto",
+                ));
+            }
             Reply::Error { code } => return Err(code.into()),
             _ => anyhow::bail!("Respuesta de proyecto incompatible"),
         };

@@ -7,7 +7,7 @@ use chacha20poly1305::{
     aead::{AeadCore, AeadInPlace, OsRng},
 };
 use clap::{Args, Subcommand};
-use legion::{ProjectData, Store};
+use legion::{ProjectData, ProjectDecision, Store};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -30,7 +30,13 @@ pub enum Cmd {
     Keygen { file: PathBuf },
     /// Lista los proyectos locales con su UUID
     List,
-    /// Vincula a esta carpeta un proyecto cuya ruta anterior ya no existe
+    /// Muestra el estado de cada vínculo local, incluidos los proyectos separados
+    Links,
+    /// Confirma que la carpeta actual corresponde al UUID histórico de esta ruta
+    Bind { id: Uuid },
+    /// Crea un proyecto independiente en esta ruta y conserva el historial anterior separado
+    Separate { id: Uuid },
+    /// Localiza el proyecto anterior en otra carpeta
     Move { id: Uuid },
     /// Examina el alcance y las exclusiones sin escribir un paquete
     Preview(Scope),
@@ -170,7 +176,7 @@ impl Package {
         let mut entries = vec![];
         for (root, project) in store.export(scope.all)? {
             ensure!(
-                root.is_dir() && root.canonicalize()? == root,
+                store.project_root(project.id)? == root,
                 "Proyecto desconectado o movido · {}",
                 project.id
             );
@@ -191,6 +197,10 @@ impl Package {
             } else {
                 None
             };
+            ensure!(
+                store.project_root(project.id)? == root,
+                legion::ProjectIdentityConflict
+            );
             entries.push(Entry {
                 project,
                 revision,
@@ -454,14 +464,21 @@ fn restore(
         None
     };
     let mut installed = false;
-    let result = store.import_into(Some(root), &e.project, &identity, fork, || {
-        if let Some(tmp) = &stage {
-            ensure!(root.read_dir()?.next().is_none(), "Destino modificado");
-            fs::rename(tmp.path(), root)?;
-            installed = true;
-        }
-        Ok(())
-    });
+    let result = store.import_staged(
+        Some(root),
+        stage.as_ref().map(|dir| dir.path()),
+        &e.project,
+        &identity,
+        fork,
+        || {
+            if let Some(tmp) = &stage {
+                ensure!(root.read_dir()?.next().is_none(), "Destino modificado");
+                fs::rename(tmp.path(), root)?;
+                installed = true;
+            }
+            Ok(())
+        },
+    );
     if result.is_err()
         && installed
         && let Some(tmp) = stage
@@ -497,6 +514,10 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
         action => {
             let mut store = match &action {
                 Cmd::List
+                | Cmd::Links
+                | Cmd::Move { .. }
+                | Cmd::Bind { .. }
+                | Cmd::Separate { .. }
                 | Cmd::Preview(Scope { all: true, .. })
                 | Cmd::Create {
                     scope: Scope { all: true, .. },
@@ -506,7 +527,16 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
             };
             match action {
                 Cmd::List => super::show(&store.projects()?),
-                Cmd::Move { id } => store.relocate(id),
+                Cmd::Links => super::show(&store.project_links()?),
+                Cmd::Move { id } => {
+                    super::show(&store.resolve_project(id, project, ProjectDecision::Move)?)
+                }
+                Cmd::Bind { id } => {
+                    super::show(&store.resolve_project(id, project, ProjectDecision::Bind)?)
+                }
+                Cmd::Separate { id } => {
+                    super::show(&store.resolve_project(id, project, ProjectDecision::Separate)?)
+                }
                 Cmd::Preview(scope) => {
                     let p = Package::capture(db, &store, &scope)?;
                     p.summary()?;

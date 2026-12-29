@@ -7,6 +7,7 @@ impl Store {
     // Only aggregate recognized labels, never expose arbitrary provider strings
     // from imported conversations or attribute a past turn to a current alias.
     pub fn project_turns(&self) -> Result<std::collections::BTreeMap<String, u64>> {
+        self.cycle_root()?;
         let mut stmt = self.db.prepare(
             "WITH turns AS (
             SELECT json_extract(body,'$.provider') AS provider FROM chat_events

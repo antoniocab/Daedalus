@@ -1,5 +1,5 @@
 //! Cursor reads on the host's leased catalog connection.
-use super::{Connection, Event, Goal, State, Store, read_goal};
+use super::{Event, Goal, State, Store, read_goal};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use std::{fmt, path::Path};
@@ -32,34 +32,39 @@ impl fmt::Display for GoalError {
 }
 impl std::error::Error for GoalError {}
 
-pub(super) fn register(db: &Connection, root: &str) -> Result<String> {
-    db.execute(
-        "INSERT INTO projects(id,root) VALUES(?,?) ON CONFLICT(root) DO NOTHING",
-        params![Uuid::new_v4().to_string(), root],
-    )?;
-    Ok(db.query_row("SELECT id FROM projects WHERE root=?", [root], |r| r.get(0))?)
-}
-
 impl Store {
     pub fn register_project(&mut self, root: &Path) -> Result<Uuid> {
+        // Registration is not selection. Preserve the active project only on success.
+        let previous = std::mem::take(&mut self.project);
         let root = root.canonicalize()?;
         ensure!(root.is_dir(), "La raíz debe ser un directorio");
-        let tx = self.db.transaction()?;
-        let id = register(&tx, root.to_str().context("Ruta no válida")?)?.parse()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(super::TransactionBehavior::Immediate)?;
+        let id =
+            super::identity::register(&tx, root.to_str().context("Ruta no válida")?)?.parse()?;
         tx.commit()?;
+        self.project = previous;
         Ok(id)
     }
 
     pub fn next_project(&self, after: Option<Uuid>) -> Result<Option<(Uuid, String)>> {
-        let row: Option<(String, String)> = self
-            .db
-            .query_row(
-                "SELECT id,root FROM projects WHERE id>? ORDER BY id LIMIT 1",
-                [after.map(|id| id.to_string()).unwrap_or_default()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        row.map(|(id, root)| Ok((id.parse()?, root))).transpose()
+        let mut stmt=self.db.prepare("SELECT id FROM projects WHERE root IS NOT NULL AND binding IS NOT NULL AND id>? ORDER BY id")?;
+        let mut rows = stmt.query([after.map(|id| id.to_string()).unwrap_or_default()])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            match super::identity::verified_root(&self.db, &id) {
+                Ok(root) => {
+                    return Ok(Some((
+                        id.parse()?,
+                        root.to_str().context("Ruta no válida")?.to_owned(),
+                    )));
+                }
+                Err(e) if e.is::<super::ProjectIdentityConflict>() => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
     }
 
     pub fn select_project(&mut self, project: Uuid) -> Result<bool> {
@@ -72,6 +77,7 @@ impl Store {
         {
             return Ok(false);
         }
+        super::identity::verified_root(&self.db, &id)?;
         self.project = id;
         Ok(true)
     }
@@ -81,6 +87,7 @@ impl Store {
     }
 
     pub fn next_goal(&self, after: i64) -> Result<Option<Goal>> {
+        self.cycle_root()?;
         Ok(self
             .db
             .query_row(
@@ -93,6 +100,7 @@ impl Store {
 
     /// One project-scoped snapshot. No prompts, patches or provider output.
     pub fn goal_status(&self, id: i64) -> Result<GoalStatus> {
+        self.cycle_root()?;
         Ok(self
             .db
             .query_row(
@@ -120,6 +128,7 @@ impl Store {
     }
 
     pub fn next_event(&self, goal: i64, after: i64) -> Result<Option<Event>> {
+        self.cycle_root()?;
         let row = self
             .db
             .query_row(

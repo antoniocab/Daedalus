@@ -473,6 +473,16 @@ fn main() -> Result<()> {
         // A subscriber has no reason to create a database or run migrations.
         return live::dispatch(&path, None, &cli.project, cli.command);
     }
+    if let Action::Backup(
+        cmd @ (backup::Cmd::Move { .. }
+        | backup::Cmd::Bind { .. }
+        | backup::Cmd::Separate { .. }
+        | backup::Cmd::Restore { .. }),
+    ) = cli.command
+    {
+        let lease = DatabaseLease::host(&path)?;
+        return backup::run(cmd, lease.path(), &cli.project);
+    }
     let lease = match DatabaseLease::cold(&path) {
         Ok(lease) => lease,
         #[cfg(unix)]

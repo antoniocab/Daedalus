@@ -28,6 +28,7 @@ impl std::error::Error for CycleError {}
 // Keep Git and filesystem scans outside both SQLite transactions and the
 // host catalog lock. Only a durable claim can produce an executable patch.
 pub struct PendingPatch {
+    binding: String,
     root: PathBuf,
     id: i64,
     code: String,
@@ -42,6 +43,10 @@ pub struct AppliedPatch {
 }
 impl PendingPatch {
     pub fn check(self) -> Result<CheckedPatch> {
+        ensure!(
+            super::identity::evidence(&self.root)? == self.binding,
+            CycleError::Conflict
+        );
         let expected = patch::expected(&self.root, &self.receipt).context(CycleError::Conflict)?;
         Ok(CheckedPatch(self, expected))
     }
@@ -49,8 +54,16 @@ impl PendingPatch {
 impl ClaimedPatch {
     pub fn execute(self) -> Result<AppliedPatch> {
         let PendingPatch {
-            root, id, receipt, ..
+            root,
+            id,
+            receipt,
+            binding,
+            ..
         } = self.0;
+        ensure!(
+            super::identity::evidence(&root).context(CycleError::Uncertain)? == binding,
+            CycleError::Uncertain
+        );
         // apply checks the base again immediately before writing.
         patch::apply(&root, &receipt.result.diff, &receipt.base).context(CycleError::Uncertain)?;
         let snapshot = patch::snapshot(&root).context(CycleError::Uncertain)?;
@@ -61,17 +74,7 @@ impl ClaimedPatch {
 
 impl Store {
     pub fn cycle_root(&self) -> Result<PathBuf> {
-        let path: String = self.db.query_row(
-            "SELECT root FROM projects WHERE id=?",
-            [&self.project],
-            |r| r.get(0),
-        )?;
-        let root = PathBuf::from(path);
-        ensure!(
-            root.is_dir() && root.canonicalize()? == root,
-            CycleError::Conflict
-        );
-        Ok(root)
+        super::identity::verified_root(&self.db, &self.project)
     }
 
     /// Retries must reach the original claim even if a CLI has since disappeared.
@@ -96,6 +99,7 @@ impl Store {
         Ok(self.db.query_row("SELECT substr(objective,9) FROM goals WHERE project=? AND id=? AND state=? AND kind='cycle' AND objective LIKE 'host-v1:%'",params![self.project,id,state.name()],|r|r.get(0)).map_err(|_|CycleError::NotActive)?)
     }
     pub fn delegation_policy(&self) -> Result<String> {
+        self.cycle_root()?;
         Ok(self.db.query_row(
             "SELECT COALESCE((SELECT mode FROM delegation_policy WHERE project=?),'manual')",
             [&self.project],
@@ -103,6 +107,7 @@ impl Store {
         )?)
     }
     pub fn set_delegation_policy(&self, mode: &str) -> Result<()> {
+        self.cycle_root()?;
         ensure!(
             matches!(mode, "auto" | "manual" | "propose" | "adaptive"),
             "Política inválida"
@@ -474,6 +479,7 @@ impl Store {
     }
 
     pub fn approve_receipt(&mut self, id: i64, code: &str) -> Result<()> {
+        self.cycle_root()?;
         let salt = self.approval_salt()?;
         let tx = self
             .db
@@ -507,7 +513,7 @@ impl Store {
     }
 
     pub fn pending_patch(&self, id: i64, code: &str) -> Result<PendingPatch> {
-        let root = self.cycle_root()?;
+        let (root, binding) = super::identity::verified_checkout(&self.db, &self.project)?;
         let (state, detail) = self.cycle_review(id)?;
         ensure!(state == State::Review, CycleError::NotActive);
         ensure!(
@@ -522,6 +528,7 @@ impl Store {
         );
         Ok(PendingPatch {
             root,
+            binding,
             id,
             code: code.into(),
             receipt: serde_json::from_str(&detail)?,
@@ -532,7 +539,11 @@ impl Store {
         let CheckedPatch(pending, expected) = checked;
         let id = pending.id;
         let code = &pending.code;
-        ensure!(self.cycle_root()? == pending.root, CycleError::Conflict);
+        let (root, binding) = super::identity::verified_checkout(&self.db, &self.project)?;
+        ensure!(
+            root == pending.root && binding == pending.binding,
+            CycleError::Conflict
+        );
         let salt = self.approval_salt()?;
         let tx = self
             .db
@@ -609,13 +620,24 @@ impl Store {
 
     /// Called once under the exclusive host lease. Never replay a worker or patch.
     pub fn recover_host_cycles(&mut self) -> Result<()> {
+        let previous = std::mem::take(&mut self.project);
+        let result = self.recover_catalog();
+        self.project = previous;
+        result
+    }
+
+    fn recover_catalog(&mut self) -> Result<()> {
         let rows=self.db.prepare("SELECT project,id,state FROM goals WHERE kind='cycle' AND
             ((state='running' AND objective LIKE 'host-v1:%') OR
             (state='review' AND id IN (SELECT goal FROM cycle_intents WHERE expected IS NOT NULL)))")?
             .query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (project, id, state) in rows {
-            self.project = project;
+            match super::identity::verified_root(&self.db, &project) {
+                Ok(_) => self.project = project,
+                Err(e) if e.is::<super::ProjectIdentityConflict>() => continue,
+                Err(e) => return Err(e),
+            }
             if state == "running" {
                 use rusqlite::OptionalExtension;
                 let phase: Option<String> = self
@@ -667,7 +689,6 @@ impl Store {
                 self.recover_attempt(id, observed)?;
             }
         }
-        self.project.clear();
         Ok(())
     }
 }
@@ -709,6 +730,26 @@ mod tests {
         store.approve_receipt(g.id, &token)?;
         Ok((store, g.id, token, receipt))
     }
+    #[test]
+    fn claimed_patch_cannot_follow_a_replaced_checkout() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("repo");
+        fs::create_dir(&root)?;
+        let (mut store, id, code, _) = approved(&root)?;
+        let checked = store.pending_patch(id, &code)?.check()?;
+        let claimed = store.claim_patch(checked)?;
+        let saved = dir.path().join("moved");
+        fs::rename(&root, &saved)?;
+        fs::create_dir(&root)?;
+        for name in ["a.py", "b.py"] {
+            fs::copy(saved.join(name), root.join(name))?;
+        }
+        assert!(claimed.execute().is_err());
+        assert_eq!(fs::read_to_string(root.join("a.py"))?, "a=1\n");
+        assert_eq!(fs::read_to_string(root.join("b.py"))?, "b=1\n");
+        Ok(())
+    }
+
     fn intent(root: &Path) -> Result<(i64, String, Receipt)> {
         let (mut store, id, token, receipt) = approved(root)?;
         let checked = store.pending_patch(id, &token)?.check()?;

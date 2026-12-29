@@ -7,6 +7,7 @@ use rusqlite::OptionalExtension;
 pub struct Intent {
     project: String,
     root: PathBuf,
+    binding: String,
     id: i64,
     seq: i64,
     approval: String,
@@ -21,6 +22,10 @@ pub struct Inspection {
 
 impl Intent {
     pub fn inspect(self) -> Result<Inspection> {
+        ensure!(
+            super::super::identity::evidence(&self.root)? == self.binding,
+            CycleError::Conflict
+        );
         let files = patch::snapshot(&self.root)?;
         let observed = patch::base_digest(&self.root, &files)?;
         Ok(Inspection {
@@ -58,17 +63,19 @@ impl Inspection {
 }
 
 fn intent(db: &rusqlite::Connection, project: &str, id: i64) -> Result<Intent> {
-    let (root,approval,expected,seq):(String,String,String,i64)=db.query_row(
-        "SELECT p.root,i.token,i.expected,(SELECT MAX(seq) FROM events WHERE goal=g.id)
-         FROM cycle_intents i JOIN goals g ON g.id=i.goal JOIN projects p ON p.id=g.project
+    let (root, binding) = super::super::identity::verified_checkout(db, project)?;
+    let (approval,expected,seq):(String,String,i64)=db.query_row(
+        "SELECT i.token,i.expected,(SELECT MAX(seq) FROM events WHERE goal=g.id)
+         FROM cycle_intents i JOIN goals g ON g.id=i.goal
          WHERE g.project=? AND g.id=? AND g.kind='cycle' AND g.state='review' AND i.expected IS NOT NULL",
-        params![project,id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+        params![project,id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))
     ).optional()?.ok_or(CycleError::NotActive)?;
     let (_, detail) = Store::review_row(db, project, id)?;
     let receipt: patch::Receipt = serde_json::from_str(&detail)?;
     Ok(Intent {
         project: project.into(),
-        root: root.into(),
+        root,
+        binding,
         id,
         seq,
         approval,

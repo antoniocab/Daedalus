@@ -16,7 +16,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 Legion already supports persistent chat in the terminal. The desktop app is planned. [Roadmap in Spanish](PLAN.md)
 
-The [D-024.14 acceptance run](piloto/d024/RESULTADOS.md#d-02414) passed 295 tests and 50 rounds on macOS arm64 with simulated providers. The engine is ready for desktop integration. An alpha release is still pending.
+The [D-024.14 acceptance run](piloto/d024/RESULTADOS.md#d-02414) passed 295 tests and 50 rounds on macOS arm64 with simulated providers. The [integration plan](PLAN.md#revision-cruzada) lists the remaining checks before the desktop client relies on the protocol. An alpha release is still pending.
 
 ### One interface across three desktops
 
@@ -286,7 +286,7 @@ Legion uses SQLite FTS5 to index relationships from runs and decisions you recor
 - `forget ID` removes the relationship from the graph and index. The original run history remains available through `memory RUN_ID`. To correct a decision, remove the old one and record the replacement.
 - Add `--recall "query"` to `cycle run` to share matching historical context with the agents in that cycle. Preview it first with `recall "query"`. Legion selects the context again when the cycle starts. The 2,048-byte limit applies to the memory block. Keep secrets out of the graph.
 
-This build migrates the database to schema 9 and keeps a local pre-migration copy when upgrading from schemas 1 to 8. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
+This build migrates the database to schema 10 and saves a local copy before upgrading versions 1 through 9. Confirm each existing project folder once after migration. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
 
 To test with synthetic data, build in release mode and run `python3 piloto/aceptacion_d016.py` from the repository root. It uses two temporary projects and measures seven queries per search term, including CLI startup.
 
@@ -305,7 +305,9 @@ The recovery guide covers key generation, encrypted packages, scheduled backups,
 
 Use `goal pause ID`, `goal resume ID`, and `goal cancel ID` to manage manual goals locally. Use `/goal` for autonomous work with the host.
 
-Legion associates each project folder with a UUID. If you move a folder, use `backup list` to find its UUID and then `--project NEW_PATH backup move UUID` to update the location. History and patches are stored in readable form, so keep secrets out of goals. Use `--db /path/to/legion.sqlite3` to select another database.
+Legion keeps a portable UUID and verifies the local folder separately. If the folder changes or needs confirmation, stop the host and run `legion backup links`. Use `legion --project PATH backup bind UUID` to confirm the same project, `backup move UUID` with the new path to locate the original, or `backup separate UUID` to start a new project at the old path and keep the original history detached.
+
+History and patches are stored in readable form, so keep secrets out of goals. Use `--db /path/to/legion.sqlite3` to select another database.
 
 | System | Default database |
 |---|---|

@@ -59,10 +59,18 @@ impl Root {
 
 impl Workspace {
     pub(crate) fn authorized_root(&self, root: &Root, project: Uuid) -> Result<PathBuf> {
-        let path = self.with_store(|store| {
-            ensure!(store.select_project(project)?, UnknownProject);
-            store.cycle_root()
-        })?;
+        let path = self
+            .with_store(|store| {
+                ensure!(store.select_project(project)?, UnknownProject);
+                store.cycle_root()
+            })
+            .map_err(|e| {
+                if e.is::<legion::ProjectIdentityConflict>() {
+                    PermissionDenied.into()
+                } else {
+                    e
+                }
+            })?;
         ensure!(
             path == root.path
                 && same(

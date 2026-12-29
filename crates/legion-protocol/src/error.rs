@@ -45,6 +45,7 @@ error_codes! {
     UnknownProvider => "unknown_provider",
     UnsupportedRole => "unsupported_role",
     UnknownProject => "unknown_project",
+    ProjectIdentityConflict => "project_identity_conflict",
     InvalidTransition => "invalid_transition",
     StorageError => "storage_error",
     MemoryConflict => "memory_conflict",

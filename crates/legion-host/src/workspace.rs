@@ -90,6 +90,7 @@ fn failure(error: anyhow::Error) -> Reply {
         Some(GoalError::Conflict) => ErrorCode::TaskConflict,
         Some(GoalError::Missing) => ErrorCode::UnknownTask,
         Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
+        _ if error.is::<legion::ProjectIdentityConflict>() => ErrorCode::ProjectIdentityConflict,
         _ if error.is::<legion::MemoryInput>() => ErrorCode::InvalidRequest,
         _ => ErrorCode::StorageError,
     })

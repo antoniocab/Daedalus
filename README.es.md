@@ -16,7 +16,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 El chat persistente de Legion ya funciona desde la terminal. La aplicación de escritorio está en el [plan de desarrollo](PLAN.md).
 
-La [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) superó 295 pruebas y 50 rondas en macOS arm64 con proveedores simulados. El motor está listo para integrar la interfaz. La publicación de la alpha sigue pendiente.
+La [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) superó 295 pruebas y 50 rondas en macOS arm64 con proveedores simulados. El [plan de integración](PLAN.md#revision-cruzada) recoge las comprobaciones pendientes antes de conectar la interfaz al protocolo. La publicación de la alpha sigue pendiente.
 
 ### Una interfaz para tres sistemas
 
@@ -280,7 +280,7 @@ Legion indexa relaciones de las ejecuciones y decisiones explícitas con SQLite 
 - `forget ID` retira la relación del grafo y del índice. El historial original sigue disponible con `memory ID_DE_EJECUCIÓN`. Para corregir una decisión retira la anterior y guarda la nueva.
 - Solo al añadir `--recall "consulta"` a `cycle run` se comparten estos antecedentes con los agentes del ciclo. Puedes previsualizarlos con `recall "consulta"` sin opciones. La selección se realiza de nuevo al iniciar el ciclo. Los recuerdos se tratan como datos históricos. No guardes secretos. El límite de 2048 bytes se aplica al bloque de memoria por envío, no al resto del encargo.
 
-El primer acceso con este binario migra la base al esquema 9 y guarda una copia local previa al actualizar desde los esquemas 1 a 8. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
+El primer acceso migra la base al esquema 10 y guarda una copia local previa al actualizar desde los esquemas 1 a 9. Confirma la carpeta de cada proyecto existente una vez tras la migración. En ciclos fallidos con diagnósticos de Clippy reconocibles, el grafo indexa la ruta relativa Rust y el identificador de la regla. El diagnóstico completo permanece en el historial local. Conserva una copia previa si necesitas usar binarios antiguos. Para probar con datos sintéticos sin tocar tu base, ejecuta `python3 piloto/aceptacion_d016.py` desde la raíz tras compilar en modo release. El ensayo usa dos proyectos temporales y mide siete consultas por término, incluido el arranque de la CLI.
 
 ### Memoria portable y copias cifradas · D-015
 
@@ -297,7 +297,9 @@ La [guía de recuperación](piloto/PORTABILIDAD.md) explica cómo generar la cla
 
 Usa `goal pause ID`, `goal resume ID` y `goal cancel ID` para administrar objetivos manuales en local. Usa `/goal` para trabajar de forma autónoma con el host.
 
-Legion vincula cada carpeta con un UUID. Si la mueves, usa `backup list` y luego `--project NUEVA_RUTA backup move UUID` para recuperar el vínculo. El historial y los parches se guardan en texto legible. Evita secretos en los objetivos. Puedes elegir otro fichero con `--db /ruta/legion.sqlite3`.
+Legion conserva un UUID portable y comprueba la identidad local de la carpeta por separado. Si cambia o requiere confirmación, cierra el host y ejecuta `legion backup links`. Usa `legion --project RUTA backup bind UUID` para confirmar que sigue siendo el mismo proyecto, `backup move UUID` con la nueva ruta para localizar el original o `backup separate UUID` para empezar otro proyecto en la ruta anterior y conservar el historial previo por separado.
+
+El historial y los parches se guardan en texto legible. Evita secretos en los objetivos. Puedes elegir otro fichero con `--db /ruta/legion.sqlite3`.
 
 | Sistema | Archivo predeterminado |
 |---|---|

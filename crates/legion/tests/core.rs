@@ -131,7 +131,12 @@ fn migrate_v1_preserves_evidence_and_settings() -> Result<()> {
     )?;
     old.execute_batch("INSERT INTO evidence VALUES(1,'x','y','z'); INSERT INTO events(goal,state,detail) VALUES(1,'review','old');")?;
     drop(old);
-    let store = Store::open(&db, &project)?;
+    assert!(
+        matches!(Store::open(&db,&project),Err(e) if e.is::<legion::ProjectIdentityConflict>())
+    );
+    let mut store = Store::open_catalog(&db)?;
+    let id = store.project_links()?[0].id;
+    store.resolve_project(id, &project, legion::ProjectDecision::Bind)?;
     assert_eq!(store.history(1)?[0].detail, "old");
     assert_eq!(store.memory(1, "x", 1)?.len(), 1);
     assert_eq!(store.recall("x", 0, 10, 2048)?[0].goal, Some(1));

@@ -123,3 +123,74 @@ fn project_and_goal_cursors_never_cross_projects() {
         "end"
     );
 }
+
+#[test]
+#[ignore = "Requiere sockets Unix y procesos locales"]
+fn replacement_blocks_old_and_new_clients_and_survives_restart() {
+    let mut h = host();
+    let root = h.dir.path().join("a");
+    let moved = h.dir.path().join("moved");
+    let other = h.dir.path().join("b");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    let session = |h: &Host| {
+        let mut c = h.raw();
+        assert_eq!(c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat","memory","settings"]}}))["type"],"ready");
+        c
+    };
+    let mut c = session(&h);
+    let open = json!({"op":"project_open","root":root});
+    let a = c.call(open.clone())["project"].clone();
+    let b = c.call(json!({"op":"project_open","root":other}))["project"].clone();
+    let add = json!({"op":"goal_add","project":a,"key":Uuid::new_v4(),"objective":"A only"});
+    assert!(c.call(add.clone())["goal"].is_number());
+    let thread = c.call(streaming::chat(
+        &a,
+        json!({"action":"create","title":"A only"}),
+    ))["thread"]
+        .clone();
+    assert!(thread.is_string());
+    let info = streaming::chat(&a, json!({"action":"info","thread":thread}));
+    let remember = json!({"op":"memory","project":a,"operation":{"action":"remember","source":"A","relation":"uses","target":"Legion"}});
+    assert!(c.call(remember)["id"].is_number());
+    let recall = json!({"op":"memory","project":a,"operation":{"action":"recall","query":"Legion","limit":10,"hops":1,"bytes":2048}});
+    let settings = json!({"op":"settings","project":a,"operation":{"action":"get"}});
+    std::fs::rename(&root, &moved).unwrap();
+    std::fs::create_dir(&root).unwrap();
+    for restart in [false, true] {
+        if restart {
+            h.restart();
+            c = session(&h);
+        }
+        for request in [
+            open.clone(),
+            info.clone(),
+            recall.clone(),
+            settings.clone(),
+            add.clone(),
+            json!({"op":"goal_next","project":a,"after":0}),
+            json!({"op":"project_open","root":moved}),
+        ] {
+            assert_eq!(c.call(request)["code"], "project_identity_conflict");
+        }
+        assert_eq!(
+            connect(&h).call(open.clone())["code"],
+            "project_identity_conflict"
+        );
+        assert_eq!(
+            c.call(json!({"op":"project_next","after":null}))["project"],
+            b
+        );
+        assert!(
+            c.call(json!({"op":"goal_add","project":b,"key":Uuid::new_v4(),"objective":"B only"}))
+                ["goal"]
+                .is_number()
+        );
+    }
+    std::fs::rename(&root, h.dir.path().join("new")).unwrap();
+    std::fs::rename(&moved, &root).unwrap();
+    assert_eq!(c.call(open)["project"], a);
+    assert_eq!(c.call(add)["duplicate"], true);
+    assert_eq!(c.call(info)["thread"], thread);
+    assert_eq!(c.call(recall)["facts"][0]["source"], "A");
+}

@@ -119,7 +119,7 @@ impl Store {
     pub fn projects(&self) -> Result<Vec<(String, PathBuf)>> {
         let mut stmt = self
             .db
-            .prepare("SELECT id,root FROM projects ORDER BY root")?;
+            .prepare("SELECT id,root FROM projects WHERE root IS NOT NULL ORDER BY root")?;
         Ok(stmt
             .query_map([], |r| {
                 Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
@@ -127,48 +127,32 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn relocate(&mut self, uuid: Uuid) -> Result<()> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let old: String = tx.query_row(
-            "SELECT root FROM projects WHERE id=?",
-            [uuid.to_string()],
-            |r| r.get(0),
-        )?;
-        ensure!(
-            !Path::new(&old).try_exists()?,
-            "La ruta original existe. Usa una bifurcación para una copia."
-        );
-        let new: String = tx.query_row(
-            "SELECT root FROM projects WHERE id=?",
-            [&self.project],
-            |r| r.get(0),
-        )?;
-        vacant(&tx, &self.project)?;
-        tx.execute("DELETE FROM projects WHERE id=?", [&self.project])?;
-        tx.execute(
-            "UPDATE projects SET root=? WHERE id=?",
-            params![new, uuid.to_string()],
-        )?;
-        tx.commit()?;
-        self.project = uuid.to_string();
-        Ok(())
-    }
-
     pub fn export(&self, all: bool) -> Result<Vec<(PathBuf, ProjectData)>> {
+        if !all {
+            self.cycle_root()?;
+        }
         let mut copy = Connection::open_in_memory()?;
         snapshot(&self.db, &mut copy)?;
         let mut view = Store {
             db: copy,
             project: self.project.clone(),
         };
+        if all {
+            ensure!(
+                !view
+                    .db
+                    .prepare("SELECT 1 FROM projects WHERE root IS NULL")?
+                    .exists([])?,
+                "Hay proyectos desvinculados. Usa backup links y localízalos antes de exportar todo."
+            );
+        }
         let mut result = Vec::new();
         for (project, path) in view.projects()? {
             if !all && project != self.project {
                 continue;
             }
             view.project = project.clone();
+            view.cycle_root()?;
             let mut query = view.db.prepare(
                 "SELECT id,kind,request_key,objective,state FROM goals WHERE project=? ORDER BY id",
             )?;
@@ -262,16 +246,30 @@ impl Store {
         fork: bool,
         publish: impl FnOnce() -> Result<()>,
     ) -> Result<bool> {
+        self.import_staged(root, None, data, digest, fork, publish)
+    }
+
+    /// The published directory must be the exact checkout prepared here.
+    pub fn import_staged(
+        &mut self,
+        root: Option<&Path>,
+        stage: Option<&Path>,
+        data: &ProjectData,
+        digest: &str,
+        fork: bool,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<bool> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let target = if let Some(root) = root {
             let path = root.canonicalize()?;
             ensure!(path.is_dir(), "Destino inválido");
-            super::workspace::register(&tx, path.to_str().context("Ruta inválida")?)?
+            super::identity::register(&tx, path.to_str().context("Ruta inválida")?)?
         } else {
             self.project.clone()
         };
+        let (destination, original) = super::identity::verified_checkout(&tx, &target)?;
         let previous: Option<String> =
             tx.query_row("SELECT imported FROM projects WHERE id=?", [&target], |r| {
                 r.get(0)
@@ -361,7 +359,20 @@ impl Store {
             !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
             "Referencias inválidas"
         );
+        super::identity::verified_root(&tx, &id)?;
+        let expected = match stage {
+            Some(path) => super::identity::evidence(&path.canonicalize()?)?,
+            None => original,
+        };
         publish()?;
+        ensure!(
+            super::identity::evidence(&destination)? == expected,
+            super::ProjectIdentityConflict
+        );
+        tx.execute(
+            "UPDATE projects SET binding=? WHERE id=?",
+            params![expected, id],
+        )?;
         tx.commit()?;
         self.project = id;
         Ok(true)
