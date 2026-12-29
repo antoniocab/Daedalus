@@ -61,7 +61,7 @@ pub(super) fn execute(
                 job.coordinator_model.as_deref().context("Falta modelo")?,
                 hash,
                 None,
-                &engine.memories,
+                job.recall.as_ref().map(|_| engine.memories.as_slice()),
                 rx,
             )?;
         }
@@ -159,7 +159,7 @@ pub(super) fn execute(
                 model,
                 hash,
                 Some(point.clone()),
-                &engine.memories,
+                job.recall.as_ref().map(|_| engine.memories.as_slice()),
                 rx,
             )?;
         }

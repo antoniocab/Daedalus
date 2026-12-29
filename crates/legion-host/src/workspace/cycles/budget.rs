@@ -21,9 +21,6 @@ pub(super) struct Charge {
     admission: Box<Admission>,
 }
 impl Charge {
-    pub fn release(self, store: &mut Store) -> Result<()> {
-        store.settle_call(&self.pool, self.key, 0)
-    }
     pub fn finish(self, store: &mut Store) -> Result<()> {
         store.settle_call(&self.pool, self.key, self.cost)
     }
@@ -50,6 +47,7 @@ impl Charge {
     }
 }
 enum Outcome {
+    Paused,
     Allow(Charge),
     Wait(u64, &'static str),
     Hold(&'static str),
@@ -176,8 +174,9 @@ fn check(
     job: &Job,
     a: &Admission,
     b: &Binding,
-    preview: bool,
+    dispatch: Option<&legion::cycle::Barrier>,
 ) -> Result<Outcome> {
+    let preview = dispatch.is_none();
     let t = now()?;
     if store.quota_calls(id)? >= job.call_budget.unwrap_or(6) {
         return Ok(Outcome::Hold("presupuesto de llamadas agotado"));
@@ -225,7 +224,10 @@ fn check(
         },
         cost,
     };
-    match store.admit_call(id, &pool, req, w, policy, preview)? {
+    let Some(decision) = store.admit_call(id, &pool, req, w, policy, dispatch)? else {
+        return Ok(Outcome::Paused);
+    };
+    match decision {
         Decision::Granted => Ok(Outcome::Allow(Charge {
             binding: b.id,
             pool,
@@ -248,6 +250,7 @@ pub(super) fn admit(
     job: &Job,
     a: &Admission,
     observed: Option<&(String, String)>,
+    dispatch: &legion::cycle::Barrier,
 ) -> Result<Option<Charge>> {
     let b = binding(store, a, job)?;
     if a.adapter == "codex"
@@ -263,7 +266,8 @@ pub(super) fn admit(
         )?;
         return Ok(None);
     }
-    match check(store, id, job, a, &b, false)? {
+    match check(store, id, job, a, &b, Some(dispatch))? {
+        Outcome::Paused => return Ok(None),
         Outcome::Allow(c) => return Ok(Some(c)),
         Outcome::Wait(at, msg) => store.quota_wait(id, b.id, a, Some(at), msg, false)?,
         Outcome::Hold(msg) => store.quota_wait(id, b.id, a, None, msg, false)?,
@@ -361,7 +365,8 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
             let id = w.goal;
-            match check(s, id, &job, &w.admission, &b, true)? {
+            match check(s, id, &job, &w.admission, &b, None)? {
+                Outcome::Paused => anyhow::bail!(ErrorCode::InvalidRequest),
                 Outcome::Wait(at, msg) => {
                     return s
                         .quota_defer(
@@ -395,18 +400,18 @@ impl Workspace {
                 ErrorCode::InvalidRequest
             );
             preflight(s, &job, &mode)?;
-            // Legacy admissions omitted the digest for an empty selection.
-            // A newer split checkpoint also pins an explicitly empty result.
-            let digest = w
+            // Older admissions can rely on a pinned split checkpoint. Never
+            // infer an empty selection from missing evidence of a recall.
+            let admission = w.admission.memory_digest.as_deref();
+            let stage = w
                 .admission
-                .memory_digest
-                .as_deref()
-                .or_else(|| w.admission.stage.as_ref()?.memory_digest.as_deref());
-            let memories = if digest.is_some() {
-                checked_facts(s, job.recall.as_deref(), digest)?
-            } else {
-                Vec::new()
-            };
+                .stage
+                .as_ref()
+                .and_then(|p| p.memory_digest.as_deref());
+            if let (Some(a), Some(b)) = (admission, stage) {
+                ensure!(a == b, ErrorCode::MemoryConflict);
+            }
+            let memories = checked_facts(s, job.recall.as_deref(), admission.or(stage))?;
             let input =
                 serde_json::to_vec(&(root, &job, mode, policy, memories, &w.admission.stage))?;
             s.quota_resume(w)?;
@@ -426,11 +431,15 @@ impl Workspace {
                     continue;
                 };
                 for w in waits {
-                    if owner.quota_tick(&w).is_err() {
+                    if let Err(error) = owner.quota_tick(&w) {
                         let _ = owner.with_store(|s| {
                             select(s, w.project)?;
                             ensure!(owner.quota_roots.contains(&s.cycle_root()?), ErrorCode::PermissionDenied);
-                            let reason = "Cuota · base, perfil o configuración no verificable. No se repite el paso";
+                            let reason = if matches!(error.downcast_ref::<ErrorCode>(), Some(ErrorCode::MemoryConflict)) {
+                                "Cuota · memory_conflict · la memoria original no se puede verificar. No se repite el paso"
+                            } else {
+                                "Cuota · base, perfil o configuración no verificable. No se repite el paso"
+                            };
                             s.quota_defer(w.goal, None, reason)
                         });
                     }

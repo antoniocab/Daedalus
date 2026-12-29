@@ -145,6 +145,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-024.17 · [Recovering goals](piloto/IPC.md#objetivos-recuperables).** A new client can recover the full task, goal UUID, source thread when present, progress, event cursor and available actions. The host reports which actions the session can perform. Only an active quota schedule has a next check time. Cancelled goals never offer a retry.
 
+**D-024.18 · [Resuming a managed goal](piloto/CUOTAS.md#reanudacion-segura).** Pausing before dispatch authorization preserves the call budget. If Legion cannot reproduce the original memory selection, even an empty one, it pauses before contacting the model. An uncertain dispatch stays charged and cannot replay automatically.
+
 **D-024 · [Engine acceptance on macOS](piloto/d024/RESULTADOS.md).** Two temporary Rust projects ran side by side for 50 rounds with simulated providers. The host applied 50 patches exactly once, rejected 49 and cancelled one task while the other project finished. A separate human-approved run applied A once and left B unchanged after rejection. A [live traffic check](piloto/d024/RESULTADOS.md#trafico-real) sampled one low-effort turn each with Codex and OpenCode Go. Only the external clients showed IP sockets during sampling.
 
 **D-024.6 · [Local Legion acceptance](piloto/d024/README.md).** On macOS arm64, scan the Git history with Gitleaks, then run `bash piloto/d024/accept.sh` from the repository root with dependencies cached. The script checks formatting, Clippy, locked builds, all workspace tests including ignored tests, and four acceptance pilots. It uses temporary projects and simulated agents. Set `LEGION_ROUNDS=50` for the extended run.

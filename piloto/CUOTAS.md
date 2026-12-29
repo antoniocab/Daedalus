@@ -202,6 +202,17 @@ Si una CLI encadena varias respuestas, Legion usa el último estado HTTP o JSON 
 
 Puedes desconectar el cliente. Si reinicias el host, conserva el perfil, la ruta autorizada y la configuración del proyecto. Legion comprueba la base de trabajo antes de retomar la etapa guardada. Dentro de cada objetivo gestionado las subtareas se ejecutan en serie, incluso en modo adaptativo. La aprobación final sigue siendo manual. El chat y los ciclos fijos quedan fuera.
 
+<a id="reanudacion-segura"></a>
+### D-024.18 · Presupuesto y memoria al reanudar
+
+Con `--call-budget 3`, planificar, implementar y revisar agotan exactamente los tres intentos. Si pausas dos veces antes de autorizar la revisión, todavía queda un intento para revisar. Las consultas de saldo y las pausas previas a la autorización no consumen intentos. El host registra la autorización, la reserva, el contador y sus eventos en una sola transacción antes de dar paso al trabajador. Un 429 sí consume un intento.
+
+Si el host cae después de autorizar el envío, es posible que el proveedor ya haya recibido la solicitud. Legion conserva el cargo y bloquea la repetición automática. Reconciliar la instancia libera la plaza y deja el objetivo bloqueado para que revises el resultado.
+
+Sin `--recall`, los cambios del grafo no afectan a la reanudación. Con `--recall`, se guarda una huella de los resultados seleccionados, incluso si la búsqueda no tuvo coincidencias. Al salir de la espera de cuota, el host repite la búsqueda antes de arrancar al trabajador. Si el resultado cambia o falta la huella en una espera antigua y su punto de control, el historial muestra `memory_conflict`. El objetivo queda en `quota_hold`, sin envío ni cuenta atrás.
+
+Para volver a comprobar la selección original, usa `/goal resume ID`. Si quieres usar la memoria nueva, cancela el objetivo anterior con `/goal clear ID` y crea uno nuevo.
+
 ### Prueba sin credenciales ni modelos
 
 ```sh

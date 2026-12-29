@@ -11,6 +11,12 @@ if sys.argv[1]=='app-server':
   r=json.loads(line)
   if r['method']=='initialize':print(json.dumps(dict(id=1,result={})),flush=True)
   elif r['method']=='account/rateLimits/read':
+   # Synchronize with the controller before each simulated review admission.
+   if (p/'gate').exists() and (p/'calls').exists() and 'implement' in (p/'calls').read_text():
+    (p/'waiting').touch()
+    for _ in range(500):
+     if not (p/'gate').exists():break
+     time.sleep(0.01)
    weekly=(p/'blocked').exists()
    record('blocked' if weekly else 'read')
    t=int(time.time())
@@ -153,7 +159,15 @@ fn trial(case: &str) {
     if case == "duplicate" {
         fs::write(root.join("duplicate"), "").unwrap();
     }
-    let h = boot(root);
+    let memory = case.starts_with("memory_");
+    let compare = matches!(case, "straight" | "pauses");
+    if compare || memory {
+        fs::write(root.join("limited"), "").unwrap();
+    }
+    if case == "pauses" {
+        fs::write(root.join("gate"), "").unwrap();
+    }
+    let mut h = boot(root);
     run(
         root,
         "",
@@ -221,6 +235,18 @@ fn trial(case: &str) {
         "--quota",
         "balanced",
     ];
+    if compare || memory {
+        args.extend(["--call-budget", "3"]);
+    }
+    if memory {
+        if case != "memory_none" {
+            args.extend(["--recall", "legiontest"]);
+        }
+        if matches!(case, "memory_one" | "memory_stable") {
+            run(root, "", &["remember", "legiontest", "decision", "first"]);
+        }
+        fs::write(root.join("unknown"), "").unwrap();
+    }
     if let Some(id) = &profile {
         args.extend(["--codex-profile", id.as_str()]);
     }
@@ -274,6 +300,85 @@ fn trial(case: &str) {
         assert_ne!(last["state"], "failed", "{history}");
         last.clone()
     };
+    if memory {
+        wait(|| state().to_string().contains("sin verificar"));
+        drop(h);
+        fs::remove_file(root.join("unknown")).unwrap();
+        h = boot(root);
+        if !matches!(case, "memory_empty" | "memory_stable") {
+            run(root, "", &["remember", "legiontest", "decision", "second"]);
+        }
+        run(root, &h.1[0], &["/goal", "resume", "1"]);
+        if matches!(case, "memory_zero" | "memory_one") {
+            wait(|| state().to_string().contains("memory_conflict") || calls().contains("plan"));
+            assert!(!calls().contains("plan"), "changed recall reached planner");
+            assert_eq!(state()["state"], "paused");
+            drop(h);
+            let held: bool = catalog(root)
+                .query_row(
+                    "SELECT c.phase='quota_hold' AND q.wake IS NULL AND q.calls=0
+                 FROM cycle_checkpoints c JOIN quota_schedule q USING(goal) WHERE goal=1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(
+                held,
+                "memory conflict must stop automatic retries without a charge"
+            );
+        } else {
+            wait(|| state()["state"] == "review");
+            assert_eq!(calls().replace("read\n", ""), "plan\nimplement\nreview\n");
+        }
+        return;
+    }
+    if compare {
+        if case == "pauses" {
+            for round in 0..2 {
+                wait(|| root.join("waiting").exists());
+                run(root, &h.1[1], &["/goal", "pause", "1"]);
+                fs::remove_file(root.join("gate")).unwrap();
+                wait(|| state()["state"] == "paused");
+                drop(h);
+                let db = catalog(root);
+                assert_eq!(
+                    db.query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |r| {
+                        r.get::<_, usize>(0)
+                    })
+                    .unwrap(),
+                    2
+                );
+                drop(db);
+                fs::remove_file(root.join("waiting")).unwrap();
+                if round == 0 {
+                    fs::write(root.join("gate"), "").unwrap();
+                }
+                h = boot(root);
+                run(root, &h.1[0], &["/goal", "resume", "1"]);
+            }
+        }
+        wait(|| state()["state"] == "review");
+        drop(h);
+        assert_eq!(calls().replace("read\n", ""), "plan\nimplement\nreview\n");
+        let db = catalog(root);
+        assert_eq!(
+            db.query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |r| {
+                r.get::<_, usize>(0)
+            })
+            .unwrap(),
+            3
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM events WHERE detail LIKE 'Cuota reservada%'",
+                [],
+                |r| r.get::<_, usize>(0)
+            )
+            .unwrap(),
+            3
+        );
+        return;
+    }
     if matches!(case, "switch" | "unknown") {
         wait(|| state().to_string().contains("sin verificar"));
         assert_eq!(state()["state"], "paused");
@@ -325,6 +430,15 @@ fn trial(case: &str) {
         .unwrap();
         assert_eq!(result[0]["state"], "idle");
         assert_eq!(state(), paused, "reconciliation must not replay the plan");
+        drop(h);
+        assert_eq!(
+            catalog(root)
+                .query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |r| {
+                    r.get::<_, usize>(0)
+                })
+                .unwrap(),
+            1
+        );
         assert_eq!(calls().matches("plan").count(), 1);
         return;
     }
@@ -369,6 +483,12 @@ fn trial(case: &str) {
         assert_eq!(calls().replace("read\n", ""), "plan\n429\n");
     }
     drop(h);
+    let charged: usize = catalog(root)
+        .query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(charged, if repair { 4 } else { 2 }, "429 counts as a call");
     let h = boot(root);
     wait(|| {
         state();
@@ -451,4 +571,25 @@ fn quota_duplicate_formatted_patch_skips_second_review() {
 #[ignore = "Unix host, mock CLI"]
 fn quota_rejects_unsupported_or_unregistered_slots_before_planning() {
     trial("preflight")
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn quota_dispatch_three_calls_even_after_repeated_pauses() {
+    trial("straight");
+    trial("pauses");
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and isolated graph"]
+fn quota_dispatch_rechecks_memory_before_planning() {
+    for case in [
+        "memory_zero",
+        "memory_one",
+        "memory_empty",
+        "memory_none",
+        "memory_stable",
+    ] {
+        trial(case);
+    }
 }

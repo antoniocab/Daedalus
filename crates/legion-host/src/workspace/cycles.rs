@@ -2,7 +2,10 @@ mod budget;
 mod clock;
 use super::{Workspace, failure, goal_reply, worker};
 use anyhow::{Result, ensure};
-use legion::{Mode, State, Store};
+use legion::{
+    Mode, State, Store,
+    cycle::{Barrier, GoalBoundary},
+};
 fn team_job(store: &Store, id: i64, state: State) -> Result<(Job, Mode)> {
     let (job, mode, _): (Job, Mode, serde_json::Value) =
         serde_json::from_str(&store.cycle_label(id, state)?)?;
@@ -521,6 +524,7 @@ impl Workspace {
         let spawn = std::thread::Builder::new().spawn(move || {
             let _permit = permit;
             let mut charge: Option<budget::Charge> = None;
+            let mut pending = None;
             let result = worker::run(
                 &input,
                 &flag,
@@ -537,7 +541,7 @@ impl Workspace {
                 },
                 |point| {
                     // Verify the live account outside the shared catalog lock before each launch.
-                    let observed = if let legion::cycle::Barrier::Admission(a) = &point
+                    let observed = if let Barrier::Admission(a) = &point
                         && a.adapter == "codex"
                     {
                         let salt = owner.with_store(|s| {
@@ -560,40 +564,52 @@ impl Workspace {
                         let (job, mode) = team_job(store, id, State::Running)?;
                         let changed = !unchanged(store, &job, &mode)?;
                         clock.check()?;
+                        // Admission identifies the account. Only the following
+                        // dispatch barrier can authorize and charge the call.
+                        let dispatch = job.quota.is_some() && (matches!(point, Barrier::Verified(_))
+                            || matches!(point, Barrier::Goal(step) if !matches!(step, GoalBoundary::Stalled)));
+                        ensure!(pending.is_some() == dispatch, ErrorCode::InvalidRequest);
                         if matches!(
                             point,
-                            legion::cycle::Barrier::Admission(_)
-                                | legion::cycle::Barrier::GoalStage(_)
+                            Barrier::Admission(_)
+                                | Barrier::GoalStage(_)
                                 // Duplicate patches stall before admission. A pending
                                 // charge at this boundary belongs to a completed call.
-                                | legion::cycle::Barrier::Goal(legion::cycle::GoalBoundary::Stalled)
+                                | Barrier::Goal(GoalBoundary::Stalled)
                         ) && let Some(previous) = charge.take()
                         {
                             previous.finish(store)?;
                         }
                         let pause = match point {
-                            legion::cycle::Barrier::Admission(a) => {
+                            Barrier::Admission(a) => {
                                 ensure!(job.quota.is_some() && !changed, ErrorCode::InvalidRequest);
                                 owner.managed(store, &job)?;
-                                charge = budget::admit(store, id, &job, a, observed.as_ref())?;
+                                pending = Some((a.clone(), observed));
+                                false
+                            }
+                            _ if dispatch => {
+                                ensure!(!changed && charge.is_none(), ErrorCode::InvalidRequest);
+                                owner.managed(store, &job)?;
+                                let (a, account) = pending.take().ok_or(ErrorCode::InvalidRequest)?;
+                                charge = budget::admit(store, id, &job, &a, account.as_ref(), point)?;
                                 charge.is_none()
                             }
-                            legion::cycle::Barrier::Verified(p) if job.autonomous => {
+                            Barrier::Verified(p) if job.autonomous => {
                                 store.verified_goal(id, p, changed)?
                             }
-                            legion::cycle::Barrier::Verified(p) => {
+                            Barrier::Verified(p) => {
                                 store.verified_cycle(id, p, changed)?
                             }
-                            legion::cycle::Barrier::Goal(legion::cycle::GoalBoundary::Wave(_))
+                            Barrier::Goal(GoalBoundary::Wave(_))
                                 if !job.autonomous && job.subtask_timeout.is_some() =>
                             {
                                 ensure!(!changed, ErrorCode::InvalidRequest);
                                 false
                             }
-                            legion::cycle::Barrier::Goal(step) if job.autonomous => {
+                            Barrier::Goal(step) if job.autonomous => {
                                 store.goal_boundary(id, step, changed)?
                             }
-                            legion::cycle::Barrier::GoalStage(p) if job.autonomous => store
+                            Barrier::GoalStage(p) if job.autonomous => store
                                 .stage_goal(
                                     id,
                                     p,
@@ -601,11 +617,11 @@ impl Workspace {
                                         || (p.completed.is_empty()
                                             && job.delegation.as_deref() == Some("propose")),
                                 )?,
-                            legion::cycle::Barrier::Goal(_)
-                            | legion::cycle::Barrier::GoalStage(_) => {
+                            Barrier::Goal(_)
+                            | Barrier::GoalStage(_) => {
                                 anyhow::bail!("Objetivo no autorizado")
                             }
-                            legion::cycle::Barrier::Stage(p) => store.stage_cycle(
+                            Barrier::Stage(p) => store.stage_cycle(
                                 id,
                                 p,
                                 changed
@@ -614,10 +630,7 @@ impl Workspace {
                             )?,
                         };
                         if pause {
-                            if let Some(pending) = charge.take() {
-                                // A manual fence won before dispatch.
-                                pending.release(store)?;
-                            }
+                            ensure!(charge.is_none(), ErrorCode::InvalidRequest);
                             // Drop the worker without acknowledging the barrier. A new
                             // grant may immediately start another worker for this ID.
                             flag.store(true, Ordering::Release);

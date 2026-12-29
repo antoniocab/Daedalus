@@ -135,10 +135,22 @@ impl Store {
         step: &crate::cycle::GoalBoundary,
         changed: bool,
     ) -> Result<bool> {
-        use crate::cycle::GoalBoundary::*;
-        use rusqlite::OptionalExtension;
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
+        let pause = Self::goal_boundary_in(&tx, &self.project, id, step, changed)?;
+        tx.commit()?;
+        Ok(pause)
+    }
+
+    pub(super) fn goal_boundary_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        id: i64,
+        step: &crate::cycle::GoalBoundary,
+        changed: bool,
+    ) -> Result<bool> {
+        use crate::cycle::GoalBoundary::*;
+        use rusqlite::OptionalExtension;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT phase FROM cycle_checkpoints WHERE goal=?",
@@ -185,11 +197,10 @@ impl Store {
         tx.execute("INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,?) ON CONFLICT(goal) DO UPDATE SET phase=excluded.phase",params![id,next])?;
         let pause = matches!(next, "split" | "stalled");
         if pause {
-            transitions::transition(&tx, &self.project, id, State::Running, State::Paused, &msg)?;
+            transitions::transition(tx, project, id, State::Running, State::Paused, &msg)?;
         } else {
-            transitions::record(&tx, &self.project, id, State::Running, &msg)?;
+            transitions::record(tx, project, id, State::Running, &msg)?;
         }
-        tx.commit()?;
         Ok(pause)
     }
     pub fn stage_goal(
@@ -315,6 +326,18 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let pause = Self::verified_goal_in(&tx, &self.project, id, point, changed)?;
+        tx.commit()?;
+        Ok(pause)
+    }
+
+    pub(super) fn verified_goal_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        id: i64,
+        point: &crate::cycle::Checkpoint,
+        changed: bool,
+    ) -> Result<bool> {
         let phase: String = tx.query_row(
             "SELECT phase FROM cycle_checkpoints WHERE goal=? AND payload IS NOT NULL",
             [id],
@@ -328,8 +351,7 @@ impl Store {
             CycleError::NotActive
         );
         if !changed && matches!(phase.as_str(), "working" | "ready") {
-            Self::write_verification(&tx, &self.project, id, point, false, "goal_sent")?;
-            tx.commit()?;
+            Self::write_verification(tx, project, id, point, false, "goal_sent")?;
             return Ok(false);
         }
         ensure!(
@@ -340,14 +362,13 @@ impl Store {
             CycleError::NotActive
         );
         transitions::transition(
-            &tx,
-            &self.project,
+            tx,
+            project,
             id,
             State::Running,
             State::Paused,
             "Objetivo pausado antes de revisar · /goal resume volverá a verificar",
         )?;
-        tx.commit()?;
         Ok(true)
     }
 

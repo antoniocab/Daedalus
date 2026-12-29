@@ -182,7 +182,9 @@ impl Store {
             .optional()?
             .unwrap_or(0))
     }
-    /// The dry run always rolls back, including limits, snapshots and reservations.
+    /// Without a dispatch, preview the quota and roll everything back.
+    /// A manual pause commits only the pause and returns no quota decision.
+    /// Otherwise the authorization, reservation and call count commit together.
     pub fn admit_call(
         &mut self,
         id: i64,
@@ -190,8 +192,10 @@ impl Store {
         request: Request,
         window: Window,
         policy: Policy,
-        preview: bool,
-    ) -> Result<Decision> {
+        dispatch: Option<&crate::cycle::Barrier>,
+    ) -> Result<Option<Decision>> {
+        use crate::cycle::{Barrier, GoalBoundary};
+        let preview = dispatch.is_none();
         self.cycle_label(
             id,
             if preview {
@@ -201,7 +205,24 @@ impl Store {
             },
         )?;
         let now = crate::store::schedule::unix_time()?;
-        let tx = self.db.transaction()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let Some(dispatch) = dispatch {
+            let pause = match dispatch {
+                Barrier::Goal(step) if !matches!(step, GoalBoundary::Stalled) => {
+                    Self::goal_boundary_in(&tx, &self.project, id, step, false)?
+                }
+                Barrier::Verified(point) => {
+                    Self::verified_goal_in(&tx, &self.project, id, point, false)?
+                }
+                _ => anyhow::bail!(CycleError::NotActive),
+            };
+            if pause {
+                tx.commit()?;
+                return Ok(None);
+            }
+        }
         let apply = |action| quota::apply_in(&tx, pool, now, action);
         let current = apply(Action::Configure { policy })?;
         // Never admit on an older balance if a same-second probe reports
@@ -210,7 +231,7 @@ impl Store {
             old.observed_at > window.observed_at
                 || (old.observed_at == window.observed_at && old.used < window.used)
         }) {
-            return Ok(Decision::Stale);
+            return Ok(Some(Decision::Stale));
         }
         if current
             .windows
@@ -234,7 +255,7 @@ impl Store {
             )?;
             tx.commit()?;
         }
-        Ok(decision)
+        Ok(Some(decision))
     }
     pub fn settle_call(&mut self, pool: &Pool, key: String, cost: u16) -> Result<()> {
         quota::apply(
@@ -303,14 +324,18 @@ mod tests {
                         start.wait();
                         let mut s = owner.lock().unwrap();
                         assert!(s.select_project(project)?);
-                        let result = s.admit_call(
-                            goal,
-                            &b.pool(),
-                            request,
-                            window,
-                            Policy::default(),
-                            false,
-                        )?;
+                        let result = s
+                            .admit_call(
+                                goal,
+                                &b.pool(),
+                                request,
+                                window,
+                                Policy::default(),
+                                Some(&crate::cycle::Barrier::Goal(
+                                    crate::cycle::GoalBoundary::Plan,
+                                )),
+                            )?
+                            .unwrap();
                         assert_eq!(
                             s.quota_calls(goal)?,
                             usize::from(result == Decision::Granted)
@@ -327,6 +352,66 @@ mod tests {
         assert!(results[..2].contains(&Decision::Granted));
         assert!(results[..2].contains(&Decision::Protected));
         assert_eq!(results[2], Decision::Granted);
+        Ok(())
+    }
+
+    #[test]
+    fn dispatch_rolls_back_if_the_quota_event_fails() -> Result<()> {
+        use crate::cycle::{Barrier, GoalBoundary};
+        use crate::quota::{Instance, Priority, Source};
+        let d = tempfile::tempdir()?;
+        let mut s = Store::open(&d.path().join("db"), d.path())?;
+        s.register_instance("a", "codex", "{}", None)?;
+        let b = s.bindings()?.pop().unwrap();
+        let id = s.claim_host_cycle("test", "dispatch")?.0.id;
+        let now = unix_time()?;
+        let request = Request {
+            key: Uuid::new_v4().to_string(),
+            cost: 100,
+            priority: Priority::Normal,
+            instance: Instance {
+                id: b.id.to_string(),
+                project: s.project_id().into(),
+                role: "goal".into(),
+                model: "mock".into(),
+            },
+        };
+        let window = Window {
+            observed_at: now,
+            ttl: 300,
+            used: 0,
+            reset_at: now + 18000,
+            duration: 18000,
+            source: Source::Observed,
+        };
+        s.db.execute_batch(
+            "CREATE TEMP TRIGGER fail_charge BEFORE INSERT ON events
+            WHEN NEW.detail LIKE 'Cuota reservada%'
+            BEGIN SELECT RAISE(ABORT,'quota event failed'); END;",
+        )?;
+        let err = s
+            .admit_call(
+                id,
+                &b.pool(),
+                request,
+                window,
+                Policy::default(),
+                Some(&Barrier::Goal(GoalBoundary::Plan)),
+            )
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("quota event failed"), "{err:#}");
+        assert_eq!(s.quota_calls(id)?, 0);
+        assert!(!s.db.prepare("SELECT 1 FROM quota_pools")?.exists([])?);
+        assert!(
+            !s.db
+                .prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=?")?
+                .exists([id])?
+        );
+        assert!(
+            !s.db
+                .prepare("SELECT 1 FROM events WHERE detail LIKE 'Planificación autorizada%'")?
+                .exists([])?
+        );
         Ok(())
     }
 

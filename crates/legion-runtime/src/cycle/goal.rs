@@ -19,16 +19,13 @@ pub(super) fn admit(
     model: &str,
     base: &str,
     stage: Option<Stage>,
-    memories: &[legion::Fact],
+    memories: Option<&[legion::Fact]>,
     rx: &Receiver<()>,
 ) -> Result<()> {
     emit(cycle::WorkerEvent::Barrier(cycle::Barrier::Admission(
         Box::new(cycle::Admission {
-            memory_digest: if memories.is_empty() {
-                None
-            } else {
-                Some(cycle::memory_digest(memories)?)
-            },
+            // Even an empty selection belongs to the original prompt.
+            memory_digest: memories.map(cycle::memory_digest).transpose()?,
             adapter: adapter.into(),
             model: model.into(),
             base: base.into(),
@@ -136,7 +133,7 @@ pub(super) fn verify(
                                 model,
                                 &point.base,
                                 Some(point.clone()),
-                                &engine.memories,
+                                job.recall.as_ref().map(|_| engine.memories.as_slice()),
                                 rx,
                             )?;
                         }
@@ -193,7 +190,7 @@ pub(super) fn verify(
                     model,
                     &point.base,
                     Some(point.clone()),
-                    &engine.memories,
+                    job.recall.as_ref().map(|_| engine.memories.as_slice()),
                     rx,
                 )?;
             }
@@ -238,7 +235,7 @@ pub(super) fn verify(
                 model,
                 &point.base,
                 Some(point.clone()),
-                &engine.memories,
+                job.recall.as_ref().map(|_| engine.memories.as_slice()),
                 rx,
             )?;
             point.pending = None;

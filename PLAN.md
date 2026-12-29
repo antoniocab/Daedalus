@@ -855,8 +855,14 @@ El identificador local queda en SQLite. El paquete portable lleva el UUID y la r
 
 #### D-024.18 · Cuotas y memoria al reanudar · P0
 
-- [ ] Comparar un ciclo de tres llamadas con otro pausado repetidamente antes del envío. Ambos mantienen el mismo presupuesto. Conservar el cargo de un envío incierto y evitar repetirlo automáticamente.
-- [ ] Distinguir consulta ausente, consulta vacía y resultados fijados. Si la memoria cambia de cero a uno o de uno a dos resultados durante la espera previa a la planificación, detener la reanudación antes de enviar contexto diferente.
+- [x] Comparar un ciclo de tres llamadas con otro pausado repetidamente antes del envío. Ambos mantienen el mismo presupuesto. Conservar el cargo de un envío incierto y evitar repetirlo automáticamente.
+- [x] Distinguir entre ausencia de consulta, búsqueda sin coincidencias y resultados fijados. Si la memoria cambia de cero a uno o de uno a dos resultados durante la espera previa a la planificación, detener la reanudación antes de enviar contexto diferente.
+
+**[Presupuesto y memoria](piloto/CUOTAS.md#reanudacion-segura).** El host guarda la autorización de envío, la reserva, el contador y los eventos en una transacción. Si gana la pausa, solo persiste la pausa. Un rechazo del proveedor cuenta como intento. Tras una caída con envío incierto, reconciliar la instancia conserva el cargo y mantiene el objetivo bloqueado.
+
+Con `--recall`, Legion fija la huella de la selección incluso si se obtuvo una lista vacía. Si al reanudar no puede reproducir esa selección, el objetivo pasa a `quota_hold` con motivo `memory_conflict` y sin próxima comprobación automática.
+
+**Validación local.** En macOS arm64 pasaron 318 pruebas, incluidas 97 de contrato. Con proveedores simulados, un ciclo continuo y otro con dos pausas y dos reinicios consumieron tres intentos cada uno. Un fallo al insertar el evento de cuota revirtió toda la operación. Los cambios de cero a uno y de uno a dos resultados se detuvieron antes de planificar, sin consumir intentos.
 
 #### D-024.19 · Transporte IPC, adjuntos y archivos grandes · P0 para chat y P1 para el resto
 
