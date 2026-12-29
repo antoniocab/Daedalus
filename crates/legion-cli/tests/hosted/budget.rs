@@ -81,6 +81,11 @@ fn boot(root: &Path) -> Host {
             .args(["--issue-instances"])
             .arg(root.join("demo"))
             .stdout(Stdio::piped())
+            .stderr(if root.join("inject").exists() {
+                Stdio::from(fs::File::create(root.join("host-errors")).unwrap())
+            } else {
+                Stdio::inherit()
+            })
             .spawn()
             .unwrap();
     let proofs = BufReader::new(child.stdout.take().unwrap())
@@ -160,7 +165,8 @@ fn trial(case: &str) {
         fs::write(root.join("duplicate"), "").unwrap();
     }
     let memory = case.starts_with("memory_");
-    let compare = matches!(case, "straight" | "pauses");
+    let closing = matches!(case, "close" | "close_cancel" | "close_failed");
+    let compare = closing || matches!(case, "straight" | "pauses");
     if compare || memory {
         fs::write(root.join("limited"), "").unwrap();
     }
@@ -292,12 +298,26 @@ fn trial(case: &str) {
         assert_eq!(count, 0);
         return;
     }
+    if closing {
+        drop(h);
+        fs::write(root.join("inject"), "").unwrap();
+        let db = rusqlite::Connection::open(root.join("ipc/legion.sqlite3")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER interrupt_close BEFORE INSERT ON events
+            WHEN NEW.state='review' BEGIN SELECT RAISE(ABORT,'transient close'); END;",
+        )
+        .unwrap();
+        drop(db);
+        h = boot(root);
+    }
     run(root, &h.1[0], &args);
     let calls = || fs::read_to_string(root.join("calls")).unwrap_or_default();
     let state = || {
         let history: Value = serde_json::from_str(&run(root, "", &["history", "1"])).unwrap();
         let last = history.as_array().unwrap().last().unwrap();
-        assert_ne!(last["state"], "failed", "{history}");
+        if case != "close_failed" {
+            assert_ne!(last["state"], "failed", "{history}");
+        }
         last.clone()
     };
     if memory {
@@ -333,6 +353,73 @@ fn trial(case: &str) {
         return;
     }
     if compare {
+        if closing {
+            // The provider already returned. Fail only the local commit, then
+            // remove the fault on this isolated catalog during the backoff.
+            wait(|| {
+                fs::read_to_string(root.join("host-errors"))
+                    .unwrap()
+                    .contains("Reintentando cierre")
+            });
+            let pending = || {
+                catalog(root)
+                    .query_row(
+                        "SELECT count(*) FROM quota_pools, json_each(ledger,'$.calls') c
+                 WHERE json_extract(c.value,'$.finished') IS NULL",
+                        [],
+                        |row| row.get::<_, usize>(0),
+                    )
+                    .unwrap()
+            };
+            assert_eq!(
+                pending(),
+                1,
+                "the failed transaction must leave the last debit pending"
+            );
+            if case == "close_failed" {
+                // A persistent review write failure must terminate without
+                // manufacturing a proposal or replaying the provider.
+                wait(|| pending() == 0);
+                assert_eq!(state()["state"], "failed");
+                drop(h);
+                let _restart = boot(root);
+                assert_eq!(state()["state"], "failed");
+                assert_eq!(calls().replace("read\n", ""), "plan\nimplement\nreview\n");
+                return;
+            }
+            if case == "close_cancel" {
+                run(root, &h.1[1], &["/goal", "clear", "1"]);
+                assert_eq!(state()["state"], "cancelled");
+                // Leave the review trigger installed: retries must respect cancellation.
+                wait(|| pending() == 0);
+                drop(h);
+                let _restart = boot(root);
+                assert_eq!(state()["state"], "cancelled");
+                assert_eq!(calls().replace("read\n", ""), "plan\nimplement\nreview\n");
+                return;
+            }
+            let db = rusqlite::Connection::open(root.join("ipc/legion.sqlite3")).unwrap();
+            db.execute_batch("DROP TRIGGER interrupt_close").unwrap();
+            drop(db);
+            wait(|| state()["state"] == "review");
+            let entries: Value =
+                serde_json::from_str(&run(root, &h.1[2], &["instances", "list"])).unwrap();
+            assert_eq!(entries[0]["state"], "idle");
+            run(root, &h.1[1], &args);
+            drop(h);
+            h = boot(root);
+            assert_eq!(state()["state"], "review");
+            let history: Value = serde_json::from_str(&run(root, "", &["history", "1"])).unwrap();
+            assert_eq!(
+                history
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|e| e["state"] == "review")
+                    .count(),
+                1
+            );
+        }
         if case == "pauses" {
             for round in 0..2 {
                 wait(|| root.join("waiting").exists());
@@ -592,4 +679,12 @@ fn quota_dispatch_rechecks_memory_before_planning() {
     ] {
         trial(case);
     }
+}
+
+#[test]
+#[ignore = "Unix host, mock CLI and isolated SQLite fault"]
+fn quota_close_retries_storage_only_after_worker_exit() {
+    trial("close");
+    trial("close_cancel");
+    trial("close_failed")
 }

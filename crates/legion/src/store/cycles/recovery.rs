@@ -64,14 +64,25 @@ impl Inspection {
 
 fn intent(db: &rusqlite::Connection, project: &str, id: i64) -> Result<Intent> {
     let (root, binding) = super::super::identity::verified_checkout(db, project)?;
-    let (approval,expected,seq):(String,String,i64)=db.query_row(
-        "SELECT i.token,i.expected,(SELECT MAX(seq) FROM events WHERE goal=g.id)
-         FROM cycle_intents i JOIN goals g ON g.id=i.goal
+    let (approval,expected,seq,salt):(String,String,i64,String)=db.query_row(
+        "SELECT i.token,i.expected,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),p.approval_salt
+         FROM cycle_intents i JOIN goals g ON g.id=i.goal JOIN projects p ON p.id=g.project
          WHERE g.project=? AND g.id=? AND g.kind='cycle' AND g.state='review' AND i.expected IS NOT NULL",
-        params![project,id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))
+        params![project,id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
     ).optional()?.ok_or(CycleError::NotActive)?;
-    let (_, detail) = Store::review_row(db, project, id)?;
-    let receipt: patch::Receipt = serde_json::from_str(&detail)?;
+    // Distinguish an unreadable or substituted receipt from a failed SQL
+    // operation. A local data error must never authorize reconciliation.
+    let raw: Vec<u8> = db.query_row(
+        "SELECT CAST(detail AS BLOB) FROM events WHERE goal=? AND state='review' ORDER BY seq LIMIT 1",
+        [id], |r| r.get(0)
+    ).optional()?.ok_or(CycleError::Uncertain)?;
+    let detail = std::str::from_utf8(&raw).map_err(|_| CycleError::Uncertain)?;
+    ensure!(
+        patch::token(id, detail, &salt)? == approval,
+        CycleError::Uncertain
+    );
+    let receipt: patch::Receipt =
+        serde_json::from_str(detail).map_err(|_| CycleError::Uncertain)?;
     Ok(Intent {
         project: project.into(),
         root,
@@ -123,6 +134,36 @@ impl Store {
         );
         tx.commit()?;
         Ok(next)
+    }
+
+    /// Only a still-pending intent may be quarantined. Keep the receipt and
+    /// its claim intact so restoring verified evidence can resolve it later.
+    pub(super) fn recover_patch(&mut self, id: i64) -> Result<()> {
+        match self.patch_intent(id) {
+            Ok(pending) => self.recover_attempt(id, pending.inspect().ok()),
+            Err(e) if e.downcast_ref::<CycleError>() == Some(&CycleError::Uncertain) => {
+                let tx = self
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let marked: bool = tx.query_row(
+                    "SELECT COALESCE((SELECT detail FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)='receipt_unavailable',0)
+                     FROM goals g JOIN cycle_intents i ON i.goal=g.id
+                     WHERE g.id=? AND g.project=? AND g.state='review' AND i.expected IS NOT NULL",
+                    params![id,self.project], |r| r.get(0))?;
+                if !marked {
+                    transitions::record(
+                        &tx,
+                        &self.project,
+                        id,
+                        State::Review,
+                        "receipt_unavailable",
+                    )?;
+                }
+                tx.commit()?;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 
     // Only exact observations may be resolved without human confirmation.

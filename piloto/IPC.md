@@ -165,6 +165,17 @@ Al reiniciar, el host conserva los planes recuperables en pausa y bloquea los en
 
 La tabla local `cycle_intents` conserva la aprobación y, antes de escribir archivos, la huella esperada. Las exportaciones portables omiten esta tabla. Tras una caída, la primera apertura del catálogo por el host comprueba las aplicaciones pendientes sin repetir el parche.
 
+<a id="recuperacion-independiente"></a>
+### D-024.20 · Recuperación independiente y cierre de ciclos
+
+**Recibo dañado.** Al abrir el catálogo, el host comprueba el recibo de cada aplicación pendiente y su correspondencia con la aprobación original. Si falta, es ilegible o ha cambiado, conserva el intento y registra `receipt_unavailable`. El estado sigue en `review`, con `view.phase=unavailable`, `waiting=uncertain` y sin acciones disponibles. Los reinicios sucesivos conservan el mismo cursor mientras no cambie la incidencia. Las demás aplicaciones del proyecto permanecen bloqueadas. Puedes seguir trabajando en los demás proyectos.
+
+Conserva el catálogo y los archivos. Antes de restaurar una copia verificada, cierra el host y comprueba qué cambios posteriores contiene la carpeta. La reconciliación requiere el recibo original y la aprobación correspondiente. Una exportación portable omite los intentos de aplicación. Si falla el acceso a SQLite o el registro de la incidencia, el host comunica el error de almacenamiento.
+
+**Cierre del proceso.** Tras recoger al trabajador, el host fija el tiempo consumido. En una transacción guarda el último cargo de cuota, el tiempo, las evidencias y el resultado del ciclo, o la espera por límite del proveedor. Si ya hubo cancelación, liquida el consumo y conserva el evento de cancelación. Ante un error de SQLite, reintenta la escritura hasta tres veces con esperas de 100, 250 y 500 ms. Durante esas esperas libera el bloqueo del catálogo y comprueba de nuevo que se trata de la misma ejecución antes de escribir.
+
+Si se agotan los reintentos, intenta registrar el ciclo como fallido. Si tampoco puede guardar ese estado, el host avisa por la salida de errores. Recupera el acceso al catálogo y reinicia el host. Consulta el estado del objetivo y de la instancia antes de actuar. Una llamada incierta conserva su reserva y requiere [reconciliación de la instancia](CUOTAS.md). El reintento de almacenamiento nunca lanza un agente.
+
 <a id="reconciliacion"></a>
 ### D-024.2 · Resolver un intento incierto
 

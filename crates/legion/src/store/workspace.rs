@@ -80,6 +80,7 @@ pub struct GoalStatus {
     pub approved: bool,
     pub applying: bool,
     pub uncertain: bool,
+    pub receipt_unavailable: bool,
 }
 
 #[derive(Debug)]
@@ -197,7 +198,9 @@ impl Store {
         let sql = "SELECT g.state,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),
             CASE WHEN g.state='paused' AND c.phase='quota' THEN q.wake END,
             c.phase,i.goal IS NOT NULL,i.expected IS NOT NULL,
-            i.expected IS NOT NULL AND COALESCE((SELECT detail FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)='operation_uncertain',0),
+            CASE WHEN i.expected IS NOT NULL THEN
+                (SELECT CASE WHEN detail IN ('operation_uncertain','receipt_unavailable') THEN detail END
+                 FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1) END,
             l.uuid,l.thread,g.kind,g.objective,
             (SELECT COUNT(*) FROM events WHERE goal=g.id),COALESCE(q.calls,0),
             CASE WHEN json_valid(c.payload) THEN json_array_length(c.payload,'$.completed')
@@ -217,6 +220,7 @@ impl Store {
                     team,
                     metered,
                 } = description(&kind, row.get(10)?);
+                let incident: Option<String> = row.get(6)?;
                 Ok(GoalStatus {
                     state: State::from_db(row.get(0)?)?,
                     last_seq: row.get(1)?,
@@ -224,7 +228,8 @@ impl Store {
                     phase: row.get(3)?,
                     approved: row.get(4)?,
                     applying: row.get(5)?,
-                    uncertain: row.get(6)?,
+                    uncertain: incident.is_some(),
+                    receipt_unavailable: incident.as_deref() == Some("receipt_unavailable"),
                     uuid: uuid(row, 7)?,
                     thread: thread(row, 8)?,
                     kind,

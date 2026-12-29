@@ -8,6 +8,15 @@ use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
+/// Final charge retained by the host until the corresponding write commits.
+pub struct CycleCharge {
+    pub binding: Uuid,
+    pub pool: Pool,
+    pub key: String,
+    pub cost: u16,
+    pub admission: Box<Admission>,
+}
+
 pub struct Wait {
     pub project: Uuid,
     pub goal: i64,
@@ -29,12 +38,16 @@ impl Store {
     }
     pub fn throttle_profile(&mut self, profile: Uuid, until: u64) -> Result<()> {
         let tx = self.db.transaction()?;
+        Self::throttle_in(&tx, profile, until)?;
+        tx.commit()?;
+        Ok(())
+    }
+    fn throttle_in(tx: &rusqlite::Transaction<'_>, profile: Uuid, until: u64) -> Result<()> {
         tx.execute("INSERT INTO quota_cooldown VALUES(?,?) ON CONFLICT(profile) DO UPDATE SET until_utc=max(until_utc,excluded.until_utc)",params![profile.to_string(),until])?;
         tx.execute(
             "UPDATE usage_cache SET failed=1 WHERE profile=?",
             [profile.to_string()],
         )?;
-        tx.commit()?;
         Ok(())
     }
     pub fn quota_control(&mut self, id: i64, pause: bool) -> Result<bool> {
@@ -85,6 +98,28 @@ impl Store {
     ) -> Result<()> {
         self.cycle_label(id, State::Running)?;
         let tx = self.db.transaction()?;
+        Self::quota_wait_in(
+            &tx,
+            &self.project,
+            id,
+            (binding, admission),
+            wake,
+            reason,
+            throttled,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn quota_wait_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        id: i64,
+        (binding, admission): (Uuid, &Admission),
+        wake: Option<u64>,
+        reason: &str,
+        throttled: bool,
+    ) -> Result<()> {
         let human=tx.prepare("SELECT 1 FROM cycle_checkpoints WHERE goal=? AND (phase='requested' OR phase GLOB '*_requested')")?.exists([id])?;
         tx.execute("INSERT OR IGNORE INTO quota_schedule(goal) VALUES(?)", [id])?;
         let retry: bool =
@@ -115,9 +150,7 @@ impl Store {
             "INSERT OR REPLACE INTO cycle_checkpoints(goal,phase) VALUES(?,?)",
             params![id, phase],
         )?;
-        transitions::transition(&tx, &self.project, id, State::Running, State::Paused, &msg)?;
-        tx.commit()?;
-        Ok(())
+        transitions::transition(tx, project, id, State::Running, State::Paused, &msg)
     }
     pub fn quota_defer(&mut self, id: i64, next: Option<u64>, reason: &str) -> Result<()> {
         self.cycle_label(id, State::Paused)?;
@@ -257,6 +290,97 @@ impl Store {
         }
         Ok(Some(decision))
     }
+    /// The process has exited. Only retry this transaction, never the worker.
+    /// The active generation is checked by the owner under the catalog lock.
+    pub fn close_worker(
+        &mut self,
+        id: i64,
+        elapsed_ms: u64,
+        result: &Result<(String, Vec<crate::Edge>)>,
+        charge: Option<&CycleCharge>,
+        cancelled: bool,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let state = if cancelled {
+            State::Cancelled
+        } else {
+            State::Running
+        };
+        ensure!(
+            tx.execute(
+                "UPDATE cycle_time SET charged_ms=? WHERE goal=? AND EXISTS
+            (SELECT 1 FROM goals WHERE id=? AND project=? AND kind='cycle' AND state=?)",
+                params![elapsed_ms, id, id, self.project, state.name()]
+            )? == 1,
+            CycleError::NotActive
+        );
+        if let Some(c) = charge {
+            let now = unix_time()?;
+            quota::apply_in(
+                &tx,
+                &c.pool,
+                now,
+                Action::Finish {
+                    key: c.key.clone(),
+                    actual: c.cost,
+                },
+            )?;
+            if !cancelled
+                && let Err(e) = result
+                && let Some(limit) = e.downcast_ref::<crate::cycle::Throttle>()
+            {
+                let wake = limit
+                    .0
+                    .and_then(|s| now.checked_add(s.max(1)))
+                    .filter(|t| *t <= i64::MAX as u64);
+                Self::throttle_in(&tx, c.pool.account.parse()?, wake.unwrap_or(now + 60))?;
+                let reason = if wake.is_some() {
+                    "429 · Retry-After"
+                } else {
+                    "límite sin plazo confirmado"
+                };
+                Self::quota_wait_in(
+                    &tx,
+                    &self.project,
+                    id,
+                    (c.binding, &c.admission),
+                    wake,
+                    reason,
+                    true,
+                )?;
+                tx.commit()?;
+                return Ok(());
+            }
+        }
+        // Cancellation already recorded its terminal event under the same owner.
+        if !cancelled {
+            match result {
+                Ok((detail, edges)) => Self::finish_in(
+                    &tx,
+                    &self.project,
+                    id,
+                    "cycle",
+                    State::Review,
+                    detail,
+                    edges,
+                )?,
+                Err(error) => Self::finish_in(
+                    &tx,
+                    &self.project,
+                    id,
+                    "cycle",
+                    State::Failed,
+                    &format!("{error:#}"),
+                    &[],
+                )?,
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn settle_call(&mut self, pool: &Pool, key: String, cost: u16) -> Result<()> {
         quota::apply(
             &mut self.db,

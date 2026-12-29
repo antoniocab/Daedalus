@@ -279,3 +279,45 @@ fn every_pause_has_a_distinct_route_and_only_scheduled_work_has_a_date() -> anyh
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "Unix sockets and an isolated pre-seeded catalog"]
+fn damaged_receipt_is_unavailable_without_blocking_a_second_project() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir_in("/tmp")?;
+    let db = dir.path().join("legion.sqlite3");
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let mut store = Store::open(&db, a.path())?;
+    let id = store.claim_host_cycle(&label("damaged"), "damaged")?.0.id;
+    store.finish_host_cycle(id, Ok(("{".into(), vec![])))?;
+    let token = legion::patch::token(id, "{", &store.approval_salt()?)?;
+    drop(store);
+    // Closed profile only. The token matches, but the JSON is incomplete.
+    rusqlite::Connection::open(&db)?.execute(
+        "INSERT INTO cycle_intents(goal,token,expected) VALUES(?,?,?)",
+        rusqlite::params![id, token, "a".repeat(64)],
+    )?;
+    let mut h = launch_at(dir);
+    let mut cursor = None;
+    for round in 0..2 {
+        let mut c = client(&h);
+        let q = open(&mut c, b.path());
+        let reply =
+            c.call(json!({"op":"goal_add","project":q,"key":Uuid::new_v4(),"objective":"healthy"}));
+        assert_eq!(reply["state"], "queued", "{reply}");
+        let p = open(&mut c, a.path());
+        let status = fresh(&h, &p, id);
+        assert_eq!(status["waiting"], "uncertain");
+        assert_eq!(status["view"]["phase"], "unavailable");
+        assert_eq!(status["view"]["actions"], json!([]));
+        assert_eq!(status["view"]["authorized"], json!([]));
+        let seq = status["last_seq"].as_i64().unwrap();
+        assert_eq!(*cursor.get_or_insert(seq), seq);
+        assert_eq!(c.call(query(&q, id))["code"], "unknown_task");
+        drop(c);
+        if round == 0 {
+            h.restart();
+        }
+    }
+    Ok(())
+}

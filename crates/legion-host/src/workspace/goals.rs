@@ -132,6 +132,7 @@ fn phase(s: &GoalStatus, scheduler: bool) -> (P, Option<W>, Vec<A>) {
             (stage, None, actions)
         }
         State::Review if s.kind != "cycle" => (P::Unavailable, None, vec![]),
+        State::Review if s.receipt_unavailable => (P::Unavailable, Some(W::Uncertain), vec![]),
         State::Review if s.uncertain => (
             P::Reconcile,
             Some(W::Uncertain),

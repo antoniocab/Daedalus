@@ -875,8 +875,14 @@ Con `--recall`, Legion fija la huella de la selección incluso si se obtuvo una 
 
 #### D-024.20 · Recuperación independiente y cierre de procesos · P1
 
-- [ ] Aislar una incidencia local de un fallo general de SQLite. Un recibo dañado en A debe permitir arrancar y operar en B sin repetir trabajo incierto.
-- [ ] Simular un fallo transitorio al cerrar una ejecución. Reconciliar proceso, estado, evento y reservas sin actividad fantasma ni doble ejecución.
+- [x] Aislar una incidencia local de un fallo general de SQLite. Un recibo dañado en A debe permitir arrancar y operar en B sin repetir trabajo incierto.
+- [x] Simular un fallo transitorio al cerrar una ejecución. Reconciliar proceso, estado, evento y reservas sin actividad fantasma ni doble ejecución.
+
+**[Recuperación y cierre](piloto/IPC.md#recuperacion-independiente).** Si el recibo de una aplicación pendiente falta, es ilegible o ya no coincide con la aprobación, el host mantiene el intento bloqueado y registra `receipt_unavailable` una sola vez. Otros proyectos siguen operativos. Los fallos de SQLite durante la recuperación se propagan.
+
+Cuando termina el proceso, el host guarda el tiempo, el último cargo, el resultado y sus eventos en una transacción. Los reintentos de cierre reutilizan el resultado local. Una cancelación durante la espera prevalece. Si el host cae entre intentos, el envío incierto queda bloqueado hasta la intervención del usuario.
+
+**Validación local.** En macOS arm64 pasaron 327 pruebas, incluidas 100 de contrato. Dos reinicios conservaron el bloqueo del recibo dañado en A y permitieron crear objetivos en B. Al abortar la escritura del evento de revisión se revirtió también la liquidación de cuota. La recuperación produjo una sola revisión. Al interrumpir el host durante el reintento de escritura y presentar la misma clave tras dos arranques, se conservaron las tres llamadas originales y un único evento de pausa.
 
 #### D-024.21 · Chat, borradores, errores e instancias · P1
 

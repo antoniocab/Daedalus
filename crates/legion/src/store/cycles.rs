@@ -724,8 +724,7 @@ impl Store {
                 let reason = "Host interrumpido. No se repite la ejecución";
                 self.finish_host_cycle(id, Err(anyhow::anyhow!(reason)))?;
             } else {
-                let observed = self.patch_intent(id)?.inspect().ok();
-                self.recover_attempt(id, observed)?;
+                self.recover_patch(id)?;
             }
         }
         Ok(())
@@ -960,6 +959,70 @@ mod tests {
             assert_eq!(events.iter().filter(|e| e.state == "failed").count(), 1);
             assert!(events.last().unwrap().detail.contains("incierta"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_isolates_a_damaged_receipt_and_keeps_other_projects_live() -> Result<()> {
+        for damage in ["{", "valid_but_changed"] {
+            let a = tempfile::tempdir()?;
+            let b = tempfile::tempdir()?;
+            let (mut store, id, token, mut receipt) = approved(a.path())?;
+            let checked = store.pending_patch(id, &token)?.check()?;
+            store.claim_patch(checked)?;
+            let project_a = store.project_id().parse()?;
+            let project_b = store.register_project(b.path())?;
+            assert!(store.select_project(project_b)?);
+            let other = store.claim_host_cycle("test", "interrupted")?.0.id;
+            receipt.task = "changed".into();
+            let bad = if damage == "{" {
+                damage.into()
+            } else {
+                serde_json::to_string(&receipt)?
+            };
+            store.db.execute("UPDATE events SET detail=? WHERE goal=? AND seq=(SELECT MIN(seq) FROM events WHERE goal=? AND state='review')",params![bad,id,id])?;
+            drop(store);
+            for _ in 0..2 {
+                let mut s = Store::open_catalog(&a.path().join("db"))?;
+                assert!(s.select_project(project_b)?);
+                s.recover_host_cycles()?;
+                assert_eq!(s.project_id(), project_b.to_string());
+                assert_eq!(s.goal_status(other)?.state, State::Failed);
+                s.add("still works", None)?;
+                assert!(s.select_project(project_a)?);
+                let status = s.goal_status(id)?;
+                assert!(status.uncertain && status.applying);
+                assert!(s.patch_intent(id).is_err());
+                assert!(s.apply_receipt(id, &token).is_err());
+                assert_eq!(
+                    s.history(id)?
+                        .iter()
+                        .filter(|e| e.detail == "receipt_unavailable")
+                        .count(),
+                    1
+                );
+                assert_eq!(fs::read_to_string(a.path().join("a.py"))?, "a=1\n");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_propagates_database_failure_and_preserves_intent() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let (mut store, id, token, _) = approved(d.path())?;
+        let checked = store.pending_patch(id, &token)?.check()?;
+        store.claim_patch(checked)?;
+        store.db.execute_batch(
+            "CREATE TEMP TRIGGER fail_event BEFORE INSERT ON events
+            BEGIN SELECT RAISE(ABORT,'storage unavailable'); END;",
+        )?;
+        let error = store.recover_host_cycles().unwrap_err();
+        assert!(error.is::<rusqlite::Error>());
+        assert!(store.goal_status(id)?.applying);
+        store.db.execute_batch("DROP TRIGGER fail_event")?;
+        store.recover_host_cycles()?;
+        assert!(!store.goal_status(id)?.applying);
         Ok(())
     }
 

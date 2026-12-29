@@ -89,8 +89,12 @@ impl Clock {
         self.group_started.set(start.then(Instant::now));
     }
 
+    pub fn charge(&self) -> u64 {
+        self.elapsed().min(self.limit)
+    }
+
     pub fn settle(&self, store: &mut Store, id: i64) -> Result<()> {
-        store.set_cycle_charge(id, self.elapsed().min(self.limit))
+        store.set_cycle_charge(id, self.charge())
     }
 }
 

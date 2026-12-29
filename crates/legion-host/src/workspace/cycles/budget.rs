@@ -5,7 +5,7 @@ use anyhow::Context;
 use legion::{
     Binding, Wait,
     cycle::Admission,
-    quota::{Decision, Instance, Policy, Pool, Priority, Request, Window},
+    quota::{Decision, Instance, Policy, Priority, Request, Window},
 };
 use legion_protocol::{
     providers::Probe,
@@ -13,39 +13,7 @@ use legion_protocol::{
 };
 use legion_runtime::usage::{now, read};
 
-pub(super) struct Charge {
-    binding: Uuid,
-    pool: Pool,
-    key: String,
-    cost: u16,
-    admission: Box<Admission>,
-}
-impl Charge {
-    pub fn finish(self, store: &mut Store) -> Result<()> {
-        store.settle_call(&self.pool, self.key, self.cost)
-    }
-    pub fn throttle(self, store: &mut Store, id: i64, delay: Option<u64>) -> Result<()> {
-        // A precisely timed rejection permits one retry. Ambiguous failures
-        // remain held, and the previous charge is never blindly refunded.
-        let wake = delay
-            .and_then(|s| now().ok()?.checked_add(s.max(1)))
-            .filter(|t| *t <= i64::MAX as u64);
-        store.settle_call(&self.pool, self.key, self.cost)?;
-        store.throttle_profile(self.pool.account.parse()?, wake.unwrap_or(now()? + 60))?;
-        store.quota_wait(
-            id,
-            self.binding,
-            &self.admission,
-            wake,
-            if wake.is_some() {
-                "429 · Retry-After"
-            } else {
-                "límite sin plazo confirmado"
-            },
-            true,
-        )
-    }
-}
+pub(super) use legion::CycleCharge as Charge;
 enum Outcome {
     Paused,
     Allow(Charge),

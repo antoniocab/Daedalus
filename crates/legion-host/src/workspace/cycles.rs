@@ -494,6 +494,69 @@ impl Workspace {
             Ok(goal_reply(project, goal, !created))
         })
     }
+    fn close_cycle(
+        &self,
+        project: Uuid,
+        id: i64,
+        flag: &Arc<AtomicBool>,
+        elapsed_ms: u64,
+        charge: Option<&budget::Charge>,
+        result: &Result<(String, Vec<legion::Edge>)>,
+    ) {
+        let commit = |outcome: &Result<_>| {
+            self.project_store(project, |store| {
+                let mut active = self.active.lock().map_err(|_| ErrorCode::StorageError)?;
+                if active
+                    .get(&(project, id))
+                    .is_none_or(|current| !Arc::ptr_eq(current, flag))
+                {
+                    // A pause already retired this generation.
+                    return Ok(());
+                }
+                store.close_worker(
+                    id,
+                    elapsed_ms,
+                    outcome,
+                    charge,
+                    flag.load(Ordering::Acquire),
+                )?;
+                active.remove(&(project, id));
+                Ok(())
+            })
+        };
+        // Release both locks while backing off. Cancellation or an intervening
+        // new generation takes precedence over a delayed completion.
+        for delay in [0, 100, 250, 500] {
+            if delay != 0 {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            match commit(result) {
+                Ok(()) => return,
+                Err(error) if error.is::<rusqlite::Error>() => {
+                    if delay == 0 {
+                        eprintln!("Reintentando cierre del ciclo #{id}");
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        // A broken receipt or evidence write must not leave a phantom worker.
+        // Never reconstruct a successful review from a partial commit.
+        let failed = Err(anyhow::anyhow!(
+            "No se pudo persistir el resultado. No se repite la ejecución"
+        ));
+        if commit(&failed).is_err() {
+            if let Ok(mut active) = self.active.lock()
+                && active
+                    .get(&(project, id))
+                    .is_some_and(|current| Arc::ptr_eq(current, flag))
+            {
+                active.remove(&(project, id));
+            }
+            eprintln!("Cierre pendiente de recuperación al reiniciar el host · ciclo #{id}");
+        }
+    }
+
     fn launch(
         self: &Arc<Self>,
         store: &mut Store,
@@ -576,9 +639,10 @@ impl Workspace {
                                 // Duplicate patches stall before admission. A pending
                                 // charge at this boundary belongs to a completed call.
                                 | Barrier::Goal(GoalBoundary::Stalled)
-                        ) && let Some(previous) = charge.take()
+                        ) && let Some(previous) = &charge
                         {
-                            previous.finish(store)?;
+                            store.settle_call(&previous.pool, previous.key.clone(), previous.cost)?;
+                            charge = None;
                         }
                         let pause = match point {
                             Barrier::Admission(a) => {
@@ -654,40 +718,9 @@ impl Workspace {
                     })
                 },
             );
-            if owner
-                .with_store(|store| {
-                    select(store, project)?;
-                    {
-                        let mut active =
-                            owner.active.lock().map_err(|_| ErrorCode::StorageError)?;
-                        if active
-                            .get(&(project, id))
-                            .is_none_or(|current| !Arc::ptr_eq(current, &flag))
-                        {
-                            return Ok(());
-                        }
-                        active.remove(&(project, id));
-                    }
-                    if let Some(active) = charge.take() {
-                        if !flag.load(Ordering::Acquire)
-                            && let Err(error) = &result
-                            && let Some(limit) = error.downcast_ref::<legion::cycle::Throttle>()
-                        {
-                            clock.settle(store, id)?;
-                            return active.throttle(store, id, limit.0);
-                        }
-                        active.finish(store)?;
-                    }
-                    if !flag.load(Ordering::Acquire) {
-                        clock.settle(store, id)?;
-                        store.finish_host_cycle(id, result)?;
-                    }
-                    Ok(())
-                })
-                .is_err()
-            {
-                eprintln!("No se pudo cerrar el ciclo #{id}");
-            }
+            // The supervisor reaped the process. Freeze the clock before any
+            // storage backoff and retain the result until the commit succeeds.
+            owner.close_cycle(project, id, &flag, clock.charge(), charge.as_ref(), &result);
         });
         if let Err(e) = spawn {
             self.active

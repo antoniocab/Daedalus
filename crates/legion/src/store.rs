@@ -8,7 +8,7 @@ mod schedule;
 mod usage;
 pub use cycles::CycleError;
 pub use instances::Binding;
-pub use schedule::Wait;
+pub use schedule::{CycleCharge, Wait};
 mod portable;
 mod relay;
 mod transitions;
@@ -429,20 +429,33 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::finish_in(&tx, &self.project, id, kind, state, detail, edges)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn finish_in(
+        tx: &rusqlite::Transaction<'_>,
+        project: &str,
+        id: i64,
+        kind: &str,
+        state: State,
+        detail: &str,
+        edges: &[Edge],
+    ) -> Result<()> {
         for e in edges {
             tx.execute(
                 "INSERT OR IGNORE INTO evidence(goal,source,relation,target) VALUES(?,?,?,?)",
                 params![id, e.source, e.relation, e.target],
             )?;
         }
-        transitions::transition(&tx, &self.project, id, State::Running, state, detail)?;
+        transitions::transition(tx, project, id, State::Running, state, detail)?;
         if kind == "cycle" && state == State::Review {
             tx.execute("DELETE FROM cycle_checkpoints WHERE goal=?", [id])?;
         }
         if kind == "cycle" && state == State::Failed {
-            graph::index_failures(&tx, Some(id))?;
+            graph::index_failures(tx, Some(id))?;
         }
-        tx.commit()?;
         Ok(())
     }
 
