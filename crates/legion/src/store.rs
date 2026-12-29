@@ -20,7 +20,8 @@ pub use portable::ProjectData;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
-pub use workspace::GoalError;
+use uuid::Uuid;
+pub use workspace::{GoalError, GoalStatus};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -133,10 +134,10 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=10).contains(&version),
+            (0..=11).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
-        if (1..10).contains(&version) && path != Path::new(":memory:") {
+        if (1..11).contains(&version) && path != Path::new(":memory:") {
             portable::safety_copy(path, version)?;
         }
         if version == 0 {
@@ -209,6 +210,26 @@ impl Store {
                 "Referencias rotas al migrar proyectos"
             );
         }
+        if version < 11 {
+            tx.execute_batch(include_str!("../migrations/011.sql"))?;
+            let mut rows = tx.prepare(
+                "SELECT id,project FROM goals WHERE id NOT IN (SELECT goal FROM goal_links)",
+            )?;
+            let mut insert =
+                tx.prepare("INSERT INTO goal_links(goal,project,uuid) VALUES(?,?,?)")?;
+            let mut cursor = rows.query([])?;
+            while let Some(row) = cursor.next()? {
+                insert.execute(params![
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    Uuid::new_v4().to_string()
+                ])?;
+            }
+            ensure!(
+                !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                "Referencias rotas al migrar objetivos"
+            );
+        }
         // Keep the migration even when the checkout still needs confirmation.
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -225,16 +246,16 @@ impl Store {
 
     pub fn list(&self) -> Result<Vec<Goal>> {
         self.cycle_root()?;
-        let mut query = self
-            .db
-            .prepare("SELECT id, objective, state FROM goals WHERE project=? ORDER BY id DESC")?;
+        let mut query = self.db.prepare(
+            "SELECT id, objective, state, kind FROM goals WHERE project=? ORDER BY id DESC",
+        )?;
         Ok(query
-            .query_map([&self.project], read_goal)?
+            .query_map([&self.project], workspace::public_goal)?
             .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn add(&mut self, objective: &str, key: Option<&str>) -> Result<Goal> {
-        self.create(objective, key, "manual", State::Queued)
+        self.create(objective, key, "manual", State::Queued, None)
             .map(|(g, _)| g)
     }
 
@@ -244,6 +265,7 @@ impl Store {
         key: Option<&str>,
         kind: &str,
         state: State,
+        thread: Option<Uuid>,
     ) -> Result<(Goal, bool)> {
         self.cycle_root()?;
         let objective = objective.trim();
@@ -253,10 +275,25 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let thread = thread.map(|v| v.to_string());
+        if let Some(ref t) = thread {
+            ensure!(
+                tx.prepare("SELECT 1 FROM chat_sessions WHERE project=? AND id=?")?
+                    .exists(params![self.project, t])?,
+                GoalError::UnknownThread
+            );
+        }
         if let Some(k) = key {
             let existing=tx.query_row("SELECT id, objective, state FROM goals WHERE project=? AND kind=? AND request_key=?",params![self.project,kind,k],read_goal).optional()?;
             if let Some(g) = existing {
-                ensure!(g.objective == objective, GoalError::Conflict);
+                let linked: Option<String> =
+                    tx.query_row("SELECT thread FROM goal_links WHERE goal=?", [g.id], |r| {
+                        r.get(0)
+                    })?;
+                ensure!(
+                    g.objective == objective && linked == thread,
+                    GoalError::Conflict
+                );
                 return Ok((g, false));
             }
         }
@@ -266,6 +303,10 @@ impl Store {
         )?;
         ensure!(inserted == 1, "No se creó el objetivo");
         let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO goal_links(project,goal,uuid,thread) VALUES(?,?,?,?)",
+            params![self.project, id, Uuid::new_v4().to_string(), thread],
+        )?;
         transitions::record(&tx, &self.project, id, state, "Alta")?;
         tx.commit()?;
         Ok((
@@ -356,7 +397,7 @@ impl Store {
     where
         F: FnOnce(&dyn Fn(&str) -> Result<()>) -> Result<(String, Vec<Edge>)>,
     {
-        let (mut g, claimed) = self.create(objective, key, kind, State::Running)?;
+        let (mut g, claimed) = self.create(objective, key, kind, State::Running, None)?;
         if !claimed {
             return Ok((g, false));
         }

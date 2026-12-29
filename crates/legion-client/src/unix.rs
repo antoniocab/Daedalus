@@ -552,6 +552,55 @@ impl Live {
         }
     }
 
+    /// Read one snapshot and finish only its immutable objective. A chunk from
+    /// another project, goal, version of the catalog or cursor is never joined.
+    pub fn goal_status(&mut self, goal: i64) -> Result<Reply> {
+        use legion_protocol::ErrorCode;
+        let project = self.project;
+        let mut reply = self.call(Command::GoalStatus { project, goal })?;
+        let Reply::GoalStatus {
+            project: owner,
+            goal: id,
+            view: Some(ref mut view),
+            ..
+        } = reply
+        else {
+            return Err(ErrorCode::IncompatibleVersion.into());
+        };
+        ensure!(owner == project && goal == id, ErrorCode::UnknownTask);
+        while let Some(offset) = view.next {
+            ensure!(
+                offset == view.objective.len() && offset > 0,
+                ErrorCode::InvalidCursor
+            );
+            let uuid = view.uuid;
+            let Reply::GoalText {
+                project: p,
+                goal: g,
+                uuid: u,
+                offset: start,
+                chunk,
+                next,
+            } = self.call(Command::GoalText {
+                project,
+                goal,
+                uuid,
+                offset,
+            })?
+            else {
+                return Err(ErrorCode::InvalidRequest.into());
+            };
+            ensure!((p, g, u) == (project, goal, uuid), ErrorCode::UnknownTask);
+            ensure!(
+                start == offset && !chunk.is_empty(),
+                ErrorCode::InvalidCursor
+            );
+            view.objective.push_str(&chunk);
+            view.next = next;
+        }
+        Ok(reply)
+    }
+
     pub fn call(&mut self, command: Command) -> Result<Reply> {
         // A transport failure may leave a partial frame or a late reply.
         // Return the socket to the session only after a complete exchange.

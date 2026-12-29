@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
+    /// Local origin only. The host strips this before preparing worker input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub autonomous: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

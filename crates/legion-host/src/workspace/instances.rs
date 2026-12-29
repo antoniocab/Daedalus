@@ -222,6 +222,7 @@ fn slow_probe_leaves_other_project_responsive() -> Result<()> {
         waiting.recv_timeout(Duration::from_secs(3)).unwrap();
         let start = Instant::now();
         let result = host.handle(legion_protocol::Command::GoalCreate {
+            thread: None,
             project: q,
             key: "b".into(),
             objective: "B".into(),

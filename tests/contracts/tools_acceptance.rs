@@ -177,6 +177,7 @@ fn check_storage(profile: &Path) {
             "facts_search_data",
             "facts_search_docsize",
             "facts_search_idx",
+            "goal_links",
             "goals",
             "project_settings",
             "projects",
@@ -189,6 +190,27 @@ fn check_storage(profile: &Path) {
             "runtime_profiles",
             "usage_cache"
         ]
+    );
+    // Only the two local IDs and the portable goal/thread references belong
+    // here. No duplicate prompts, provider settings, permissions or receipts.
+    let mut links = db
+        .prepare("SELECT * FROM goal_links ORDER BY goal")
+        .unwrap();
+    assert_eq!(links.column_names(), ["goal", "project", "uuid", "thread"]);
+    let mut rows = links.query([]).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(row) = rows.next().unwrap() {
+        let project = row.get::<_, String>(1).unwrap().parse::<Uuid>().unwrap();
+        let uuid = row.get::<_, String>(2).unwrap().parse::<Uuid>().unwrap();
+        assert!(!project.is_nil() && !uuid.is_nil() && seen.insert(uuid));
+        assert!(row.get::<_, Option<String>>(3).unwrap().is_none());
+    }
+    assert_eq!(seen.len(), 2);
+    assert!(
+        !db.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
     );
     for entry in fs::read_dir(profile).unwrap() {
         let name = entry.unwrap().file_name();

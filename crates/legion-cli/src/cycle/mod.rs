@@ -151,6 +151,7 @@ pub struct Job {
 impl From<Job> for legion_protocol::cycle::Job {
     fn from(job: Job) -> Self {
         Self {
+            thread: None,
             autonomous: job.autonomous,
             quota: job.quota,
             quota_cost: job.quota_cost,

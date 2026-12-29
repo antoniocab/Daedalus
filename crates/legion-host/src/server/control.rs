@@ -125,6 +125,17 @@ impl Control {
         Some(self.status(base))
     }
 
+    /// Reading a goal never renews or consumes the grant.
+    pub fn current(&mut self, project: Uuid, ws: &Workspace) -> Option<Permission> {
+        self.expire(Instant::now());
+        let lease = self.lease.as_ref().filter(|l| l.project == project)?;
+        if ws.authorized_root(&lease.root, project).is_err() {
+            self.terminals.remove(&project);
+            self.clear_lease();
+            return None;
+        }
+        Some(lease.permission)
+    }
     pub fn execute(
         &mut self,
         cmd: Command,

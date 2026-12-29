@@ -844,8 +844,14 @@ El identificador local queda en SQLite. El paquete portable lleva el UUID y la r
 
 #### D-024.17 · Contrato de objetivos, progreso y acciones · P0
 
-- [ ] Permitir que un cliente sin caché recupere UUID, texto completo, hilo, fase, progreso, último cursor, motivo de espera y acciones disponibles de cada objetivo.
-- [ ] Distinguir pausa manual, espera programada por cuota, envío incierto, revisión y cancelación. Reconectar durante cada fase y comprobar que un objetivo cancelado nunca ofrece reintento.
+- [x] Permitir que un cliente sin caché recupere UUID, texto completo, hilo, fase, progreso, último cursor, motivo de espera y acciones disponibles de cada objetivo.
+- [x] Distinguir pausa manual, espera programada por cuota, envío incierto, revisión y cancelación. Reconectar durante cada fase y comprobar que un objetivo cancelado nunca ofrece reintento.
+
+**Contrato v1.** La [ficha de objetivo](piloto/IPC.md#objetivos-recuperables) se recupera mediante `goal_status`. Incluye el tipo de encargo, UUID portable, hilo opcional, fase, programación, progreso y acciones. La sesión distingue las acciones válidas para esa fase de las que tiene autorizadas. El cliente completa el texto por páginas UTF-8 y recupera los eventos posteriores al cursor. Un envío incierto queda bloqueado. Solo el planificador activo puede anunciar la siguiente comprobación de cuota.
+
+**Persistencia.** El esquema 11 guarda el UUID de objetivo y el hilo en la misma transacción que el alta. Las nuevas copias portables conservan los vínculos. La migración asigna UUID a las entradas anteriores y deja sin asignar el hilo de origen desconocido. Los proyectos ya verificados en el esquema 10 conservan su vínculo de carpeta.
+
+**Validación local.** En macOS arm64 pasaron 315 pruebas, incluidas 97 de contrato. El cliente recuperó un objetivo heredado de 8.001 bytes en cuatro fragmentos. Cuatro lectores abrieron 160 conexiones durante 101 transiciones y comprobaron que los estados, eventos, cursores y acciones coincidían. Los cinco pilotos locales incluyeron el diagnóstico Swift y cinco rondas de D-024 con 20.000 hechos sintéticos. Se aplicaron cinco propuestas, se rechazaron cuatro y se canceló una.
 
 #### D-024.18 · Cuotas y memoria al reanudar · P0
 

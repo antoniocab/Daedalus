@@ -12,6 +12,7 @@ pub mod desktop;
 mod error;
 pub mod files;
 pub mod git;
+pub mod goal;
 pub mod instances;
 pub mod project;
 pub mod providers;
@@ -60,6 +61,12 @@ pub enum Command {
     RevokePermission {},
     Background {
         enabled: bool,
+    },
+    GoalText {
+        project: Uuid,
+        goal: i64,
+        uuid: Uuid,
+        offset: usize,
     },
     GoalStatus {
         project: Uuid,
@@ -124,11 +131,15 @@ pub enum Command {
     /// Preserve textual idempotency keys shared with the administrative CLI.
     GoalCreate {
         project: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<Uuid>,
         key: String,
         objective: String,
     },
     GoalAdd {
         project: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<Uuid>,
         key: Uuid,
         objective: String,
     },
@@ -202,6 +213,16 @@ pub enum Reply {
         last_seq: i64,
         waiting: Option<session::WaitReason>,
         retry_at: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        view: Option<Box<goal::View>>,
+    },
+    GoalText {
+        project: Uuid,
+        goal: i64,
+        uuid: Uuid,
+        offset: usize,
+        chunk: String,
+        next: Option<usize>,
     },
     Usage {
         project: Uuid,

@@ -143,6 +143,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-024.16 · [Permissions and reconnection](piloto/IPC.md#sesion-persistente).** The macOS diagnostic client can regain control of the same host and resume chat from its cursor. Each grant covers one project and operation for up to 60 seconds. Reconnecting requires fresh proof from the launcher and discards previous grants. Optional background mode extends idle time to five minutes.
 
+**D-024.17 · [Recovering goals](piloto/IPC.md#objetivos-recuperables).** A new client can recover the full task, goal UUID, source thread when present, progress, event cursor and available actions. The host reports which actions the session can perform. Only an active quota schedule has a next check time. Cancelled goals never offer a retry.
+
 **D-024 · [Engine acceptance on macOS](piloto/d024/RESULTADOS.md).** Two temporary Rust projects ran side by side for 50 rounds with simulated providers. The host applied 50 patches exactly once, rejected 49 and cancelled one task while the other project finished. A separate human-approved run applied A once and left B unchanged after rejection. A [live traffic check](piloto/d024/RESULTADOS.md#trafico-real) sampled one low-effort turn each with Codex and OpenCode Go. Only the external clients showed IP sockets during sampling.
 
 **D-024.6 · [Local Legion acceptance](piloto/d024/README.md).** On macOS arm64, scan the Git history with Gitleaks, then run `bash piloto/d024/accept.sh` from the repository root with dependencies cached. The script checks formatting, Clippy, locked builds, all workspace tests including ignored tests, and four acceptance pilots. It uses temporary projects and simulated agents. Set `LEGION_ROUNDS=50` for the extended run.
@@ -286,7 +288,7 @@ Legion uses SQLite FTS5 to index relationships from runs and decisions you recor
 - `forget ID` removes the relationship from the graph and index. The original run history remains available through `memory RUN_ID`. To correct a decision, remove the old one and record the replacement.
 - Add `--recall "query"` to `cycle run` to share matching historical context with the agents in that cycle. Preview it first with `recall "query"`. Legion selects the context again when the cycle starts. The 2,048-byte limit applies to the memory block. Keep secrets out of the graph.
 
-This build migrates the database to schema 10 and saves a local copy before upgrading versions 1 through 9. Confirm each existing project folder once after migration. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
+The first open saves a local copy before upgrading schemas 1–10 to schema 11. Projects already verified in schema 10 keep their folder bindings. Older catalogs require one confirmation per project. Failed cycles with recognized Clippy diagnostics add the relative Rust file path and lint identifier to the graph. The full diagnostic remains in local history. Keep a pre-migration copy if you need to use older binaries.
 
 To test with synthetic data, build in release mode and run `python3 piloto/aceptacion_d016.py` from the repository root. It uses two temporary projects and measures seven queries per search term, including CLI startup.
 

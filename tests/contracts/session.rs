@@ -1,15 +1,24 @@
 use super::*;
 use std::fs;
 mod dynamic;
+mod goals;
 
 fn launch_desktop() -> Host {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     launch_at(dir)
 }
 fn launch_at(dir: tempfile::TempDir) -> Host {
+    launch_scheduled(dir, None)
+}
+
+fn launch_scheduled(dir: tempfile::TempDir, root: Option<&Path>) -> Host {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_legion-host"));
+    if let Some(path) = root {
+        cmd.arg("--quota-root").arg(path);
+    }
+    let mut child = cmd
         .arg("--profile")
         .arg(dir.path())
         .args(["--issue-desktop", "--cabra-delay-ms", "100"])
@@ -193,10 +202,22 @@ fn real_patch_requires_two_distinct_permissions() -> anyhow::Result<()> {
     let p = open(&mut c, &repo);
     let status = json!({"op":"goal_status","project":p,"goal":goal.id});
     let action = |op: &str| json!({"op":"cycle","project":p,"operation":{"action":op,"goal":goal.id,"token":token}});
-    assert_eq!(c.call(status.clone())["waiting"], "approval");
+    let pending = c.call(status.clone());
+    assert_eq!(pending["waiting"], "approval");
+    assert_eq!(
+        pending["view"]["actions"],
+        json!(["cycle.show", "cycle.approve", "cycle.reject"])
+    );
+    assert_eq!(pending["view"]["authorized"], json!(["cycle.show"]));
     c.call(request(&p, "approve"));
     assert_eq!(c.call(action("approve"))["type"], "accepted");
-    assert_eq!(c.call(status.clone())["waiting"], "application");
+    let approved = c.call(status.clone());
+    assert_eq!(approved["waiting"], "application");
+    assert_eq!(
+        approved["view"]["actions"],
+        json!(["cycle.show", "cycle.apply", "cycle.reject"])
+    );
+    assert_eq!(goals::fresh(&h, &p, goal.id)["view"], approved["view"]);
     denied(&mut c, action("apply"));
     c.call(request(&p, "apply"));
     c.call(json!({"op":"revoke_permission"}));
@@ -265,7 +286,13 @@ fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> an
     let apply =
         || json!({"op":"cycle","project":p,"operation":{"action":"apply","goal":b,"token":key}});
     let status = || json!({"op":"goal_status","project":p,"goal":a});
-    assert_eq!(c.call(status())["waiting"], "uncertain");
+    let uncertain = c.call(status());
+    assert_eq!(uncertain["waiting"], "uncertain");
+    assert_eq!(uncertain["view"]["phase"], "reconcile");
+    assert_eq!(
+        uncertain["view"]["authorized"],
+        json!(["cycle.show", "cycle.reconcile"])
+    );
     c.call(request(&p, "apply"));
     assert_eq!(c.call(apply())["code"], "operation_uncertain");
     let info = c.call(preview());

@@ -82,6 +82,10 @@ pub struct ProjectData {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default)]
+    uuid: Option<Uuid>,
+    #[serde(default)]
+    thread: Option<Uuid>,
     id: i64,
     kind: String,
     key: Option<String>,
@@ -154,7 +158,8 @@ impl Store {
             view.project = project.clone();
             view.cycle_root()?;
             let mut query = view.db.prepare(
-                "SELECT id,kind,request_key,objective,state FROM goals WHERE project=? ORDER BY id",
+                "SELECT g.id,g.kind,g.request_key,g.objective,g.state,l.uuid,l.thread
+                 FROM goals g LEFT JOIN goal_links l ON l.goal=g.id WHERE g.project=? ORDER BY g.id",
             )?;
             let mut goals = query
                 .query_map([&project], |r| {
@@ -164,6 +169,8 @@ impl Store {
                         key: r.get(2)?,
                         objective: r.get(3)?,
                         state: r.get(4)?,
+                        uuid: Some(super::workspace::uuid(r, 5)?),
+                        thread: super::workspace::thread(r, 6)?,
                         events: vec![],
                         evidence: vec![],
                     })
@@ -320,6 +327,12 @@ impl Store {
                 params![id, g.kind, g.key, g.objective, state],
             )?;
             let new = tx.last_insert_rowid();
+            let uuid = g.uuid.unwrap_or_else(Uuid::new_v4);
+            ensure!(!uuid.is_nil(), "UUID de objetivo vacío");
+            tx.execute(
+                "INSERT INTO goal_links(project,goal,uuid,thread) VALUES(?,?,?,?)",
+                params![id, new, uuid.to_string(), g.thread.map(|v| v.to_string())],
+            )?;
             ensure!(ids.insert(g.id, new).is_none(), "Objetivo repetido");
             for (s, text, created) in &g.events {
                 tx.execute(

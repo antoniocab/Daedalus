@@ -101,9 +101,18 @@ fn list_goals(client: &mut Live, project: uuid::Uuid) -> Result<Vec<serde_json::
                     "Los identificadores de objetivo no son estrictamente crecientes"
                 );
                 if truncated {
-                    eprintln!("Advertencia: respuesta truncada");
+                    let Reply::GoalStatus {
+                        view: Some(view),
+                        state,
+                        ..
+                    } = client.goal_status(goal)?
+                    else {
+                        bail!("Respuesta de objetivo incompleta");
+                    };
+                    goals.push(goal_json(goal, &view.objective, &state));
+                } else {
+                    goals.push(goal_json(goal, &objective, &state));
                 }
-                goals.push(goal_json(goal, &objective, &state));
                 after = goal;
             }
             _ => bail!("Respuesta inesperada del servidor"),
@@ -172,6 +181,7 @@ pub(super) fn run(client: &mut Live, action: Action) -> Result<()> {
             GoalCmd::Add { objective, key } => {
                 let key = key.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                 let reply = client.call(Command::GoalCreate {
+                    thread: None,
                     project,
                     key,
                     objective,

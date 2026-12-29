@@ -309,11 +309,18 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     let settings =
         json!({"op":"settings","project":p,"operation":{"action":"set_mode","value":mode}});
     assert_eq!(c.call(settings)["type"], "saved");
-    let run = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"run","job":{"key":"dynamic","task":"Corrige el valor","files":["src/lib.rs"],"context":[],"attempts":1,"coordinator_model":"opencode/test-free","worker_model":"gpt-6-luna"}}});
+    let origin = c.call(streaming::chat(
+        p,
+        json!({"action":"create","title":"cycle origin"}),
+    ))["thread"]
+        .clone();
+    assert!(origin.is_string());
+    let run = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"run","job":{"thread":origin,"key":"dynamic","task":"Corrige el valor","files":["src/lib.rs"],"context":[],"attempts":1,"coordinator_model":"opencode/test-free","worker_model":"gpt-6-luna"}}});
     denied(c, run(p));
     authorize(c, p, "run");
     denied(c, run(q));
     let accepted = c.call(run(p));
+    assert_eq!(accepted["objective"], "Corrige el valor");
     let goal = accepted["goal"]
         .as_i64()
         .unwrap_or_else(|| panic!("{accepted}"));
@@ -322,6 +329,8 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
         let current = c.call(check.clone());
+        assert_eq!(current["view"]["thread"], origin);
+        assert_eq!(current["view"]["objective"], "Corrige el valor");
         if current["state"] == "review" {
             break;
         }
@@ -334,6 +343,14 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     let reject = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"reject","goal":goal}});
     denied(c, reject(p));
     authorize(c, p, "reject");
+    let snapshot = c.call(check.clone());
+    assert_eq!(
+        snapshot["view"]["authorized"],
+        json!(["cycle.show", "cycle.reject"])
+    );
+    let guest = goals::fresh(h, p, goal);
+    assert_eq!(guest["view"]["uuid"], snapshot["view"]["uuid"]);
+    assert_eq!(guest["view"]["authorized"], json!(["cycle.show"]));
     denied(c, reject(q));
     denied(
         c,
@@ -342,6 +359,7 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     assert_eq!(c.call(reject(p))["type"], "accepted");
     denied(c, reject(p));
     assert_eq!(c.call(check)["state"], "rejected");
+    assert_eq!(goals::fresh(h, p, goal)["view"]["actions"], json!([]));
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
 }
 

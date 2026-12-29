@@ -92,6 +92,37 @@ Mientras el host mantenga la reserva, los comandos administrativos que necesiten
 
 Tras compilar el workspace en modo release, ejecuta `python3 piloto/aceptacion_d0172b1.py` para comprobar los dos órdenes de arranque, la exclusión entre perfiles, las rutas alternativas, la recuperación tras una caída y el perfil predeterminado con un directorio personal temporal.
 
+<a id="objetivos-recuperables"></a>
+## D-024.17 · Recuperar objetivos desde un cliente sin caché
+
+Negocia `workspace` y comprueba que el host anuncia `goal.view` y `goal.text`. La respuesta v1 de `goal_status` conserva `project`, `goal`, `state`, `last_seq`, `waiting` y `retry_at`. El objeto adicional `view` tiene la ficha del objetivo. Si el host es antiguo y falta la ficha, evita ofrecer acciones que dependan de ella.
+
+1. Recorre `project_next` desde `after: null` y después `goal_next` desde `after: 0` en cada proyecto. Utiliza el último identificador de cada lista hasta recibir `end`. El orden entre proyectos depende del UUID.
+2. Consulta `goal_status` con el UUID del proyecto y el número local del objetivo. La pareja `project` y `view.uuid` identifica el objetivo tras una restauración. `view.kind` distingue `manual`, `cycle`, `delegation` y `pilot`. `view.thread` es opcional.
+3. Lee `view.objective`. Si `view.next` tiene valor, pide `goal_text` con `project`, `goal`, `uuid` y ese valor en `offset`. Concatena cada `chunk` y sigue su `next` hasta recibir `null`. Los desplazamientos están en bytes UTF-8. Cada fragmento contiene como máximo 2.048 bytes antes del escape JSON. En Rust, `Live::goal_status` reúne el texto y comprueba la identidad de cada respuesta.
+4. Usa `goal_event` con `after: last_seq` para leer novedades. Para reconstruir el historial completo empieza en cero. Los números de secuencia pueden tener saltos. El estado, los contadores de progreso y el cursor se leen juntos. Vuelve a consultar la ficha tras una reconexión, si cambian los permisos o al recibir eventos.
+5. Presenta las acciones que figuran en `view.actions`. El subconjunto `view.authorized` indica las autorizadas en esta sesión al consultar. Cruza las demás con `session_status.requestable` antes de pedir consentimiento. El host valida de nuevo estado, permisos, configuración, base y confirmaciones al ejecutar. Una reconexión nunca debe reenviar la operación perdida por iniciativa del cliente.
+
+### Origen y progreso
+
+Al crear un objetivo, envía el UUID local del hilo en `goal_create.thread`, `goal_add.thread` o `cycle.run` dentro de `job.thread`. El host comprueba el proyecto y guarda el vínculo en la transacción de alta. Una clave reutilizada con otro hilo devuelve `task_conflict`. Eliminar un hilo desvincula sus objetivos y conserva su historial. Los UUID de hilo quedan fuera de la entrada de los trabajadores.
+
+`view.progress.events` cuenta los eventos guardados y `quota_calls` las llamadas contabilizadas por el gestor de cuotas. `completed` y `total` son recuentos de subtareas cuando el punto de control conserva el plan. Si faltan los datos se devuelven como `null`. La ficha omite claves de idempotencia, contexto de proveedores, parches y contenido de los puntos de control.
+
+### Esperas y decisiones
+
+| Fase de la ficha | Comportamiento del cliente |
+|---|---|
+| `queued`, `manual_pause` | Envía las acciones manuales por `goal_change`. |
+| `running`, `planning`, `ready`, `executing`, `diagnosing`, `repairing`, `reviewing` | Consulta el progreso. Si `pause_requested` está activo, espera el siguiente punto de control. |
+| `resume_plan`, `awaiting_coordinator` | El plan permite continuar cuando se cumplen sus requisitos. Una revisión suspendida requiere elegir coordinador. |
+| `quota`, `quota_hold` | Solo muestra cuenta atrás si `scheduled` es verdadero. `retry_at` expresa segundos Unix de la próxima comprobación. Una retención manual requiere intervención. |
+| `dispatch_uncertain`, `stalled` | El envío pudo realizarse o el objetivo dejó de avanzar. Nunca reenvíes automáticamente. |
+| `approval`, `application`, `applying`, `reconcile` | Distingue revisar, aplicar una propuesta aprobada, esperar una escritura y reconciliarla. La confirmación de reconciliación requiere una vista previa reciente. |
+| `applied`, `rejected`, `cancelled`, `failed`, `unavailable` | Sin acciones de ejecución ni cuenta atrás. |
+
+Los identificadores `goal.pause`, `goal.resume` y `goal.cancel` indican variantes de `goal_change`. Los que empiezan por `cycle.` corresponden a operaciones de ciclo. `cycle.reconcile_confirm` representa `reconcile` con confirmación. Para probarlo sin proveedores reales, ejecuta `cargo test --locked -p legion-host --test contracts session:: -- --include-ignored --test-threads=1`.
+
 ## Ciclos de proyecto
 
 Desde D-023.0, el host inicia una copia de su propio ejecutable como trabajador aislado de chat o ciclo. Los dos modos internos usan `legion-runtime`. La CLI de usuario es opcional. Para probar el aislamiento del chat basta con `cargo test --locked -p legion-host --test contracts standalone_chat_without_cli -- --ignored`. La prueba de ciclo usa la CLI como cliente externo y copia el host a una carpeta independiente.
@@ -117,7 +148,7 @@ Para las operaciones de la tabla, pasa una credencial por la entrada estándar d
 
 ### Recuperación y pruebas
 
-El host marca como fallidos los ciclos cuya ejecución quedó interrumpida. Si el mismo encargo vuelve con la misma clave, devuelve el objetivo existente. Si cambian el encargo o su configuración, devuelve `task_conflict`. Para ejecutar de nuevo hace falta una decisión explícita y una clave nueva.
+Al reiniciar, el host conserva los planes recuperables en pausa y bloquea los envíos inciertos. Los ciclos interrumpidos sin punto seguro de continuación quedan fallidos. Si el mismo encargo vuelve con la misma clave, devuelve el objetivo existente. Si cambian el encargo o su configuración, devuelve `task_conflict`. Para ejecutar de nuevo hace falta una decisión explícita y una clave nueva.
 
 La tabla local `cycle_intents` conserva la aprobación y, antes de escribir archivos, la huella esperada. Las exportaciones portables omiten esta tabla. Tras una caída, la primera apertura del catálogo por el host comprueba las aplicaciones pendientes sin repetir el parche.
 

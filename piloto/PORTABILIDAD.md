@@ -18,7 +18,9 @@ CLAVE="$HOME/legion.daedalus-key"
 
 Genera la clave una sola vez. Conserva otra copia de la clave fuera del equipo, separada del paquete y del proyecto, en un almacén seguro. En Unix usa permisos 600. En Windows restringe el acceso mediante permisos de usuario. **Si pierdes la clave, perderás el acceso al paquete.** Una copia en el mismo disco no protege frente a un formateo. Legion confirma la escritura local, no la sincronización de un proveedor externo.
 
-El primer acceso a una base de los esquemas 1 a 9 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 10. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+El primer acceso a una base de los esquemas 1 a 10 deja un archivo `*.pre-vN-UUID.sqlite3` junto a ella antes de migrar al esquema 11. Ambos contienen datos legibles. Para volver a la versión anterior, usa el binario anterior con `--db` sobre un duplicado de esa copia. No reemplaces una base activa.
+
+El esquema 11 asigna un UUID a cada objetivo y conserva su hilo de origen cuando existe. Los paquetes nuevos incluyen ambos datos. Al restaurar, identifica el objetivo por la pareja de UUID de proyecto y objetivo. Los números locales y los cursores de eventos pueden cambiar. Vuelve a enumerarlos en el catálogo de destino. Una copia antigua recibe UUID nuevos para los objetivos que carecían de ellos. Legion deja el hilo sin asignar si desconoce su origen.
 
 ## Identidad de la carpeta y traslado
 

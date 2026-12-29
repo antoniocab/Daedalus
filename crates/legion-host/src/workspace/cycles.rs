@@ -334,6 +334,7 @@ impl Workspace {
     }
 
     fn start(self: &Arc<Self>, project: Uuid, mut job: Job) -> Result<Reply> {
+        let thread = job.thread.take();
         ensure!(
             !job.key.trim().is_empty()
                 && !job.task.trim().is_empty()
@@ -472,7 +473,8 @@ impl Workspace {
             let memories = selected_facts(store, job.recall.as_deref())?;
             let input =
                 serde_json::to_vec(&(store.cycle_root()?, &job, mode, policy, memories, ()))?;
-            let (goal, created) = store.claim_host_cycle(&label, &job.key)?;
+            let (mut goal, created) = store.claim_cycle_in_thread(&label, &job.key, thread)?;
+            goal.objective = job.task.clone();
             if created {
                 if let Some(detail) = routing {
                     store.cycle_progress(goal.id, &detail)?;

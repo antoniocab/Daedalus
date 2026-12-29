@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+from uuid import uuid4
 
 BIN = (Path(os.environ.get("CARGO_TARGET_DIR","target")) / "release" / "legion").resolve()
 
@@ -57,8 +58,11 @@ with tempfile.TemporaryDirectory() as work:
     with sqlite3.connect(db) as con:
         con.execute("INSERT INTO delegation_policy(project,mode) VALUES (?, 'auto')", (ids[str(source)],))
         def goal(state):
-            return con.execute("INSERT INTO goals(project, kind, objective, state) VALUES (?, 'cycle', ?, ?)",
+            number = con.execute("INSERT INTO goals(project, kind, objective, state) VALUES (?, 'cycle', ?, ?)",
                                (ids[str(source)], state, state)).lastrowid
+            con.execute("INSERT INTO goal_links(project,goal,uuid) VALUES(?,?,?)",
+                        (ids[str(source)], number, str(uuid4())))
+            return number
         review = str(goal("review"))
         goal("running")
         paused = goal("paused")

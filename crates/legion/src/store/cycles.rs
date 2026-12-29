@@ -5,6 +5,7 @@ use crate::patch;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{TransactionBehavior, params};
 use std::path::PathBuf;
+use uuid::Uuid;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CycleError {
@@ -87,11 +88,20 @@ impl Store {
     }
 
     pub fn claim_host_cycle(&mut self, label: &str, key: &str) -> Result<(Goal, bool)> {
+        self.claim_cycle_in_thread(label, key, None)
+    }
+    pub fn claim_cycle_in_thread(
+        &mut self,
+        label: &str,
+        key: &str,
+        thread: Option<Uuid>,
+    ) -> Result<(Goal, bool)> {
         self.create(
             &format!("host-v1:{label}"),
             Some(key),
             "cycle",
             State::Running,
+            thread,
         )
     }
     /// Only the host can arm the barrier. A progress string cannot trigger it.
@@ -140,7 +150,7 @@ impl Store {
         let ready = matches!(phase, "ready" | "ready_requested" | "working" | "requested");
         let (next, msg) = match step {
             Stalled if ready || phase == "goal_sent" => (
-                "blocked",
+                "stalled",
                 format!(
                     "Objetivo sin progreso · propuesta o diagnóstico repetido · /goal clear {id}"
                 ),
@@ -173,7 +183,7 @@ impl Store {
             _ => anyhow::bail!(CycleError::NotActive),
         };
         tx.execute("INSERT INTO cycle_checkpoints(goal,phase) VALUES(?,?) ON CONFLICT(goal) DO UPDATE SET phase=excluded.phase",params![id,next])?;
-        let pause = matches!(next, "split" | "blocked");
+        let pause = matches!(next, "split" | "stalled");
         if pause {
             transitions::transition(&tx, &self.project, id, State::Running, State::Paused, &msg)?;
         } else {
@@ -461,7 +471,7 @@ impl Store {
     }
     pub fn cancel_host_cycle(&mut self, id: i64) -> Result<()> {
         let tx = self.db.transaction()?;
-        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split','blocked','quota','quota_hold'))")?.exists(params![self.project,id])? {
+        if tx.prepare("SELECT 1 FROM goals WHERE project=? AND id=? AND kind='cycle' AND state='paused' AND id IN (SELECT goal FROM cycle_checkpoints WHERE phase IN ('paused','split','blocked','stalled','quota','quota_hold'))")?.exists(params![self.project,id])? {
             transitions::transition(&tx,&self.project,id,State::Paused,State::Cancelled,"Cancelado por el usuario")?;
             tx.commit()?; return Ok(())
         }
@@ -651,6 +661,10 @@ impl Store {
                 let phase = phase.as_deref().unwrap_or("");
                 // Legacy 'working' has no pre-dispatch fence. Never replay it.
                 let recovery = match phase.strip_suffix("_requested").unwrap_or(phase) {
+                    "sent" => Some((
+                        "review_uncertain",
+                        "Revisión incierta tras interrupción. No se repite el envío".into(),
+                    )),
                     "ready" => Some((
                         "split",
                         format!("Interrupción recuperada · /goal resume {id}"),
@@ -667,22 +681,26 @@ impl Store {
                         "UPDATE cycle_checkpoints SET phase=? WHERE goal=?",
                         params![next, id],
                     )?;
+                    let state = if next == "review_uncertain" {
+                        State::Failed
+                    } else {
+                        State::Paused
+                    };
                     transitions::transition(
                         &tx,
                         &self.project,
                         id,
                         State::Running,
-                        State::Paused,
+                        state,
                         &detail,
                     )?;
+                    if state == State::Failed {
+                        super::graph::index_failures(&tx, Some(id))?;
+                    }
                     tx.commit()?;
                     continue;
                 }
-                let reason = if phase == "sent" {
-                    "Revisión incierta tras interrupción. No se repite el envío"
-                } else {
-                    "Host interrumpido. No se repite la ejecución"
-                };
+                let reason = "Host interrumpido. No se repite la ejecución";
                 self.finish_host_cycle(id, Err(anyhow::anyhow!(reason)))?;
             } else {
                 let observed = self.patch_intent(id)?.inspect().ok();

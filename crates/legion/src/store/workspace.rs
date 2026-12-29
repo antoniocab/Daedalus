@@ -5,7 +5,74 @@ use rusqlite::{OptionalExtension, params};
 use std::{fmt, path::Path};
 use uuid::Uuid;
 
+pub(super) fn uuid(row: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Uuid> {
+    row.get::<_, String>(i)?.parse().map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+pub(super) fn thread(row: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<Uuid>> {
+    if row.get_ref(i)? == rusqlite::types::ValueRef::Null {
+        Ok(None)
+    } else {
+        uuid(row, i).map(Some)
+    }
+}
+
+/// Only project the user task from an execution label. Its key, context
+/// and routing policy are private and must still match exactly on replay.
+#[derive(Default)]
+struct Description {
+    objective: String,
+    hosted: bool,
+    team: bool,
+    metered: bool,
+}
+
+fn description(kind: &str, text: String) -> Description {
+    if kind == "cycle" {
+        let hosted = text.starts_with("host-v1:");
+        let label = text.strip_prefix("host-v1:").unwrap_or(&text);
+        if let Ok(parts) = serde_json::from_str::<serde_json::Value>(label)
+            && let Some(task) = parts[0]["task"].as_str()
+        {
+            return Description {
+                objective: task.to_owned(),
+                hosted,
+                team: hosted && parts[1]["mode"] == "team" && parts[0]["reviewer"].is_null(),
+                metered: !parts[0]["quota"].is_null(),
+            };
+        }
+        if hosted {
+            return Description {
+                hosted,
+                ..Default::default()
+            };
+        }
+    }
+    Description {
+        objective: text,
+        ..Default::default()
+    }
+}
+
+pub(super) fn public_goal(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
+    let mut goal = read_goal(row)?;
+    goal.objective = description(&row.get::<_, String>(3)?, goal.objective).objective;
+    Ok(goal)
+}
+
 pub struct GoalStatus {
+    pub uuid: Uuid,
+    pub thread: Option<Uuid>,
+    pub objective: String,
+    pub kind: String,
+    pub hosted: bool,
+    pub team: bool,
+    pub metered: bool,
+    pub events: u64,
+    pub completed: Option<u64>,
+    pub total: Option<u64>,
+    pub quota_calls: u64,
     pub state: State,
     pub last_seq: i64,
     pub retry_at: Option<i64>,
@@ -20,11 +87,13 @@ pub enum GoalError {
     Conflict,
     Missing,
     InvalidTransition,
+    UnknownThread,
 }
 impl fmt::Display for GoalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Conflict => "Clave ya usada con otro objetivo",
+            Self::UnknownThread => "Hilo ajeno o inexistente",
             Self::Missing => "Objetivo ajeno o inexistente",
             Self::InvalidTransition => "Transición no permitida",
         })
@@ -83,7 +152,16 @@ impl Store {
     }
 
     pub fn add_once(&mut self, key: &str, objective: &str) -> Result<(Goal, bool)> {
-        self.create(objective, Some(key), "manual", State::Queued)
+        self.add_in_thread(key, objective, None)
+    }
+
+    pub fn add_in_thread(
+        &mut self,
+        key: &str,
+        objective: &str,
+        thread: Option<Uuid>,
+    ) -> Result<(Goal, bool)> {
+        self.create(objective, Some(key), "manual", State::Queued, thread)
     }
 
     pub fn next_goal(&self, after: i64) -> Result<Option<Goal>> {
@@ -91,38 +169,75 @@ impl Store {
         Ok(self
             .db
             .query_row(
-                "SELECT id,objective,state FROM goals WHERE project=? AND id>? ORDER BY id LIMIT 1",
+                "SELECT id,objective,state,kind FROM goals WHERE project=? AND id>? ORDER BY id LIMIT 1",
                 params![self.project, after],
-                read_goal,
+                public_goal,
             )
             .optional()?)
     }
 
-    /// One project-scoped snapshot. No prompts, patches or provider output.
-    pub fn goal_status(&self, id: i64) -> Result<GoalStatus> {
+    pub fn goal_text(&self, id: i64, identity: Uuid) -> Result<String> {
         self.cycle_root()?;
         Ok(self
             .db
             .query_row(
-                "SELECT g.state,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),
-            q.wake,c.phase,i.goal IS NOT NULL,i.expected IS NOT NULL,
-            i.expected IS NOT NULL AND COALESCE((SELECT detail FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)='operation_uncertain',0)
-            FROM goals g LEFT JOIN quota_schedule q ON q.goal=g.id
-            LEFT JOIN cycle_checkpoints c ON c.goal=g.id LEFT JOIN cycle_intents i ON i.goal=g.id
-            WHERE g.project=? AND g.id=?",
-                params![self.project, id],
-                |row| {
-                    Ok(GoalStatus {
-                        state: State::from_db(row.get(0)?)?,
-                        last_seq: row.get(1)?,
-                        retry_at: row.get(2)?,
-                        phase: row.get(3)?,
-                        approved: row.get(4)?,
-                        applying: row.get(5)?,
-                        uncertain: row.get(6)?,
-                    })
-                },
+                "SELECT g.kind,g.objective FROM goals g JOIN goal_links l ON l.goal=g.id
+            WHERE g.project=? AND g.id=? AND l.uuid=?",
+                params![self.project, id, identity.to_string()],
+                |r| Ok(description(&r.get::<_, String>(0)?, r.get(1)?).objective),
             )
+            .optional()?
+            .ok_or(GoalError::Missing)?)
+    }
+
+    /// The cursor and counters describe the same SQLite snapshot. Never expose
+    /// checkpoint payloads, prompt context, review tokens or provider output.
+    pub fn goal_status(&self, id: i64) -> Result<GoalStatus> {
+        self.cycle_root()?;
+        let sql = "SELECT g.state,COALESCE((SELECT MAX(seq) FROM events WHERE goal=g.id),0),
+            CASE WHEN g.state='paused' AND c.phase='quota' THEN q.wake END,
+            c.phase,i.goal IS NOT NULL,i.expected IS NOT NULL,
+            i.expected IS NOT NULL AND COALESCE((SELECT detail FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)='operation_uncertain',0),
+            l.uuid,l.thread,g.kind,g.objective,
+            (SELECT COUNT(*) FROM events WHERE goal=g.id),COALESCE(q.calls,0),
+            CASE WHEN json_valid(c.payload) THEN json_array_length(c.payload,'$.completed')
+                 WHEN json_valid(q.payload) THEN json_array_length(q.payload,'$.stage.completed') END,
+            CASE WHEN json_valid(c.payload) THEN json_array_length(c.payload,'$.plan.tasks')
+                 WHEN json_valid(q.payload) THEN json_array_length(q.payload,'$.stage.plan.tasks') END
+            FROM goals g JOIN goal_links l ON l.goal=g.id LEFT JOIN quota_schedule q ON q.goal=g.id
+            LEFT JOIN cycle_checkpoints c ON c.goal=g.id LEFT JOIN cycle_intents i ON i.goal=g.id
+            WHERE g.project=? AND g.id=?";
+        Ok(self
+            .db
+            .query_row(sql, params![self.project, id], |row| {
+                let kind: String = row.get(9)?;
+                let Description {
+                    objective,
+                    hosted,
+                    team,
+                    metered,
+                } = description(&kind, row.get(10)?);
+                Ok(GoalStatus {
+                    state: State::from_db(row.get(0)?)?,
+                    last_seq: row.get(1)?,
+                    retry_at: row.get(2)?,
+                    phase: row.get(3)?,
+                    approved: row.get(4)?,
+                    applying: row.get(5)?,
+                    uncertain: row.get(6)?,
+                    uuid: uuid(row, 7)?,
+                    thread: thread(row, 8)?,
+                    kind,
+                    objective,
+                    hosted,
+                    team,
+                    metered,
+                    events: row.get(11)?,
+                    quota_calls: row.get(12)?,
+                    completed: row.get(13)?,
+                    total: row.get(14)?,
+                })
+            })
             .optional()?
             .ok_or(GoalError::Missing)?)
     }

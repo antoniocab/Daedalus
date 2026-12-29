@@ -3,6 +3,7 @@ mod cycles;
 pub(crate) mod desktop;
 pub(crate) mod files;
 pub(crate) mod git;
+mod goals;
 mod instances;
 mod project;
 mod slots;
@@ -88,6 +89,7 @@ fn failure(error: anyhow::Error) -> Reply {
     }
     Reply::error(match error.downcast_ref::<GoalError>() {
         Some(GoalError::Conflict) => ErrorCode::TaskConflict,
+        Some(GoalError::UnknownThread) => ErrorCode::UnknownThread,
         Some(GoalError::Missing) => ErrorCode::UnknownTask,
         Some(GoalError::InvalidTransition) => ErrorCode::InvalidTransition,
         _ if error.is::<legion::ProjectIdentityConflict>() => ErrorCode::ProjectIdentityConflict,
@@ -105,40 +107,20 @@ fn dispatch(store: &mut Store, command: Command) -> Result<Reply> {
             project,
             key,
             objective,
-        } => goal_add(store, project, &key, objective),
+            thread,
+        } => goal_add(store, project, &key, objective, thread),
         Command::GoalAdd {
             project,
             key,
             objective,
-        } if !key.is_nil() => goal_add(store, project, &key.to_string(), objective),
-        Command::GoalStatus { project, goal } => {
-            use legion::State;
-            use legion_protocol::session::WaitReason as W;
-            anyhow::ensure!(store.select_project(project)?, ErrorCode::UnknownProject);
-            let status = store.goal_status(goal)?;
-            let waiting = match status.state {
-                State::Queued => Some(W::Queued),
-                State::Paused
-                    if matches!(status.phase.as_deref(), Some("quota" | "quota_hold")) =>
-                {
-                    Some(W::Quota)
-                }
-                State::Paused => Some(W::Paused),
-                State::Review if status.uncertain => Some(W::Uncertain),
-                State::Review if status.applying => Some(W::Applying),
-                State::Review if status.approved => Some(W::Application),
-                State::Review => Some(W::Approval),
-                _ => None,
-            };
-            Ok(Reply::GoalStatus {
-                project,
-                goal,
-                state: status.state.name().into(),
-                last_seq: status.last_seq,
-                waiting,
-                retry_at: status.retry_at,
-            })
-        }
+            thread,
+        } if !key.is_nil() => goal_add(store, project, &key.to_string(), objective, thread),
+        Command::GoalText {
+            project,
+            goal,
+            uuid,
+            offset,
+        } => goals::text(store, project, goal, uuid, offset),
         Command::GoalNext { project, after } => goal_next(store, project, after),
         Command::GoalChange {
             project,
@@ -184,7 +166,13 @@ fn project_next(store: &mut Store, after: Option<Uuid>) -> Result<Reply> {
     }
 }
 
-fn goal_add(store: &mut Store, project: Uuid, key: &str, objective: String) -> Result<Reply> {
+fn goal_add(
+    store: &mut Store,
+    project: Uuid,
+    key: &str,
+    objective: String,
+    thread: Option<Uuid>,
+) -> Result<Reply> {
     if !store.select_project(project)? {
         return Ok(Reply::error(ErrorCode::UnknownProject));
     }
@@ -198,7 +186,7 @@ fn goal_add(store: &mut Store, project: Uuid, key: &str, objective: String) -> R
         return Ok(Reply::error(ErrorCode::InvalidRequest));
     }
 
-    let (goal, created) = store.add_once(key, objective)?;
+    let (goal, created) = store.add_in_thread(key, objective, thread)?;
     Ok(goal_reply(project, goal, !created))
 }
 

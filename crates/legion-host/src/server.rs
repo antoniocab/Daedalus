@@ -279,6 +279,8 @@ fn serve(
                         "project.open",
                         "project.next",
                         "goal.add",
+                        "goal.text",
+                        "goal.view",
                         "goal.create",
                         "goal.next",
                         "goal.change",
@@ -426,6 +428,7 @@ fn serve(
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
             | Command::GoalStatus { .. }
+            | Command::GoalText { .. }
             | Command::GoalNext { .. }
             | Command::GoalEvent { .. } => EngineCapability::Workspace,
             Command::Approve { .. }
@@ -531,6 +534,16 @@ fn serve(
             Command::Cycle { project, operation } => {
                 reply(workspace.cycle(project, operation, |p| p.allowed_cycle(granted)))?
             }
+            Command::GoalStatus { project, goal } => {
+                let active = control.current(project, &workspace);
+                reply(workspace.goal_view(project, goal, |permission| {
+                    if granted.engine.contains(&EngineCapability::SessionControl) {
+                        active == Some(permission)
+                    } else {
+                        permission.allowed_cycle(granted)
+                    }
+                }))?
+            }
             command @ (Command::Memory { .. }
             | Command::Settings { .. }
             | Command::ProjectOpen { .. }
@@ -538,7 +551,7 @@ fn serve(
             | Command::GoalCreate { .. }
             | Command::GoalAdd { .. }
             | Command::GoalChange { .. }
-            | Command::GoalStatus { .. }
+            | Command::GoalText { .. }
             | Command::GoalNext { .. }
             | Command::GoalEvent { .. }) => reply(workspace.handle(command))?,
             Command::Approve { project, task } if granted.permissions.approve => {
