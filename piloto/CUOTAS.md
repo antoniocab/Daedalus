@@ -78,6 +78,8 @@ Para repetir la prueba con dos proyectos temporales y un reinicio del host tras 
 
 ## D-022.3 · Consultar la cuota con `/usage`
 
+Desde D-024.19, `/usage` reúne las [páginas IPC](IPC.md#paginas-ipc) de una única lectura, ordenada por adaptador y perfil. Las ventanas conservan el orden del proveedor. El host procesa `--refresh` una sola vez por informe. Si un cliente antiguo recibe `invalid_request` por el tamaño de la respuesta, puede volver a consultar el saldo en caché con un cliente actualizado.
+
 La CLI devuelve JSON por proyecto. Agrupa los alias que comparten perfil y muestra por separado las ventanas que comunica el proveedor. El recuento local `project_chat_turns` agrupa los turnos de usuario conservados por adaptador. Puede incluir turnos interrumpidos y mensajes de Cabra. No permite inferir tokens, coste ni consumo externo por instancia.
 
 ### Ejemplo con Codex

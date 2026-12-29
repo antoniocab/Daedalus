@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use legion_protocol::{
     ErrorCode::{self, *},
     MAX_FRAME, Reply,
-    files::{Entry, FileOp},
+    files::{Entry, FileOp, MAX_DOCUMENT},
 };
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use sha2::{Digest, Sha256};
@@ -183,13 +183,15 @@ fn load(dir: &File, name: &str, write: bool) -> Result<(File, String)> {
         );
     }
     let mut text = String::new();
-    (&file).take(MAX_FRAME as u64).read_to_string(&mut text)?;
+    (&file)
+        .take(MAX_DOCUMENT as u64 + 1)
+        .read_to_string(&mut text)?;
     check_text(&text)?;
     Ok((file, text))
 }
 fn check_text(text: &str) -> Result<()> {
     ensure!(
-        !text.contains('\0') && serde_json::to_vec(text)?.len() <= MAX_FRAME - 512,
+        !text.contains('\0') && text.len() <= MAX_DOCUMENT,
         InvalidRequest
     );
     Ok(())

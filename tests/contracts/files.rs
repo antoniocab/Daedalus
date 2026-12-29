@@ -215,3 +215,107 @@ fn cli_save_preserves_the_bytes_after_the_permission_line() {
         payload
     );
 }
+
+#[test]
+#[ignore = "Unix socket, isolated documents"]
+fn file_pages_roundtrip_long_path_and_reject_overflow_on_same_session() {
+    use legion_client::unix::Live;
+    use legion_protocol::{
+        Command as Op, ErrorCode, Reply,
+        capabilities::{Capabilities, EngineCapability::*},
+        files::{FileOp, MAX_DOCUMENT},
+    };
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let root = dir.path().join("project");
+    let path = format!(
+        "{}/{}/{}/quoted-\"🐐\".txt",
+        "a".repeat(220),
+        "b".repeat(220),
+        "c".repeat(220)
+    );
+    let file = root.join(&path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let original = "ñ".repeat(7900);
+    fs::write(&file, &original).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_legion-host"))
+        .arg("--profile")
+        .arg(dir.path())
+        .arg("--issue-edit")
+        .arg(&root)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ticket = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let h = Host { dir, child, ticket };
+    let mut live = Live::open_with_proof(
+        &h.dir.path().join("legion.sqlite3"),
+        Some(h.dir.path()),
+        &root,
+        Capabilities {
+            engine: [Workspace, Files, FileWrite].into(),
+            ..Default::default()
+        },
+        Some(ticket),
+    )
+    .unwrap();
+    let project = live.project();
+    let read = || Op::Files {
+        project,
+        operation: FileOp::Read { path: path.clone() },
+    };
+    let Reply::Document { text, revision, .. } = live.call(read()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(text, original);
+    let save = |text| Op::Files {
+        project,
+        operation: FileOp::Save {
+            path: path.clone(),
+            revision: revision.clone(),
+            text,
+        },
+    };
+    // The full save request exceeds one frame even though the text alone fits.
+    let first = save(original.clone());
+    assert!(serde_json::to_vec(&Request::new(first)).unwrap().len() > legion_protocol::MAX_FRAME);
+    assert!(matches!(
+        live.call(save(original.clone())).unwrap(),
+        Reply::FileSaved { .. }
+    ));
+    for size in [MAX_DOCUMENT + 1, legion_protocol::pages::MAX_MESSAGE + 1] {
+        let err = live.call(save("x".repeat(size))).unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<ErrorCode>(),
+            Some(&ErrorCode::InvalidRequest)
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+    let full = "\u{1}".repeat(MAX_DOCUMENT - 4) + "🐐";
+    let Reply::FileSaved { revision: new, .. } = live.call(save(full.clone())).unwrap() else {
+        panic!()
+    };
+    assert!(
+        matches!(live.call(read()).unwrap(),Reply::Document{text,revision,..} if text==full && revision==new)
+    );
+    assert_eq!(
+        live.call(save(original))
+            .unwrap_err()
+            .downcast_ref::<ErrorCode>(),
+        Some(&ErrorCode::PatchConflict)
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), full);
+    fs::write(&file, "x".repeat(MAX_DOCUMENT + 1)).unwrap();
+    assert!(live.call(read()).is_err());
+    fs::write(&file, "still connected").unwrap();
+    assert!(
+        matches!(live.call(read()).unwrap(),Reply::Document{text,..} if text=="still connected")
+    );
+}

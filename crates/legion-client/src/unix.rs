@@ -6,7 +6,7 @@ use legion_protocol::{
 };
 use std::{
     fs,
-    io::BufReader,
+    io::{BufReader, Write},
     os::unix::{
         fs::{DirBuilderExt, FileTypeExt, MetadataExt},
         net::UnixStream,
@@ -240,8 +240,16 @@ impl Transport for Local {
 }
 
 fn receive(stream: &mut BufReader<UnixStream>, id: Uuid, handshake: bool) -> Result<Response> {
+    receive_reply(stream, id, handshake, false)
+}
+fn receive_reply(
+    stream: &mut BufReader<UnixStream>,
+    id: Uuid,
+    handshake: bool,
+    pages: bool,
+) -> Result<Response> {
     let frame = line(stream)?.ok_or_else(|| anyhow::anyhow!("Canal cerrado"))?;
-    let response: Response = serde_json::from_slice(&frame)?;
+    let response = Response::decode(&frame, stream, pages)?;
     // Only a rejection at admission can precede a complete request.
     if handshake
         && response.version == VERSION
@@ -414,6 +422,7 @@ fn query_providers(profile: &Path, db: Option<&Path>, command: Command) -> Resul
 
 /// Client of an already running host. Never spawn a process or retry a command.
 pub struct Live {
+    pages: bool,
     stream: Option<BufReader<UnixStream>>,
     project: Uuid,
 }
@@ -472,11 +481,11 @@ impl Live {
                 proof,
             },
         )?;
-        match ready.result {
-            Reply::Ready { granted, .. } if granted == requested => {}
+        let pages = match ready.result {
+            Reply::Ready { granted, pages, .. } if granted == requested => pages,
             Reply::Error { code } => return Err(code.into()),
             _ => return Err(ErrorCode::PermissionDenied.into()),
-        }
+        };
         let root = root
             .canonicalize()?
             .into_os_string()
@@ -498,6 +507,7 @@ impl Live {
             _ => anyhow::bail!("Respuesta de proyecto incompatible"),
         };
         Ok(Self {
+            pages,
             stream: Some(stream),
             project,
         })
@@ -602,12 +612,6 @@ impl Live {
     }
 
     pub fn call(&mut self, command: Command) -> Result<Reply> {
-        // A transport failure may leave a partial frame or a late reply.
-        // Return the socket to the session only after a complete exchange.
-        let mut stream = self
-            .stream
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
         let timeout = match &command {
             Command::Usage { .. } => Some(Duration::from_secs(25)),
             Command::Cycle {
@@ -618,11 +622,6 @@ impl Live {
             | Command::Git { .. } => Some(Duration::from_secs(180)),
             _ => None,
         };
-        let mut previous = None;
-        if let Some(duration) = timeout {
-            previous = stream.get_ref().read_timeout()?;
-            stream.get_ref().set_read_timeout(Some(duration))?;
-        }
         let write = matches!(
             command,
             Command::Cycle {
@@ -631,12 +630,33 @@ impl Live {
                     ..
                 } | legion_protocol::cycle::CycleOp::Apply { .. },
                 ..
+            } | Command::Files {
+                operation: legion_protocol::files::FileOp::Save { .. },
+                ..
             } | Command::GitChange {
                 confirm: Some(_),
                 ..
             }
         );
-        let result = call(&mut stream, command);
+        let mut request = Request::new(command);
+        request.pages = self.pages && request.command.supports_pages();
+        let wire = request.encode()?;
+        // A transport failure may leave a partial frame or a late reply.
+        // Keep the socket only after a complete exchange.
+        let mut stream = self
+            .stream
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("Reconecta con Legion"))?;
+        let mut previous = None;
+        if let Some(duration) = timeout {
+            previous = stream.get_ref().read_timeout()?;
+            stream.get_ref().set_read_timeout(Some(duration))?;
+        }
+        let result = (|| {
+            stream.get_mut().write_all(&wire)?;
+            stream.get_mut().flush()?;
+            receive_reply(&mut stream, request.request, false, request.pages)
+        })();
         let restored = if timeout.is_some() {
             stream.get_ref().set_read_timeout(previous)
         } else {
@@ -691,6 +711,7 @@ fn audit_usage_timeout() -> Result<()> {
     a.set_read_timeout(Some(Duration::from_secs(5)))?;
     let project = Uuid::new_v4();
     let mut live = Live {
+        pages: false,
         stream: Some(BufReader::new(a)),
         project,
     };
@@ -742,6 +763,7 @@ fn git_disconnect_discards_stream_without_retry() -> Result<()> {
     let (a, b) = UnixStream::pair()?;
     let project = Uuid::new_v4();
     let mut live = Live {
+        pages: false,
         stream: Some(BufReader::new(a)),
         project,
     };

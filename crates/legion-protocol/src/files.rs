@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// UTF-8 bytes before JSON escaping. Even six-byte escapes fit a paged message.
+pub const MAX_DOCUMENT: usize = 128 * 1024;
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FileOp {

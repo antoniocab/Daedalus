@@ -419,10 +419,10 @@ pub(super) fn dispatch(
                 let mut text = String::new();
                 io::stdin()
                     .lock()
-                    .take(legion_protocol::MAX_FRAME as u64 + 1)
+                    .take(legion_protocol::files::MAX_DOCUMENT as u64 + 1)
                     .read_to_string(&mut text)?;
                 ensure!(
-                    text.len() < legion_protocol::MAX_FRAME,
+                    text.len() <= legion_protocol::files::MAX_DOCUMENT,
                     "Texto demasiado largo"
                 );
                 FileOp::Save {

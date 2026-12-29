@@ -14,6 +14,7 @@ pub mod files;
 pub mod git;
 pub mod goal;
 pub mod instances;
+pub mod pages;
 pub mod project;
 pub mod providers;
 pub mod session;
@@ -29,6 +30,8 @@ pub const MAX_FRAME: usize = 16384;
 pub struct Request {
     pub version: u16,
     pub request: Uuid,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pages: bool,
     pub command: Command,
 }
 impl Request {
@@ -36,6 +39,7 @@ impl Request {
         Self {
             version: VERSION,
             request: Uuid::new_v4(),
+            pages: false,
             command,
         }
     }
@@ -310,6 +314,8 @@ pub enum Reply {
         catalog: providers::Catalog,
     },
     Ready {
+        #[serde(default)]
+        pages: bool,
         pid: u32,
         capabilities: Vec<String>,
         #[serde(default)]

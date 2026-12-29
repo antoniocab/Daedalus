@@ -251,12 +251,6 @@ impl Workspace {
                                 prompt,
                                 confirmation,
                             };
-                            // Leave room for the response envelope. Never truncate consent.
-                            ensure!(
-                                serde_json::to_vec(&reply)?.len()
-                                    <= legion_protocol::MAX_FRAME - 512,
-                                E::InvalidRequest
-                            );
                             return Ok(reply);
                         }
                         ensure!(

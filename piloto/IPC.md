@@ -39,11 +39,24 @@ En `cycle.run` los campos opcionales `reviewer`, `share_diff` y `record_versions
 
 [Tipos Rust](../crates/legion-protocol/src/lib.rs) · [Servidor](../crates/legion-host/src/server.rs) · [Prueba del contrato](aceptacion_d017.py)
 
-Cada mensaje es un objeto JSON UTF-8 de hasta 16 KiB seguido de un salto de línea. La primera petición debe ser un saludo. La respuesta incluye la versión, el UUID de la petición y un resultado. Las peticiones que no se pueden interpretar reciben un error con identificador nulo. La conexión se cierra ante una versión incompatible o una petición sin negociar.
+Cada trama es un objeto JSON UTF-8 de hasta 16 KiB seguido de un salto de línea. La primera petición debe ser un saludo. La respuesta incluye la versión, el UUID de la petición y un resultado. Las peticiones que no se pueden interpretar reciben un error con identificador nulo. La conexión se cierra ante una versión incompatible o una petición sin negociar.
 
 ```json
 {"version":1,"request":"00000000-0000-4000-8000-000000000001","command":{"op":"hello"}}
 ```
+
+<a id="paginas-ipc"></a>
+### D-024.19 · Páginas de transporte
+
+El saludo sigue usando una sola trama de la versión 1. Si `ready` anuncia `pages: true`, el cliente puede incluir `pages: true` en la raíz de la petición de `files`, `usage` o `chat` con `send_provider`. Si falta el indicador en el saludo, el cliente omite el campo. Los permisos se negocian y comprueban igual que antes.
+
+1. Serializa el objeto completo, incluidos versión, UUID, metadatos y escapes. Hasta 16.384 bytes de JSON UTF-8 se envía en una trama, más un salto de línea. El límite del mensaje paginado es de 1 MiB antes de dividirlo.
+2. Cuando el mensaje supera una trama, cada línea contiene `version`, `request`, `offset`, `total` y `chunk`. El UUID identifica la misma petición en todas las páginas y en el objeto interior. `offset` y `total` cuentan bytes del JSON original. Cada `chunk` es un texto de hasta 8.000 bytes, cortado en un límite UTF-8. Salvo el último, contiene al menos 7.997 bytes. La trama con el texto escapado y sus metadatos también debe caber en 16 KiB.
+3. Reúne las páginas consecutivas desde el byte cero, sin mezclar peticiones. Solo entrega el objeto tras validar la longitud total, la versión y el UUID. La respuesta se pagina de la misma forma, incluso cuando la petición cabe en una sola trama. En Rust usa `Request::encode` y `Response::decode` o el cliente `Live`.
+
+Un exceso detectado al preparar la petición no escribe en el socket. Si la respuesta no cabe en el formato acordado, el host devuelve `invalid_request` con el mismo UUID. La sesión sigue disponible. Una secuencia incompleta, desordenada o con identificadores mezclados invalida el intercambio y requiere reconectar. Tras perder la respuesta de un guardado, vuelve a leer la revisión antes de decidir si lo repites.
+
+### Operaciones
 
 | Operación | Parámetros | Resultado |
 |---|---|---|
@@ -242,7 +255,7 @@ En chat y ciclos alojados en Unix, si está activada la descarga de Ollama local
 
 Al compartir adjuntos, la CLI avisa por la salida de errores y mantiene el JSON de la vista previa en la salida estándar. Algunas rutas de configuración reciben un aviso adicional. Revisa siempre el contenido completo. Un nombre corriente también puede ocultar credenciales.
 
-El límite por archivo es de 8 KiB. La petición y la vista previa deben caber por separado en tramas de 16 KiB, incluidos los metadatos y los caracteres de escape de JSON. Legion reserva 512 bytes para la envoltura de la vista previa. Si se supera el límite, reduce los adjuntos y genera otra vista previa. Legion rechaza el exceso sin recortar el contenido.
+El límite por adjunto es de 8 KiB. La [paginación](#paginas-ipc) conserva el texto completo de la vista previa y la huella de confirmación. Si el mensaje con historial y archivos supera los 32 KiB, reduce el contexto y solicita otra vista previa. El host rechaza el exceso antes de registrar el turno o consultar al proveedor.
 
 Con el host activo, `--attach` conserva la ruta como referencia local. Por defecto el modelo no recibe ni la ruta ni el contenido. Para compartir, prepara el primer bloque del ejemplo anterior con un permiso nuevo y elige un archivo de texto sin secretos. Esta vista previa muestra el contexto completo en tu terminal sin gastar el permiso ni llamar al modelo.
 
@@ -261,7 +274,7 @@ unset ticket huella
 
 También puedes indicar texto y rutas en los dos comandos de envío. Repite las mismas opciones, incluido `--history` si lo elegiste. La huella vincula el proyecto, hilo, secuencia, destino, rutas y contexto exacto. Si cambian, revisa otra vista previa. El permiso de envío se consume al intentar la operación. La huella evita enviar contenido distinto del revisado y el permiso autoriza la llamada. La CLI en frío mantiene su opción explícita `--share-files` sin el intercambio de permisos del host.
 
-El cliente lee hasta ocho archivos UTF-8 de 8 KiB cada uno y envía la instantánea al host local. Se rechazan rutas sensibles, enlaces simbólicos en Unix y bytes nulos. Cada mensaje IPC debe caber en 16 KiB, incluido el JSON. La vista previa se rechaza si no cabe completa. Reduce los archivos o el historial y repite. Revisa también los archivos permitidos por si contienen secretos.
+El cliente lee hasta ocho archivos UTF-8 de 8 KiB cada uno y envía la instantánea al host local. Se rechazan rutas sensibles, enlaces simbólicos en Unix y bytes nulos. La CLI reúne todas las páginas antes de mostrar la vista previa. Si cambian el historial o los archivos, vuelve a revisar y confirmar el mensaje. Revisa también los archivos permitidos por si contienen secretos.
 
 En el protocolo v1, `chat.preview_provider` permite usar `send_provider` con `preview=true`. La respuesta `chat_preview` contiene la huella y el prompt. `chat.share_files` requiere `external_chat`. Para texto en línea se indican las rutas en `context.attachments`. Para un borrador se usan las ya guardadas. Si se comparte contenido, `context.files` incluye cada par `path` y `text` en ese orden. El envío exige `context.confirmation`. El host nunca abre esas rutas. El evento guarda las referencias, `shared_files` y una huella para deduplicación, sin almacenar los textos de los archivos. El proveedor puede citarlos en su respuesta, que sí se conserva.
 

@@ -109,3 +109,80 @@ fn usage_grants_cache_restart_and_redaction() {
         "stale"
     );
 }
+
+#[test]
+#[ignore = "Unix socket and synthetic cached profiles"]
+fn usage_pages_preserve_six_profiles_and_twenty_windows() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let root = dir.path().join("a");
+    fs::create_dir(&root).unwrap();
+    let mut store = legion::Store::open_catalog(&dir.path().join("legion.sqlite3")).unwrap();
+    let id = store.register_project(&root).unwrap();
+    assert!(store.select_project(id).unwrap());
+    for i in 0..6 {
+        store
+            .register_account_instance(
+                &format!("account{i}"),
+                "codex",
+                "{}",
+                None,
+                Some(&format!("{i:064x}")),
+            )
+            .unwrap();
+    }
+    let mut profiles = store
+        .bindings()
+        .unwrap()
+        .into_iter()
+        .map(|b| b.profile)
+        .collect::<Vec<_>>();
+    profiles.sort();
+    let windows=(0..20).map(|i|json!({"group":"weekly","name":format!("limit-{i}-\"🐐\""),"minutes":300,"used_percent":12.0,"remaining_percent":88.0,"reset_at":4102444800u64,"blocked":false})).collect::<Vec<_>>();
+    for profile in &profiles {
+        store.record_usage(*profile,Some(&json!({"source":"codex","observed_at":100,"ordinary_usage_allowed":true,"windows":windows}).to_string())).unwrap();
+    }
+    drop(store);
+    let (child, keys) = launch_usage(dir.path());
+    let h = Host {
+        dir,
+        child,
+        ticket: keys[0],
+    };
+    let mut old = h.raw();
+    let hello =
+        json!({"op":"negotiate","requested":{"engine":["workspace","usage"]},"proof":keys[2]});
+    assert_eq!(old.call(hello)["pages"], true);
+    let open = json!({"op":"project_open","root":root});
+    assert_eq!(old.call(open.clone())["project"], json!(id));
+    let usage = json!({"op":"usage","project":id});
+    assert_eq!(old.call(usage.clone())["code"], "invalid_request");
+    assert_eq!(old.call(open.clone())["project"], json!(id));
+    // Opt into paging on this same connection and read exactly one snapshot.
+    let mut req = Request::new(serde_json::from_value(usage).unwrap());
+    req.pages = true;
+    send(old.stream.get_mut(), &req).unwrap();
+    let first = line(&mut old.stream).unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&first).unwrap()["offset"],
+        0
+    );
+    let reply = Response::decode(&first, &mut old.stream, true).unwrap();
+    assert_eq!(reply.request, Some(req.request));
+    assert_eq!(old.call(open)["project"], json!(id));
+    let report = call(&h, keys[1], &["/usage"]);
+    let paged = serde_json::to_value(reply.result).unwrap();
+    // Age changes between calls, even when both use the same snapshot.
+    let actual = paged["report"]["accounts"].as_array().unwrap();
+    assert_eq!(actual.len(), profiles.len());
+    for (i, account) in actual.iter().enumerate() {
+        assert_eq!(account["profile"], report["accounts"][i]["profile"]);
+        assert_eq!(account["snapshot"], report["accounts"][i]["snapshot"]);
+    }
+    assert!(serde_json::to_vec(&report).unwrap().len() > legion_protocol::MAX_FRAME);
+    assert_eq!(report["accounts"].as_array().unwrap().len(), 6);
+    for (i, p) in profiles.iter().enumerate() {
+        assert_eq!(report["accounts"][i]["profile"], json!(p));
+        assert_eq!(report["accounts"][i]["snapshot"]["windows"], json!(windows));
+    }
+}

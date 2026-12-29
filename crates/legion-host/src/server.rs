@@ -12,7 +12,7 @@ use legion_protocol::{
     session::Permission,
 };
 use std::{
-    io::{BufReader, ErrorKind},
+    io::{BufReader, ErrorKind, Write},
     path::Path,
     sync::{Arc, Mutex},
     thread,
@@ -129,10 +129,7 @@ fn serve(
     let mut terminal = crate::workspace::terminal::Session::default();
     let mut session: Option<Capabilities> = None;
     while let Some(frame) = line(&mut reader)? {
-        if owner.as_ref().is_some_and(|c| c.revoked()) {
-            break;
-        }
-        let Ok(req) = serde_json::from_slice::<Request>(&frame) else {
+        let Ok(req) = Request::decode(&frame, &mut reader, session.is_some()) else {
             send(
                 reader.get_mut(),
                 &Response {
@@ -143,15 +140,20 @@ fn serve(
             )?;
             break;
         };
-        let respond = |reader: &mut BufReader<_>, result| {
-            send(
-                reader.get_mut(),
-                &Response {
-                    version: VERSION,
-                    request: Some(req.request),
-                    result,
-                },
-            )
+        // The controller may have been revoked while reading the last page.
+        if owner.as_ref().is_some_and(|c| c.revoked()) {
+            break;
+        }
+        let respond = |reader: &mut BufReader<_>, result| -> Result<()> {
+            let wire = Response {
+                version: VERSION,
+                request: Some(req.request),
+                result,
+            }
+            .encode(req.pages)?;
+            Write::write_all(reader.get_mut(), &wire)?;
+            Write::flush(reader.get_mut())?;
+            Ok(())
         };
         if req.version != VERSION {
             respond(&mut reader, Reply::error(ErrorCode::IncompatibleVersion))?;
@@ -356,6 +358,7 @@ fn serve(
             respond(
                 &mut reader,
                 Reply::Ready {
+                    pages: true,
                     pid: std::process::id(),
                     capabilities,
                     granted: granted.clone(),

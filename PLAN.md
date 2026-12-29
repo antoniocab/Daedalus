@@ -866,8 +866,12 @@ Con `--recall`, Legion fija la huella de la selección incluso si se obtuvo una 
 
 #### D-024.19 · Transporte IPC, adjuntos y archivos grandes · P0 para chat y P1 para el resto
 
-- [ ] Medir el mensaje completo serializado, incluidos metadatos y escapes. Con historial con comillas y dos adjuntos de 7.800 bytes cada uno, comparar lo mostrado, lo autorizado y lo enviado. Ante exceso, fragmentar o rechazar antes del envío sin truncar ni desconectar al cliente.
-- [ ] Probar lectura y guardado con rutas largas y paginar cuotas agregadas con seis perfiles simulados de veinte ventanas. Mantener el orden y la continuidad de la sesión.
+- [x] Medir el mensaje completo serializado, incluidos metadatos y escapes. Con historial con comillas y dos adjuntos de 7.800 bytes cada uno, comparar lo mostrado, lo autorizado y lo enviado. Ante exceso, fragmentar o rechazar antes del envío sin truncar ni desconectar al cliente.
+- [x] Probar lectura y guardado con rutas largas y paginar cuotas agregadas con seis perfiles simulados de veinte ventanas. Mantener el orden y la continuidad de la sesión.
+
+**[Transporte paginado v1](piloto/IPC.md#paginas-ipc).** La CLI y el host negocian páginas para chat externo, archivos y cuotas. Miden el JSON completo y mantienen cada trama dentro de 16 KiB. El host reconstruye la petición antes de validar permisos y ejecutar la operación. La aplicación recibe un documento, una vista previa o un informe de cuotas completo. El límite de texto del editor es de 128 KiB y el de cada adjunto sigue en 8 KiB.
+
+**Validación local.** En macOS arm64 pasaron 323 pruebas, incluidas 99 de contrato. El prompt recibido por OpenCode simulado coincidió byte a byte con la vista previa autorizada. Alterar un adjunto invalidó la confirmación. Con una ruta de más de 660 bytes se guardaron y leyeron 128 KiB de texto y se rechazó el exceso en la misma sesión. Las 120 ventanas de seis perfiles llegaron en orden. Los binarios de D-024.18 y D-024.19 interoperaron en ambas direcciones con mensajes de una trama.
 
 #### D-024.20 · Recuperación independiente y cierre de procesos · P1
 

@@ -8,7 +8,10 @@ name=exe.name
 args=sys.argv[1:]
 def arg(k):return args[args.index(k)+1]
 def emit(**event): print(json.dumps(event),flush=True)
-prompt=json.loads(sys.stdin.read().split('\n',1)[1])
+raw=sys.stdin.read()
+prompt=json.loads(raw.split('\n',1)[1])
+if prompt['message']=='read large':
+ (exe.parent/'exact-prompt').write_text(raw)
 if prompt['message'] in ('silent','crash','stalled'):
  import subprocess
  subprocess.Popen(['/bin/sh','-c','/bin/sleep 1; echo late > "$1"', 'child', str(exe.parent/'late-child')],
@@ -926,14 +929,22 @@ fn cancellation_stops_provider_tree_even_when_worker_is_suspended() {
 #[test]
 #[ignore = "Unix sockets and simulated provider CLIs"]
 fn attachment_frame_boundaries_preserve_exact_consent() {
-    let (h, tickets) = fixture(1);
+    let (h, tickets) = fixture(2);
     let id = run(&h, &["new", "limits"], None, true);
     let t = id.as_str().unwrap();
     let dir = h.dir.path();
+    let prior = "historial \"citado\" 🐐".repeat(60);
+    let ack = run(&h, &["send", t, &prior], None, true);
+    let out = cli::cli(&h)
+        .args(["thread", "watch", t, "--after", &ack["seq"].to_string()])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
     let base = [
         "send",
         t,
-        "read",
+        "read large",
+        "--history",
         "--provider",
         "opencode",
         "--model",
@@ -951,59 +962,68 @@ fn attachment_frame_boundaries_preserve_exact_consent() {
         args.push("--preview");
         run(&h, &args, None, ok)
     };
-    let one = "ñ".repeat(4096);
-    let two = "\\\"\n🐐".repeat(30);
+    let one = "ñ".repeat(3900);
+    let two = format!("{}{}", "\\\"\n🐐".repeat(300), "x".repeat(5700));
+    assert_eq!((one.len(), two.len()), (7800, 7800));
     fs::write(dir.join("one.md"), &one).unwrap();
     fs::write(dir.join("two.md"), &two).unwrap();
     let before = run(&h, &["resume", t], None, true);
     let allowed = preview(true);
     let prompt = allowed["prompt"].as_str().unwrap();
+    assert!(prompt.len() > legion_protocol::MAX_FRAME);
     let expected: Value = serde_json::from_str(prompt.split_once('\n').unwrap().1).unwrap();
+    assert_eq!(expected["history"][0][1], prior);
     assert_eq!(
         expected["files"],
         json!([{"path":"one.md","text":one},{"path":"two.md","text":two}])
     );
-    // UUIDs and the confirmation digest are fixed-width. Each extra ASCII
-    // byte increases the serialized reply by exactly one byte.
-    let reply = legion_protocol::Reply::ChatPreview {
-        project: Uuid::nil(),
-        thread: Uuid::nil(),
-        provider: allowed["provider"].as_str().unwrap().into(),
-        prompt: prompt.into(),
-        confirmation: allowed["confirmation"].as_str().unwrap().into(),
-    };
-    let padding = legion_protocol::MAX_FRAME - 512 - serde_json::to_vec(&reply).unwrap().len();
-    let at_limit = format!("{two}{}", "z".repeat(padding));
-    fs::write(dir.join("two.md"), &at_limit).unwrap();
-    let full = preview(true);
-    let payload: Value =
-        serde_json::from_str(full["prompt"].as_str().unwrap().split_once('\n').unwrap().1).unwrap();
-    assert_eq!(payload["files"][1]["text"], at_limit);
-    fs::write(dir.join("two.md"), format!("{at_limit}z")).unwrap();
-    preview(false);
-    // Fits the request but escaping twice would overflow the preview.
-    fs::write(dir.join("two.md"), "\\".repeat(2200)).unwrap();
-    preview(false);
-    // Two individually valid files exceed the request frame together.
-    fs::write(dir.join("two.md"), "x".repeat(8192)).unwrap();
-    preview(false);
-    fs::write(dir.join("two.md"), "x".repeat(8193)).unwrap();
-    preview(false);
-    assert_eq!(before, run(&h, &["resume", t], None, true));
-    assert!(!dir.join("calls").exists());
-    fs::write(dir.join("two.md"), &two).unwrap();
+    // A prompt over the model limit can still fit the transport. Reject it
+    // without appending a turn or leaving unread pages on this connection.
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+    let p = c.call(json!({"op":"project_open","root":dir}))["project"].clone();
+    let info = json!({"op":"chat","project":p,"operation":{"action":"info","thread":t}});
+    let initial = c.call(info.clone());
+    let mut req=Request::new(serde_json::from_value(json!({
+        "op":"chat","project":p,"operation":{
+            "action":"send_provider","target":{"provider":"opencode","model":"opencode-go/test"},
+            "text":"read large","history":true,"key":Uuid::new_v4(),"thread":t,"preview":true,
+            "context":{"attachments":["two.md"],"files":[{"path":"two.md","text":"\u{1}".repeat(7800)}]}
+        }
+    })).unwrap());
+    req.pages = true;
+    c.request = req.request;
+    c.stream
+        .get_mut()
+        .write_all(&req.encode().unwrap())
+        .unwrap();
+    assert_eq!(c.read()["code"], "invalid_request");
+    assert_eq!(c.call(info), initial);
     let mut args = base.to_vec();
     args.extend([
         "--confirm-context",
         allowed["confirmation"].as_str().unwrap(),
     ]);
-    let ack = run(&h, &args, Some(&tickets[0]), true);
+    fs::write(dir.join("two.md"), "x".repeat(7800)).unwrap();
+    run(&h, &args, Some(&tickets[0]), false);
+    fs::write(dir.join("two.md"), "x".repeat(8193)).unwrap();
+    preview(false);
+    fs::write(dir.join("two.md"), "\u{1}".repeat(7800)).unwrap();
+    preview(false);
+    assert_eq!(before, run(&h, &["resume", t], None, true));
+    assert!(!dir.join("calls").exists());
+    fs::write(dir.join("two.md"), &two).unwrap();
+    let ack = run(&h, &args, Some(&tickets[1]), true);
     let result = cli::cli(&h)
         .args(["thread", "watch", t, "--after", &ack["seq"].to_string()])
         .output()
         .unwrap();
     assert!(
         result.status.success() && String::from_utf8_lossy(&result.stdout).contains("completed")
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("exact-prompt")).unwrap(),
+        prompt
     );
     assert_eq!(
         serde_json::from_str::<Value>(&fs::read_to_string(dir.join("calls")).unwrap()).unwrap(),
