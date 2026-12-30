@@ -1,0 +1,343 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Plus,
+  PanelLeft,
+  FolderOpen,
+  Folder,
+  X,
+  SquarePen,
+  ChevronLeft,
+  FolderPlus,
+  MessageSquare,
+} from "lucide-react";
+import {
+  native,
+  platform,
+  modifier,
+  client,
+  Project,
+  Thread,
+  reason,
+} from "./platform";
+import { Chat, savers } from "./Chat";
+import { Sidebar } from "./Sidebar";
+import "./main.css";
+
+document.documentElement.dataset.platform = platform;
+function Workspace({ p, visible }: { p: Project; visible: boolean }) {
+  const api = useMemo(() => client(p.project), [p.project]);
+  const [threads, list] = useState<Thread[]>([]);
+  const [current, select] = useState<Thread>();
+  const [error, warn] = useState("");
+  const [branch, setBranch] = useState("");
+  const [doc, show] = useState<{
+    title: string;
+    text: string;
+    diff: boolean;
+  }>();
+  const seq = useRef(0);
+  function close() {
+    seq.current++;
+    show(undefined);
+  }
+  async function preview(title: string, load: Promise<string>, diff = false) {
+    const request = ++seq.current;
+    show({ title, text: "Cargando…", diff });
+    try {
+      const text = await load;
+      if (request === seq.current) show({ title, text, diff });
+    } catch (e) {
+      if (request === seq.current)
+        show({ title, text: reason(e), diff: false });
+    }
+  }
+  const [loading, setLoading] = useState(false);
+  async function change(t?: Thread) {
+    if (loading) return;
+    setLoading(true);
+    try {
+      await savers.get(p.project)?.();
+      const next =
+        t ??
+        (await api.chat<Thread>({
+          action: "create",
+          title: "Conversación " + (threads.length + 1),
+        }));
+      if (!t) list((items) => [next, ...items]);
+      select(next);
+      close();
+      warn("");
+    } catch (e) {
+      warn(reason(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function load() {
+    setLoading(true);
+    try {
+      const items: Thread[] = [];
+      for (;;) {
+        const r = await api.chat<Thread & { type: string }>({
+          action: "next",
+          after: items.at(-1)?.thread,
+          archived: false,
+        });
+        if (r.type === "end") break;
+        items.push(r);
+      }
+      list(items);
+      select(items[0]);
+      warn("");
+    } catch (e) {
+      warn(reason(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (!visible) return;
+      if (e.key === "Escape") close();
+      if ((e.metaKey || e.ctrlKey) && e.key === "n") {
+        e.preventDefault();
+        change();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  return (
+    <section hidden={!visible}>
+      <aside>
+        <Sidebar
+          project={p}
+          api={api}
+          threads={threads}
+          current={current?.thread}
+          select={change}
+          create={() => change()}
+          preview={preview}
+          branch={setBranch}
+        />
+      </aside>
+      <main>
+        <header>
+          <strong>{doc ? doc.title : (current?.title ?? p.name)}</strong>
+          <div className="grow" />
+          {doc ? (
+            <button onClick={close}>
+              <ChevronLeft />
+              Volver al chat
+            </button>
+          ) : (
+            <button
+              className="new"
+              disabled={loading}
+              onClick={() => change()}
+              title={"Nueva conversación · " + modifier + "N"}
+            >
+              <SquarePen />
+              Nuevo chat
+            </button>
+          )}
+        </header>
+        {error && (
+          <div role="alert">
+            {error}
+            <button onClick={() => (current ? warn("") : load())}>
+              {current ? "Cerrar" : "Reintentar"}
+            </button>
+          </div>
+        )}
+        {doc && (
+          <pre>
+            {doc.text.split("\n").map((line, i) => (
+              <div
+                key={i}
+                className={
+                  doc.diff
+                    ? line.startsWith("+")
+                      ? "add"
+                      : line.startsWith("-")
+                        ? "del"
+                        : ""
+                    : ""
+                }
+              >
+                {line || " "}
+              </div>
+            ))}
+          </pre>
+        )}
+        <div className="chat" hidden={!!doc}>
+          {current ? (
+            <Chat
+              key={current.thread}
+              project={p}
+              thread={current}
+              visible={visible && !doc}
+              branch={branch}
+              api={api}
+            />
+          ) : (
+            <div className="welcome">
+              <img src="mark.png" />
+              <h1>{p.name}</h1>
+              <p>
+                {loading
+                  ? "Cargando conversaciones…"
+                  : "Abre un archivo o empieza una conversación."}
+              </p>
+              <button
+                className="primary start"
+                disabled={loading}
+                onClick={() => change()}
+              >
+                <MessageSquare />
+                Nuevo chat<kbd>{modifier}N</kbd>
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+    </section>
+  );
+}
+
+function App() {
+  const [projects, set] = useState<Project[]>([]);
+  const [active, focus] = useState("");
+  const [fold, toggle] = useState(false);
+  const [status, connect] = useState("Conectando…");
+  const [error, warn] = useState("");
+  async function start() {
+    try {
+      await native("connect");
+      connect("Legion local");
+      warn("");
+    } catch (e) {
+      warn(reason(e));
+      connect("Reconectar");
+    }
+  }
+  async function open(test?: string) {
+    try {
+      const p = await native<Project>("open", test ? { test } : {});
+      if (!p.project) return;
+      set((all) =>
+        all.some((x) => x.project === p.project) ? all : [...all, p],
+      );
+      focus(p.project);
+      connect("Legion local");
+      warn("");
+    } catch (e) {
+      warn(reason(e));
+    }
+  }
+  async function remove(p: Project) {
+    try {
+      await savers.get(p.project)?.();
+      await native("forget", {
+        project: p.project,
+        operation: { action: "close" },
+      });
+      const remaining = projects.filter((x) => x.project !== p.project);
+      set(remaining);
+      if (active === p.project) focus(remaining.at(-1)?.project ?? "");
+    } catch (e) {
+      warn(reason(e));
+    }
+  }
+  useEffect(() => {
+    start();
+  }, []);
+  const drag = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) native("drag");
+  };
+  return (
+    <div className={fold ? "app folded" : "app"}>
+      <div className="brand" onMouseDown={drag}>
+        <button title="Barra lateral" onClick={() => toggle(!fold)}>
+          <PanelLeft />
+        </button>
+        <div className="identity">
+          <img src="mark.png" />
+          Daedalus
+        </div>
+      </div>
+      <nav onMouseDown={drag}>
+        {!projects.length && (
+          <div className="tab chosen">
+            <FolderOpen />
+            Inicio
+          </div>
+        )}
+        {projects.map((p) => (
+          <div
+            key={p.project}
+            className={"tab " + (active === p.project ? "chosen" : "")}
+          >
+            <button title={p.path} onClick={() => focus(p.project)}>
+              <Folder />
+              <span>{p.name}</span>
+            </button>
+            <button title="Cerrar proyecto" onClick={() => remove(p)}>
+              <X />
+            </button>
+          </div>
+        ))}
+        <button
+          id="open"
+          title={"Abrir proyecto · " + modifier + "O"}
+          onClick={(e) => open(e.currentTarget.dataset.test)}
+        >
+          <Plus />
+        </button>
+      </nav>
+      {!projects.length && (
+        <section>
+          <aside>
+            <button className="openSide" onClick={() => open()}>
+              <FolderPlus />
+              Abrir proyecto
+            </button>
+            <div className="label split">Conversaciones</div>
+            <small>Abre una carpeta para ver sus conversaciones.</small>
+          </aside>
+          <main className="home">
+            <div className="welcome">
+              <img src="mark.png" />
+              <h1>Daedalus</h1>
+              <p>Abre un proyecto para empezar a trabajar con Legion.</p>
+              <button className="primary" onClick={() => open()}>
+                <FolderOpen />
+                Abrir proyecto<kbd>{modifier}O</kbd>
+              </button>
+            </div>
+          </main>
+        </section>
+      )}
+      {projects.map((p) => (
+        <Workspace key={p.project} p={p} visible={active === p.project} />
+      ))}
+      <button className="status" onClick={start} title="Comprobar conexión">
+        <i className={status === "Legion local" ? "ok" : ""} />
+        {status}
+      </button>
+      {error && (
+        <div className="toast" role="alert">
+          {error}
+          <button onClick={() => warn("")}>
+            <X />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

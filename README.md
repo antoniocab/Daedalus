@@ -1,6 +1,6 @@
 **English** · [Español](README.es.md)
 
-<img src="logo.jpeg" alt="Daedalus logo" width="144" height="144">
+<img src="apps/desktop/mark.png" alt="Daedalus logo" width="144" height="144">
 
 # Daedalus
 
@@ -14,15 +14,15 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
-Legion already supports persistent chat in the terminal. The desktop app is planned. [Roadmap in Spanish](PLAN.md)
+[Build the first macOS desktop client](apps/desktop/README.md) to open projects in tabs, browse files and Git diffs, and try persistent chat. Cabra echoes messages locally by default. External providers require confirmation.
 
-Legion passed [D-024.24](piloto/d024/RESULTADOS.md#d-02424) on macOS arm64 with 344 tests and 50 rounds across two projects using simulated providers. The [desktop integration phase](PLAN.md#revision-cruzada) can begin. The engine is still at `0.1.0-dev` and the alpha release is pending.
+Legion `0.1.0-dev` is the [alpha candidate](piloto/d024/RESULTADOS.md#d-02424) after 344 tests and 50 rounds on macOS arm64 with simulated providers. No alpha has been published.
 
 ### One interface across three desktops
 
 Open [Mapa.html](Mapa.html) locally and switch between macOS, Windows, and Linux below the window. Try opening the terminal or typing a draft before switching. Window controls, shortcuts, and materials are simulated. The mockup runs offline with sample data.
 
-The same components will handle chat, project tabs, files, editing, Git, and the terminal. A small platform layer will adapt window controls, menus, file pickers, and shortcuts. Tauri 2 with React and TypeScript is the proposed starting point. Legion remains a separate local process.
+React and TypeScript provide one shared interface. The first adapter uses AppKit and WKWebView with a bundled Legion host. Windows and Linux adapters are planned. [Roadmap](PLAN.md)
 
 ### Clone and build
 

@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 37 · Aceptación local del motor y paso a M3**\
+**Revisión 38 · Primera ventana de M3**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion `0.1.0-dev` superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64. M3 puede integrar el protocolo local. La alpha sigue pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion `0.1.0-dev` superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64. Legion queda como candidato a alpha sin cambio de versión. [M3.1](apps/desktop/README.md) conecta la interfaz al protocolo local en macOS. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -85,7 +85,7 @@ El menú de comandos pertenece a Daedalus y funciona con independencia del prove
 
 Una sola implementación de las pestañas, el chat, el explorador, el editor contextual, Git, la terminal y los permisos. Una función nueva se añade una vez y comparte estado y pruebas. Legion sigue en Rust como proceso independiente. El cliente se comunica con legion-host mediante legion-protocol y deja la cola, SQLite y las autorizaciones en el host.
 
-Propuesta técnica para validar en M0. Tauri 2 aloja una interfaz React y TypeScript empaquetada con la aplicación. El contenido se carga desde recursos locales en la vista web del sistema. El usuario abre una aplicación instalada sin arrancar un servidor web. El despliegue opcional de Legion Server es independiente de esta elección. [Arquitectura de Tauri](https://v2.tauri.app/concept/architecture/) · [Vistas web por sistema](https://v2.tauri.app/reference/webview-versions/).
+M3.1 empaqueta React y TypeScript como recursos locales. En macOS se reutiliza el cliente Swift de D-017 con AppKit y WKWebView para aprovechar la negociación y los permisos ya probados. El puente se concentra en `platform.ts` y el adaptador nativo. Tauri 2 sigue siendo una opción para evaluar al portar la misma interfaz a Windows y Linux. Legion Server es independiente y opcional.
 
 Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Los componentes consumen variables de estilo comunes para superficie, radio, margen de ventana y tipografía. El sistema gestiona menús, selectores de archivo, arrastre y controles de ventana siempre que sea posible. Las excepciones se resuelven en el adaptador de escritorio, sin bifurcar pantallas.
 
@@ -96,6 +96,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 | **Linux** | Respetar las decoraciones, el tema y el escalado del escritorio. Ctrl para los atajos habituales. La maqueta toma GNOME como ejemplo. | Gestor de archivos del usuario y terminal sobre PTY. Si el gestor no permite seleccionar el archivo, abrir la carpeta contenedora. | Paquete de prueba para una distribución de referencia. Validar Wayland y X11 por separado. |
 
 **Validación.** Validar primero en Mac. En M0 abrir la misma vista y negociar capacidades en los tres sistemas. En producción, detectar el entorno automáticamente. El selector de simulación queda en desarrollo. Usar una superficie sólida con borde discreto sin foco, con transparencia reducida o sin soporte de materiales. Probar teclado, contraste, lectores de pantalla, escalado y restauración del borrador. Mantener pruebas específicas para instalación, terminal y Computer Use.
+
+### M3.1 · Primera ventana del escritorio
+
+- [x] [Construir y probar Daedalus.app](apps/desktop/README.md) con ventana nativa, barra lateral adaptable, selector de carpeta, pestañas aisladas y el icono C4.
+- [x] Comprobar el chat de Cabra con historial y borradores al reabrir el proyecto, lectura de texto y diferencias de Git en dos repositorios temporales. Mantener el host de Legion independiente y la confirmación de envíos externos.
+- [ ] Validar un proveedor real con consentimiento, enviar historial seleccionado, paginar documentos grandes y recuperar pestañas tras reiniciar.
+- [ ] Completar edición y apertura externa, Git con escritura, terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

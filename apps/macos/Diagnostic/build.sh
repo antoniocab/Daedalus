@@ -7,7 +7,7 @@ mkdir -p "$contents/MacOS" "$contents/Helpers"
 # Remove the obsolete bundled CLI when updating an existing diagnostic build.
 rm -f "$contents/Helpers/legion"
 cp target/release/legion-host "$contents/Helpers/"
-swiftc apps/macos/Diagnostic/main.swift apps/macos/Diagnostic/Providers.swift -o "$contents/MacOS/DaedalusDiagnostic"
+swiftc apps/macos/Shared/Session.swift apps/macos/Diagnostic/main.swift apps/macos/Diagnostic/Providers.swift -o "$contents/MacOS/DaedalusDiagnostic"
 version=$(target/release/legion-host --version)
 version=${version##* }
 short=${version%%-*}

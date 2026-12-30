@@ -1,0 +1,104 @@
+export type Project = { project: string; name: string; path: string };
+export type Thread = { thread: string; title: string };
+export type Entry = { name: string; directory: boolean };
+export type Change = { path: string; worktree?: string; staged?: string };
+export type Body = {
+  kind: string;
+  message?: { text: string };
+  provider?: string;
+  text?: string;
+  cause?: string;
+  request?: string;
+};
+type Operation = Record<string, unknown>;
+declare global {
+  interface Window {
+    webkit: {
+      messageHandlers: {
+        desktop: { postMessage: (input: Operation) => Promise<unknown> };
+      };
+    };
+    flushDrafts: () => Promise<boolean>;
+  }
+}
+export const platform = /Mac/.test(navigator.platform)
+  ? "mac"
+  : /Win/.test(navigator.platform)
+    ? "windows"
+    : "linux";
+export const modifier = platform === "mac" ? "⌘" : "Ctrl+";
+export async function native<T>(op: string, args: Operation = {}): Promise<T> {
+  const result = await window.webkit.messageHandlers.desktop.postMessage(
+    JSON.parse(JSON.stringify({ op, ...args })),
+  );
+  return result as T;
+}
+export function client(project: string) {
+  function call<T>(op: string, operation: Operation) {
+    return native<T>(op, { project, operation });
+  }
+  return {
+    chat: <T>(operation: Operation) => call<T>("chat", operation),
+    files: async (path: string) => {
+      const entries: Entry[] = [];
+      for (;;) {
+        const page = await call<{ entries: Entry[]; more: boolean }>("files", {
+          action: "list",
+          path,
+          after: entries.at(-1)?.name,
+        });
+        entries.push(...page.entries);
+        if (!page.more) return entries;
+        if (!page.entries.length) throw Error("Página vacía");
+      }
+    },
+    read: (path: string) =>
+      call<{ text: string }>("files", { action: "read", path }),
+    async status() {
+      let cursor: unknown, branch: string | undefined;
+      const changes: Change[] = [];
+      do {
+        const page = await call<{
+          changes: Change[];
+          branch?: string;
+          next?: unknown;
+        }>("git", { action: "status", cursor });
+        changes.push(...page.changes);
+        branch = page.branch;
+        cursor = page.next;
+      } while (cursor);
+      return { changes, branch };
+    },
+    async diff(path: string, side: string) {
+      let cursor: unknown,
+        patch = "";
+      do {
+        const page = await call<{
+          binary: boolean;
+          patch: string;
+          next?: unknown;
+        }>("git", { action: "diff", path, side, cursor });
+        if (page.binary) return "Archivo binario";
+        patch += page.patch;
+        cursor = page.next;
+      } while (cursor);
+      return patch;
+    },
+  };
+}
+export type Client = ReturnType<typeof client>;
+export function reason(e: unknown) {
+  const text = e instanceof Error ? e.message : String(e);
+  const messages: Record<string, string> = {
+    draft_conflict:
+      "El borrador cambió en otra sesión. Copia tu texto antes de recargar.",
+    provider_unavailable:
+      "El proveedor no está disponible. Comprueba su CLI y el modelo.",
+    not_repository: "Esta carpeta no es un repositorio Git.",
+    permission_denied: "Legion denegó el acceso.",
+    invalid_request: "Solicitud no válida. Comprueba el tamaño y el formato.",
+    project_identity_conflict:
+      "La carpeta cambió de identidad. Revisa el vínculo del proyecto en Legion.",
+  };
+  return messages[text] ?? text;
+}

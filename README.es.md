@@ -1,6 +1,6 @@
 [English](README.md) · **Español**
 
-<img src="logo.jpeg" alt="Logo de Daedalus" width="144" height="144">
+<img src="apps/desktop/mark.png" alt="Logo de Daedalus" width="144" height="144">
 
 # Daedalus
 
@@ -14,15 +14,15 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
-El chat persistente de Legion ya funciona desde la terminal. La aplicación de escritorio está en el [plan de desarrollo](PLAN.md).
+[Compila la primera aplicación de macOS](apps/desktop/README.md) para abrir proyectos en pestañas, consultar archivos y diferencias de Git y probar el chat persistente. Cabra repite mensajes en local por defecto. Los proveedores externos requieren confirmación.
 
-Legion superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64 con 344 pruebas y 50 rondas en dos proyectos con proveedores simulados. Puede comenzar la [integración del escritorio](PLAN.md#revision-cruzada). El motor sigue en `0.1.0-dev` y la publicación de la alpha está pendiente.
+Legion `0.1.0-dev` queda como [candidato a alpha](piloto/d024/RESULTADOS.md#d-02424) tras 344 pruebas y 50 rondas en macOS arm64 con proveedores simulados. La publicación sigue pendiente.
 
 ### Una interfaz para tres sistemas
 
 Abre [Mapa.html](Mapa.html) en local. Cambia entre macOS, Windows y Linux en el selector inferior. Abre la terminal, escribe un borrador y cambia de sistema. Se conservan el hilo, el proyecto, la edición y el estado de Git. «Sin foco» simula una ventana inactiva. Los controles y materiales son ilustrativos. La maqueta funciona sin conexión con datos de ejemplo.
 
-El chat, las pestañas de proyecto, el explorador, el editor, Git y la terminal compartirán componentes. Una capa de plataforma adaptará la ventana, los menús, los selectores de archivo y los atajos. La propuesta inicial es Tauri 2 con React y TypeScript. Legion seguirá como proceso local independiente.
+React y TypeScript ofrecen una interfaz compartida. El primer adaptador usa AppKit y WKWebView con Legion incluido en el paquete. Los adaptadores de Windows y Linux están pendientes. [Plan de desarrollo](PLAN.md)
 
 ### Clonar y compilar
 
