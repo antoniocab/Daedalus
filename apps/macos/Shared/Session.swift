@@ -159,11 +159,24 @@ final class Session {
         var request: Frame = ["version":1,"request":id.uuidString,"command":command]
         if paged { request["pages"] = true }
         let wire = try encode(request, id:id, paged:paged)
+        // The host gives Git hooks and pushes up to 90 seconds.
+        let mutation = command["op"] as? String == "git_change" && command["confirm"] != nil
+        func timeout(_ seconds: Int) -> Bool {
+            var value = timeval(tv_sec:seconds, tv_usec:0)
+            return setsockopt(handle.fileDescriptor, SOL_SOCKET, SO_RCVTIMEO, &value,
+                              socklen_t(MemoryLayout<timeval>.size)) == 0
+        }
+        if mutation && !timeout(100) { throw Failure("No se pudo ajustar el tiempo de espera.") }
+        defer { if mutation && connected && !timeout(4) { close() } }
         var result: Frame
         do {
             try handle.write(contentsOf:wire)
             result = try receive(handle,id,paged:paged)
-        } catch { close(); throw error }
+        } catch {
+            close()
+            if mutation { throw Failure("operation_uncertain") }
+            throw error
+        }
         if let code = result["code"] as? String { throw Failure(code) }
         return result
     }

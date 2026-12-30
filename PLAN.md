@@ -115,7 +115,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Guardar con el permiso de escritura de Legion y comprobar la revisión en disco. Probar conflictos, paginación de escritura, marcador UTF-8, finales mixtos y cancelación del cierre con cambios pendientes.
 - [x] Abrir externamente, elegir aplicación y mostrar en Finder. Comprobar la identidad del destino autorizado antes de entregarlo a macOS.
 
-- [ ] Completar Git con escritura, terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+### M3.4 · Preparar, confirmar y publicar desde Git
+
+- [x] Preparar y retirar por archivo, comparar el índice y el árbol de trabajo y conservar el mensaje de commit al cancelar.
+- [x] Revisar cada operación en macOS, conceder su permiso independiente y comprobar la revisión en Legion. Crear un commit local del índice y publicar por separado la rama actual en `origin`, sin forzar ni reintentar.
+- [x] Probar desde Daedalus.app con un repositorio temporal y un remoto local vacío. Verificar el hash, mensaje y contenido publicados y la exclusión de archivos sin preparar.
+
+- [ ] Completar terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

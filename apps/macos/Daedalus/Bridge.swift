@@ -144,6 +144,28 @@ final class Bridge {
             permission = nil
         default: throw Failure("Acción no disponible")
         }
+        return try authorized(id,permission,["op":op,"project":id,"operation":operation])
+    }
+
+    // Only the native client holds the confirmation. Ask for the mutation grant
+    // after the review dialog, never while waiting for the user.
+    func gitChange(_ input: Frame, approve: (URL, String, Frame) -> Bool) throws -> Frame {
+        guard let id = input["project"] as? String, let root = roots[id],
+              let change = input["operation"] as? Frame, let action = change["action"] as? String,
+              ["stage","unstage","commit","publish"].contains(action) else { throw Failure("Operación Git inválida.") }
+        var command: Frame = ["op":"git_change","project":id,"change":change]
+        let preview = try authorized(id,"git",command)
+        guard preview["type"] as? String == "git_review", let review = preview["review"] as? Frame,
+              let reviewed = review["change"] as? Frame, NSDictionary(dictionary:change).isEqual(to:reviewed),
+              let proof = review["confirmation"] as? String else { throw Failure("Revisión Git inválida.") }
+        guard approve(root,action,review) else { return ["cancelled":true] }
+        command["confirm"] = proof
+        let result = try authorized(id,action,command)
+        guard result["type"] as? String == "git_changed" else { throw Failure("operation_uncertain") }
+        return result
+    }
+
+    private func authorized(_ id:String, _ permission:String?, _ command:Frame) throws -> Frame {
         _ = try connect()
         if let permission {
             let grant = try session.call(["op":"request_permission","project":id,"permission":permission])
@@ -155,7 +177,7 @@ final class Bridge {
                 _ = try? session.call(["op":"revoke_permission"])
             }
         }
-        let result = try session.call(["op":op,"project":id,"operation":operation])
+        let result = try session.call(command)
         if result["type"] as? String != "end" {
             guard result["project"] as? String == id else { throw Failure("Proyecto incorrecto") }
         }

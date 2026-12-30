@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Client, native, reason } from "./platform";
+import { Client, native, pendingGit, reason } from "./platform";
 
 export type FileBuffer = {
   kind: "file";
@@ -20,7 +20,7 @@ export const guards = new Map<string, () => Promise<boolean>>();
 window.prepareQuit = async () => {
   await window.flushDrafts();
   for (const allow of guards.values()) if (!(await allow())) return false;
-  return true;
+  return pendingGit.size === 0;
 };
 
 export function useDocument(
@@ -87,6 +87,7 @@ export function useDocument(
   }
 
   async function allow() {
+    if (pendingGit.has(project)) return false;
     if (pending.current) return false;
     const d = current.current;
     if (d?.kind !== "file" || d.text === d.saved) return true;
@@ -134,14 +135,12 @@ export function useDocument(
     try {
       const loaded: DocumentState = side
         ? { kind: "diff", title, text: await api.diff(title, side) }
-        : await api
-            .read(title)
-            .then((r) => ({
-              kind: "file" as const,
-              title,
-              ...r,
-              saved: r.text,
-            }));
+        : await api.read(title).then((r) => ({
+            kind: "file" as const,
+            title,
+            ...r,
+            saved: r.text,
+          }));
       if (request !== seq.current) return;
       if (reload && previous?.text !== snapshot) {
         warn("El texto ha cambiado durante la recarga.");
@@ -165,5 +164,11 @@ export function useDocument(
     notice,
     warn,
     gitVersion,
+    clearDiff: () => {
+      if (current.current?.kind === "diff") {
+        ++seq.current;
+        show();
+      }
+    },
   };
 }

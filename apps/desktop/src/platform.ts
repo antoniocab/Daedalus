@@ -6,6 +6,11 @@ export type Project = {
 };
 export type Thread = { thread: string; title: string };
 export type Entry = { name: string; directory: boolean };
+export const pendingGit = new Set<string>();
+export type Mutation =
+  | { action: "stage" | "unstage"; path: string }
+  | { action: "commit"; message: string }
+  | { action: "publish" };
 export type Change = { path: string; worktree?: string; staged?: string };
 export type Body = {
   kind: string;
@@ -80,20 +85,36 @@ export function client(project: string) {
           action: action === "reveal" ? "reveal" : "open_external",
         },
       }),
+    async gitChange(change: Mutation) {
+      if (pendingGit.has(project))
+        throw Error("Ya hay una operación Git en curso.");
+      pendingGit.add(project);
+      try {
+        return await call<{ cancelled?: boolean; head?: string }>(
+          "git_change",
+          change,
+        );
+      } finally {
+        pendingGit.delete(project);
+      }
+    },
     async status() {
+      let head: string | undefined;
       let cursor: unknown, branch: string | undefined;
       const changes: Change[] = [];
       do {
         const page = await call<{
           changes: Change[];
           branch?: string;
+          head?: string;
           next?: unknown;
         }>("git", { action: "status", cursor });
         changes.push(...page.changes);
         branch = page.branch;
+        head = page.head;
         cursor = page.next;
       } while (cursor);
-      return { changes, branch };
+      return { changes, branch, head };
     },
     async diff(path: string, side: string) {
       let cursor: unknown,

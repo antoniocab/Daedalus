@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  Plus,
+  Minus,
+  GitCommitHorizontal,
+  Upload,
   Ellipsis,
   ExternalLink,
   FolderSearch,
@@ -14,7 +18,16 @@ import {
   MessageSquare,
   SquarePen,
 } from "lucide-react";
-import { Client, Project, Thread, Entry, Change, reason } from "./platform";
+
+import {
+  Mutation,
+  Client,
+  Project,
+  Thread,
+  Entry,
+  Change,
+  reason,
+} from "./platform";
 
 import { External, revealTitle } from "./Editor";
 type Preview = (title: string, side?: string) => void;
@@ -129,6 +142,8 @@ export function Sidebar({
   branch,
   external,
   gitVersion,
+  onChanged,
+  dirtyPath,
   active,
 }: {
   project: Project;
@@ -141,6 +156,8 @@ export function Sidebar({
   branch: (b: string) => void;
   external: External;
   gitVersion: number;
+  onChanged: () => void;
+  dirtyPath?: string;
   active?: string;
 }) {
   const [menu, popup] = useState<Menu>();
@@ -171,21 +188,86 @@ export function Sidebar({
   const [git, setGit] = useState(false);
   const [version, refresh] = useState(0);
   const [changes, setChanges] = useState<Change[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, working] = useState(false);
+  const [result, report] = useState("");
+  const [head, setHead] = useState("");
+  const [refName, setRef] = useState("");
+  const staged = changes.filter((c) => c.staged).length;
+  const conflict = changes.some((c) => c.worktree === "conflict");
+  const tooLong = new TextEncoder().encode(message).length > 4096;
+  const blocked = busy || !refName || conflict;
+  async function mutate(change: Mutation) {
+    if (blocked) return;
+    working(true);
+    report("");
+    try {
+      const answer = await api.gitChange(change);
+      if (answer.cancelled) {
+        report("Operación cancelada");
+        return;
+      }
+      if (change.action === "commit") setMessage("");
+      const hash = answer.head?.slice(0, 8) ?? "";
+      report(
+        {
+          commit: "Commit creado · " + hash,
+          publish: "Publicado en origin · " + hash,
+          stage: "Cambio preparado",
+          unstage: "Cambio retirado",
+        }[change.action],
+      );
+      onChanged();
+    } catch (error) {
+      const code = error instanceof Error ? error.message : String(error);
+      const errors: Record<string, string> = {
+        patch_conflict:
+          "El repositorio cambió durante la revisión. Comprueba los cambios de nuevo.",
+        git_identity_missing:
+          "Configura tu nombre y correo en Git antes de hacer commit.",
+        git_index_locked: "Otra operación tiene bloqueado el índice.",
+        git_rejected:
+          "Git rechazó la operación. Revisa los hooks y el estado del remoto.",
+        git_signing_failed:
+          "No se pudo firmar el commit. Comprueba la configuración de firma.",
+        git_limit:
+          "La revisión supera el límite de Legion. Reduce el conjunto de cambios.",
+        invalid_transition:
+          "Comprueba la rama, los conflictos y los cambios preparados.",
+        task_conflict:
+          "Hay una operación Git pendiente. Termínala antes de continuar.",
+        operation_uncertain:
+          "Resultado incierto. Comprueba el historial y el remoto antes de repetir.",
+        git_unavailable:
+          change.action === "publish"
+            ? "Comprueba el destino de publicación de origin."
+            : "Git no está disponible.",
+      };
+      report(errors[code] ?? reason(error));
+    } finally {
+      refresh((v) => v + 1);
+      working(false);
+    }
+  }
   const [notice, setNotice] = useState("");
   useEffect(() => {
     let live = true;
+    setRef("");
     setNotice("Consultando…");
     api
       .status()
       .then((result) => {
         if (!live) return;
         setChanges(result.changes);
+        setRef(result.branch ?? "");
+        setHead(result.head ?? "");
         branch(result.branch ?? "HEAD");
         setNotice(result.changes.length ? "" : "Sin cambios");
       })
       .catch((e) => {
         if (!live) return;
         setChanges([]);
+        setHead("");
         branch("");
         setNotice(reason(e));
       });
@@ -220,7 +302,52 @@ export function Sidebar({
       <div className="scroll explorer">
         {git ? (
           <>
-            {notice && <small>{notice}</small>}
+            <div className="gitPanel">
+              <div className="gitRef">
+                <GitBranch />
+                <strong>{refName || (head ? "HEAD separado" : "Git")}</strong>
+                <small>{head.slice(0, 8)}</small>
+              </div>
+              <textarea
+                aria-label="Mensaje del commit"
+                placeholder="Mensaje del commit"
+                disabled={busy}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <div className="gitActions">
+                <button
+                  className="commit"
+                  disabled={blocked || !staged || !message.trim() || tooLong}
+                  onClick={() => mutate({ action: "commit", message })}
+                >
+                  <GitCommitHorizontal />
+                  Commit · {staged}
+                </button>
+                <button
+                  className="publish"
+                  disabled={blocked || !head}
+                  title="Publicar la rama en origin"
+                  onClick={() => mutate({ action: "publish" })}
+                >
+                  <Upload />
+                  Publicar
+                </button>
+              </div>
+              {tooLong && <small>El mensaje supera los 4096 bytes.</small>}
+              {conflict && (
+                <small>
+                  Resuelve los conflictos en Git antes de continuar.
+                </small>
+              )}
+              {dirtyPath && (
+                <small>Guarda {dirtyPath} para incluir tu edición.</small>
+              )}
+              <small role="status">
+                {busy ? "Operación en curso…" : result}
+              </small>
+              {notice && <small>{notice}</small>}
+            </div>
             {(["staged", "worktree"] as const).map(
               (side) =>
                 changes.some((c) => c[side]) && (
@@ -231,15 +358,39 @@ export function Sidebar({
                     {changes
                       .filter((c) => c[side])
                       .map((c) => (
-                        <button
-                          key={c.path}
-                          title={c.path}
-                          onClick={() => preview(c.path, side)}
-                        >
-                          <FileText />
-                          <span>{c.path}</span>
-                          <b>{c[side]?.[0].toUpperCase()}</b>
-                        </button>
+                        <div className="gitRow" key={c.path}>
+                          <button
+                            title={c.path}
+                            onClick={() => preview(c.path, side)}
+                          >
+                            <FileText />
+                            <span>{c.path}</span>
+                            <b>{c[side]?.[0].toUpperCase()}</b>
+                          </button>
+                          {side === "worktree" ? (
+                            <button
+                              className="stage"
+                              title={"Preparar " + c.path}
+                              disabled={blocked || dirtyPath === c.path}
+                              onClick={() =>
+                                mutate({ action: "stage", path: c.path })
+                              }
+                            >
+                              <Plus />
+                            </button>
+                          ) : (
+                            <button
+                              className="unstage"
+                              title={"Retirar " + c.path}
+                              disabled={blocked}
+                              onClick={() =>
+                                mutate({ action: "unstage", path: c.path })
+                              }
+                            >
+                              <Minus />
+                            </button>
+                          )}
+                        </div>
                       ))}
                   </div>
                 ),

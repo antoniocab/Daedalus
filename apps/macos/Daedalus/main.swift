@@ -91,7 +91,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             let phase = CommandLine.arguments.contains("--restart") ? "restart" :
                 (CommandLine.arguments.contains("--missing") ? "missing" : "first")
             let script = try! String(contentsOf:url,encoding:.utf8)
-            web.evaluateJavaScript("window.testPhase = '\(phase)';\n" + script) { _, error in
+            let gitTest = CommandLine.arguments.contains("--git-test")
+            web.evaluateJavaScript("window.gitTest = \(gitTest); window.testPhase = '\(phase)';\n" + script) { _, error in
                 if let error { self.fail(error.localizedDescription) }
             }
         }
@@ -158,6 +159,15 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         let folder = selected
         queue.async {
             do {
+                if op == "git_change" {
+                    let result = try self.bridge.gitChange(input) { root, action, review in
+                        DispatchQueue.main.sync {
+                            self.confirmGit(root:root, action:action, review:review)
+                        }
+                    }
+                    DispatchQueue.main.async { reply(result,nil) }
+                    return
+                }
                 if op == "desktop" {
                     let target = try self.bridge.desktopTarget(input)
                     DispatchQueue.main.async {
@@ -200,6 +210,59 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             }
         }
     }
+    private func confirmGit(root:URL, action:String, review:Frame) -> Bool {
+        guard let branch = review["branch"] as? String, let paths = review["paths"] as? [String],
+              let change = review["change"] as? Frame else { return false }
+        let message = change["message"] as? String
+        let target = review["target"] as? String
+        let head = review["head"] as? String
+        if smoke {
+            guard CommandLine.arguments.contains("--git-test"), let fixture,
+                  root.path == fixture.resolvingSymlinksInPath().appendingPathComponent("A").path,
+                  branch == "main" else { return false }
+            if action == "publish" { return target == fixture.appendingPathComponent("remote.git").path }
+            return paths == ["README.md"] && (action != "commit" || message == "Daedalus smoke")
+        }
+        let label:String
+        var lines = [root.path, "Rama · " + branch]
+        switch action {
+        case "stage": label = "Preparar"
+        case "unstage": label = "Retirar"
+        case "commit":
+            guard let message else { return false }
+            label = "Crear commit"
+            lines += ["", "Mensaje", message]
+        case "publish":
+            guard let target, let head else { return false }
+            label = "Publicar"
+            lines += ["", "Destino · origin", target, "refs/heads/" + branch, "", "Commit", head]
+        default: return false
+        }
+        if !paths.isEmpty { lines += ["", "Archivos"] + paths }
+        let alert = NSAlert()
+        alert.messageText = label + " · " + root.lastPathComponent
+        alert.informativeText = [
+            "stage":"Se preparará el contenido en disco. Los cambios sin guardar quedan fuera.",
+            "unstage":"Se conservarán los cambios en disco.",
+            "commit":"Solo se incluirán los cambios preparados. El commit será local.",
+            "publish":"Se publicará el historial de esta rama hasta el commit indicado, sin forzar."
+        ][action] ?? ""
+        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:480,height:220))
+        scroll.hasVerticalScroller = true
+        let text = NSTextView(frame:scroll.contentView.bounds)
+        text.isEditable = false
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.font = .monospacedSystemFont(ofSize:12, weight:.regular)
+        text.string = lines.joined(separator:"\n")
+        scroll.documentView = text
+        alert.accessoryView = scroll
+        alert.addButton(withTitle:"Cancelar")
+        alert.addButton(withTitle:label)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     func windowShouldClose(_ sender:NSWindow) -> Bool { NSApp.terminate(nil); return false }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         if smoke { return .terminateNow }

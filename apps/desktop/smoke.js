@@ -9,7 +9,7 @@ void (async () => {
     throw Error(name + " · " + document.body.innerText.slice(0, 400));
   };
   const type = (text) => {
-    const field = $("section:not([hidden]) textarea");
+    const field = $("section:not([hidden]) .chat textarea");
     Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       "value",
@@ -25,7 +25,7 @@ void (async () => {
         () =>
           document.querySelectorAll(".tab").length === 1 &&
           $(".tab.chosen button span")?.textContent === "B" &&
-          $("textarea:enabled")?.value === "Borrador de B" &&
+          $(".chat textarea:enabled")?.value === "Borrador de B" &&
           $(".toast")?.textContent.includes("Proyectos no disponibles"),
         "missing project",
       );
@@ -38,9 +38,10 @@ void (async () => {
           document.querySelectorAll(".tab").length === 2 &&
           $(".tab button span")?.textContent === "B" &&
           $(".tab.chosen button span")?.textContent === "B" &&
-          $("section:not([hidden]) textarea:enabled")?.value ===
+          $("section:not([hidden]) .chat textarea:enabled")?.value ===
             "Borrador de B" &&
-          $("section[hidden] textarea:enabled")?.value === "Borrador de A" &&
+          $("section[hidden] .chat textarea:enabled")?.value ===
+            "Borrador de A" &&
           $("section[hidden] .history [aria-current=true]")?.title ===
             "Conversación 1",
         "restart",
@@ -161,16 +162,49 @@ void (async () => {
     await closeEditor();
     if ($("[role=alert]")) throw Error($("[role=alert]").textContent);
     $(".switch button:last-child").click();
-    await wait(
-      () => $(".explorer button")?.title === "README.md",
-      "git status",
-    );
-    $(".explorer button").click();
+    await wait(() => $(".gitRow button")?.title === "README.md", "git status");
+    $(".gitRow button").click();
     await wait(() => $("pre")?.textContent.includes("+A"), "git diff");
     $("header button").click();
+    if (window.gitTest) {
+      const click = async (selector) => {
+        await wait(() => $(selector + ":enabled"), selector);
+        $(selector).click();
+      };
+      const done = async (expected) =>
+        await wait(
+          () => $(".gitPanel [role=status]")?.textContent.startsWith(expected),
+          expected,
+        );
+      await click(".stage");
+      await done("Cambio preparado");
+      await click(".unstage");
+      await done("Cambio retirado");
+      await click(".stage");
+      await done("Cambio preparado");
+      const message = $(".gitPanel textarea");
+      const fill = (value) => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        ).set.call(message, value);
+        message.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      fill("cancel");
+      await click(".commit");
+      await done("Operación cancelada");
+      if (message.value !== "cancel" || !$(".unstage"))
+        throw Error("cancel mutated index");
+      fill("Daedalus smoke");
+      await click(".commit");
+      await done("Commit creado");
+      if (message.value) throw Error("commit message");
+      await click(".publish");
+      await done("Publicado en origin");
+    }
     $(".switch button").click();
     $(".start").click();
-    await wait(() => $("textarea:enabled"), "create");
+    await wait(() => $(".chat textarea:enabled"), "create");
     type("Prueba local");
     await wait(() => $(".send:enabled"), "composer");
     $(".send").click();
@@ -205,7 +239,7 @@ void (async () => {
       () =>
         $(".send:enabled") &&
         !$(".bottom [role=alert]") &&
-        $("textarea").value === "Borrador de A",
+        $(".chat textarea").value === "Borrador de A",
       "cancel preview",
     );
     $(".tree button[title='sample.rs']").click();
@@ -241,7 +275,7 @@ void (async () => {
     )
       throw Error("BOM or EOL");
     await closeEditor();
-    if ($("textarea").value !== "Borrador de A")
+    if ($(".chat textarea").value !== "Borrador de A")
       throw Error("draft after edit");
     document.querySelectorAll(".tab")[1].querySelector("button").click();
     await wait(() => $("section:not([hidden]) .start:enabled"), "B again");
@@ -251,7 +285,7 @@ void (async () => {
     $("#open").click();
     await wait(
       () =>
-        $("textarea")?.value === "Borrador de A" &&
+        $(".chat textarea")?.value === "Borrador de A" &&
         $(".answer")?.textContent.includes("Prueba local"),
       "restore",
     );
@@ -259,15 +293,18 @@ void (async () => {
     await wait(
       () =>
         $("section:not([hidden]) header strong").textContent ===
-          "Conversación 2" && $("textarea:enabled"),
+          "Conversación 2" && $(".chat textarea:enabled"),
       "second",
     );
     $(".history button[title='Conversación 1']").click();
-    await wait(() => $("textarea")?.value === "Borrador de A", "first");
+    await wait(() => $(".chat textarea")?.value === "Borrador de A", "first");
     $(".tab button").click();
     await wait(() => $("section:not([hidden]) .start:enabled"), "B ready");
     $("section:not([hidden]) .start").click();
-    await wait(() => $("section:not([hidden]) textarea:enabled"), "B chat");
+    await wait(
+      () => $("section:not([hidden]) .chat textarea:enabled"),
+      "B chat",
+    );
     type("Borrador de B");
     await window.flushDrafts();
     await finish(null);

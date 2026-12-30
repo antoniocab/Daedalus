@@ -14,7 +14,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
-[Compila la primera aplicación de macOS](apps/desktop/README.md) para abrir proyectos en pestañas, consultar archivos y diferencias de Git y probar el chat persistente. Cabra repite mensajes en local por defecto. Al reiniciar, Daedalus recupera las pestañas y el hilo elegido en cada proyecto. En Archivos puedes editar texto UTF-8 de hasta 128 KiB y guardar con ⌘S. Haz clic derecho para elegir otra aplicación o mostrar el archivo en Finder. Las diferencias de Git siguen en modo de lectura. Puedes elegir qué turnos compartir antes de confirmar el envío a un proveedor externo.
+[Compila la primera aplicación de macOS](apps/desktop/README.md) para abrir proyectos en pestañas, consultar archivos y diferencias de Git y probar el chat persistente. Cabra repite mensajes en local por defecto. Al reiniciar, Daedalus recupera las pestañas y el hilo elegido en cada proyecto. En Archivos puedes editar texto UTF-8 de hasta 128 KiB y guardar con ⌘S. Haz clic derecho para elegir otra aplicación o mostrar el archivo en Finder. En Git puedes revisar diferencias, preparar o retirar archivos, hacer commit del índice y confirmar por separado la publicación en la misma rama de `origin`. Puedes elegir qué turnos compartir antes de confirmar el envío a un proveedor externo.
 
 Legion `0.1.0-dev` queda como [candidato a alpha](piloto/d024/RESULTADOS.md#d-02424) tras 344 pruebas y 50 rondas en macOS arm64 con proveedores simulados. La publicación sigue pendiente.
 

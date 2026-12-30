@@ -1,4 +1,4 @@
-# Daedalus · M3.3
+# Daedalus · M3.4
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -26,6 +26,14 @@ Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror
 - Si hay cambios pendientes, puedes guardar, descartar o cancelar al cerrar o sustituir el documento. Si otra aplicación cambia el contenido en disco, Legion rechaza el guardado y mantiene tu edición. Copia los cambios que quieras conservar, pulsa **Recargar desde disco** y descarta la copia local solo cuando estés listo para combinar los cambios.
 - Con clic derecho o **…** puedes **Abrir externamente** con la aplicación predeterminada, elegir **Abrir con…** o **Mostrar en Finder**. Las aplicaciones externas leen la versión en disco. Legion restringe la apertura de ejecutables, enlaces y formatos no admitidos. Finder también permite revelar carpetas.
 
+## Git
+
+1. En **Git**, pulsa un archivo para ver las diferencias. **+** prepara la versión en disco y **−** retira del índice sin descartar los cambios locales. Un archivo puede aparecer en ambos grupos si se ha vuelto a modificar. Guarda el editor antes de preparar ese archivo.
+2. Escribe el mensaje y pulsa **Commit**. Revisa la rama, el mensaje y la lista completa de archivos preparados en el diálogo de macOS. El commit es local. Cancelar mantiene el mensaje.
+3. **Publicar** envía el historial de la rama actual hasta el commit indicado a la misma rama de `origin`. Comprueba la URL y el hash antes de confirmar. Requiere un único destino compatible configurado en Git y credenciales que funcionen sin una terminal interactiva. No se fuerza la publicación.
+
+Legion valida otra vez la revisión antes de ejecutar cada acción con un permiso de un uso. Si el repositorio cambia, actualiza el estado y vuelve a revisar. Si se pierde la conexión durante la operación, comprueba el historial y el remoto antes de repetir. La aplicación respeta la identidad, la firma y los hooks de Git. Utiliza repositorios de confianza.
+
 ## Prueba aislada
 
 ```sh
@@ -34,4 +42,4 @@ sh apps/macos/Diagnostic/build.sh
 python3 piloto/aceptacion_d017.py
 ```
 
-La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.
+La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El script prepara y retira un archivo, cancela un commit, crea otro y lo publica contra un remoto bare temporal. Las confirmaciones de prueba se simulan para datos concretos dentro de ese entorno. Se compara el hash, el mensaje y el único archivo publicado. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.
