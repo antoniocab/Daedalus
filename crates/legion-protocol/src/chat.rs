@@ -40,6 +40,8 @@ pub enum ChatOp {
     },
     Draft {
         thread: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<Uuid>,
         text: String,
         attachments: Vec<String>,
     },

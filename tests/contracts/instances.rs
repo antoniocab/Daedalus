@@ -131,3 +131,51 @@ fn instance_profiles_are_stable_across_projects_and_restart() {
         1
     );
 }
+
+#[test]
+#[ignore = "Unix socket and synthetic stored instance specs"]
+fn incompatible_instances_do_not_hide_the_healthy_registry() {
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    for root in ["alpha", "beta"] {
+        fs::create_dir(dir.path().join(root)).unwrap();
+    }
+    let mut store = legion::Store::open_catalog(&dir.path().join("legion.sqlite3")).unwrap();
+    let p = store.register_project(&dir.path().join("alpha")).unwrap();
+    assert!(store.select_project(p).unwrap());
+    store
+        .register_instance("bad", "opencode", "DO_NOT_PERSIST", None)
+        .unwrap();
+    store
+        .register_instance(
+            "legacy",
+            "codex",
+            r#"[{"adapter":"codex","role":"chat","effort":"obsolete"},null]"#,
+            None,
+        )
+        .unwrap();
+    drop(store);
+    let (child, keys) = launch_registry(dir.path());
+    let h = Host {
+        dir,
+        child,
+        ticket: keys[0],
+    };
+    let (mut c, p) = client(&h, keys[0], "alpha");
+    let r = c.call(op(&p, add("ok", "cabra")));
+    assert_eq!(r["type"], "instances", "{r}");
+    assert!(!r.to_string().contains("DO_NOT_PERSIST"));
+    assert!(!r.to_string().contains("obsolete"));
+    for row in &r["entries"].as_array().unwrap()[..2] {
+        assert_eq!(row["state"], "incompatible");
+        assert_eq!(row["issue"], "invalid_request");
+        assert!(row["target"].is_null());
+    }
+    assert_eq!(r["entries"][2]["state"], "idle");
+    assert_eq!(c.call(op(&p, json!({"action":"list"}))), r);
+    let removed = c.call(op(
+        &p,
+        json!({"action":"remove","id":r["entries"][0]["id"]}),
+    ));
+    assert_eq!(removed["entries"].as_array().unwrap().len(), 2);
+}

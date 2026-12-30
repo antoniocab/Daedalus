@@ -251,6 +251,7 @@ pub enum WorkerEvent {
     Barrier(Barrier),
     Progress(String),
     Complete(String, Vec<crate::Edge>),
+    ChatFailed(crate::chat::Cause),
     Failed(String),
 }
 

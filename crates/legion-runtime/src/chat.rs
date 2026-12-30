@@ -7,7 +7,21 @@ use std::{
 };
 
 use super::claude::Claude;
+use legion::{chat::Cause, cycle::Failure};
 use legion_protocol::chat::{Provider, Target};
+
+pub(super) fn provider_error(event: &Value) -> Cause {
+    let error = event.get("error").unwrap_or(event);
+    ["code", "type", "name", "message"]
+        .iter()
+        .filter_map(|field| error.get(field).and_then(Value::as_str))
+        .chain(error.as_str())
+        .find_map(|s| match s {
+            "max_tokens" | "max_output_tokens" | "length" => Some(Cause::Length),
+            _ => Failure::from_diagnostic(s).map(|f| Cause::classify(&f.into())),
+        })
+        .unwrap_or(Cause::Provider)
+}
 
 /// Only caller-authorized context enters the provider prompt.
 pub fn prompt(
@@ -33,7 +47,7 @@ pub fn prompt(
 #[derive(Default)]
 struct Events {
     claude: Claude,
-    codex_done: bool,
+    finished: bool,
     text: bool,
     seen: std::collections::BTreeSet<String>,
 }
@@ -42,8 +56,7 @@ impl Events {
         match provider {
             Provider::Api => false,
             Provider::Claude => self.claude.finished,
-            Provider::Opencode => self.text,
-            Provider::Codex => self.text && self.codex_done,
+            Provider::Opencode | Provider::Codex => self.text && self.finished,
         }
     }
     fn event(
@@ -57,19 +70,36 @@ impl Events {
         }
         let item: Value = serde_json::from_slice(line)?;
         let kind = item["type"].as_str().context("Evento sin tipo")?;
-        ensure!(!self.codex_done, "Evento posterior al cierre");
+        ensure!(!self.finished, Cause::InvalidResponse);
         let text = match (provider, kind) {
-            (
-                _,
-                "error" | "turn.failed" | "tool_use" | "tool_call" | "tool" | "permission.asked",
-            ) => anyhow::bail!("Error o herramienta no permitida"),
+            (_, "error" | "turn.failed") => anyhow::bail!(provider_error(&item)),
+            (_, "tool_use" | "tool_call" | "tool" | "permission.asked") => {
+                anyhow::bail!(Cause::ToolDenied)
+            }
+            (Provider::Opencode, "step_finish") => {
+                match item
+                    .pointer("/part/reason")
+                    .or_else(|| item.get("reason"))
+                    .and_then(Value::as_str)
+                {
+                    Some("stop") => self.finished = true,
+                    Some("length" | "max_tokens") => anyhow::bail!(Cause::Length),
+                    Some("tool-calls") => anyhow::bail!(Cause::ToolDenied),
+                    _ => anyhow::bail!(Cause::Incomplete),
+                }
+                return Ok(());
+            }
             (Provider::Opencode, "text") => item
                 .pointer("/part/text")
                 .or_else(|| item.get("text"))
                 .and_then(Value::as_str)
                 .context("Falta texto")?,
             (Provider::Codex, "turn.completed") => {
-                self.codex_done = true;
+                if let Some(reason) = item.get("finish_reason") {
+                    ensure!(reason != "length", Cause::Length);
+                    ensure!(reason == "stop", Cause::Incomplete);
+                }
+                self.finished = true;
                 return Ok(());
             }
             (Provider::Codex, "item.started" | "item.updated" | "item.completed") => {
@@ -82,7 +112,7 @@ impl Events {
                         ensure!(self.seen.insert(id.into()), "ID duplicado");
                         part["text"].as_str().context("Sin respuesta")?
                     }
-                    _ => anyhow::bail!("Elemento no permitido"),
+                    _ => anyhow::bail!(Cause::ToolDenied),
                 }
             }
             _ => return Ok(()),
@@ -102,7 +132,7 @@ pub fn stream(
     let label = target.label()?;
     let model = target.model.as_str();
     if target.provider == Provider::Api {
-        return emit(&crate::api::ask(model, prompt)?);
+        return crate::api::chat(model, prompt, emit);
     }
     let dir = legion::local::scratch()?;
     let mut input = tempfile::tempfile()?;
@@ -196,11 +226,8 @@ pub fn stream(
     loop {
         emit("")?; // cancellation check even when the provider is quiet
         let status = child.try_wait()?;
-        ensure!(
-            start.elapsed() < Duration::from_secs(120)
-                && out.as_file().metadata()?.len() <= 4_194_304,
-            "Límite de tiempo o salida"
-        );
+        ensure!(start.elapsed() < Duration::from_secs(120), Cause::Timeout);
+        ensure!(out.as_file().metadata()?.len() <= 4_194_304, Cause::Length);
         (&mut reader).take(4_194_305).read_to_end(&mut buf)?;
         let mut used = 0;
         for line in buf.split_inclusive(|b| *b == b'\n') {
@@ -214,10 +241,8 @@ pub fn stream(
         }
         buf.drain(..used);
         if let Some(status) = status {
-            ensure!(
-                status.success() && stream.complete(target.provider),
-                "El proveedor terminó sin confirmar el resultado"
-            );
+            ensure!(status.success(), Cause::Provider);
+            ensure!(stream.complete(target.provider), Cause::Incomplete);
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -246,24 +271,62 @@ pub fn worker() -> Result<()> {
         let mut total = 0;
         stream(&target, &prompt, &mut |part| {
             total += part.len();
-            ensure!(total <= 262144, "Salida excesiva");
+            ensure!(total <= 262144, Cause::Length);
             for chunk in part.chars().collect::<Vec<_>>().chunks(1024) {
                 write(WorkerEvent::Progress(chunk.iter().collect()))?;
             }
             Ok(())
         })?;
-        ensure!(total > 0, "Sin respuesta");
+        ensure!(total > 0, Cause::Incomplete);
         Ok(())
     };
     write(match run() {
         Ok(()) => WorkerEvent::Complete(String::new(), vec![]),
-        Err(_) => WorkerEvent::Failed("Fallo del proveedor".into()),
+        Err(err) => WorkerEvent::ChatFailed(Cause::classify(&err)),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn typed_errors_cross_chat_adapters() {
+        for (provider, line, cause) in [
+            (
+                Provider::Claude,
+                r#"{"type":"stream_event","event":{"delta":{"stop_reason":"max_tokens"}}}"#,
+                Cause::Length,
+            ),
+            (
+                Provider::Claude,
+                r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"max_tokens","result":"ok"}"#,
+                Cause::Length,
+            ),
+            (
+                Provider::Codex,
+                r#"{"type":"turn.failed","error":{"code":"context_length_exceeded"}}"#,
+                Cause::Context,
+            ),
+            (
+                Provider::Codex,
+                r#"{"type":"turn.completed","finish_reason":"length"}"#,
+                Cause::Length,
+            ),
+            (
+                Provider::Opencode,
+                r#"{"type":"error","error":{"message":"Request timed out"}}"#,
+                Cause::Timeout,
+            ),
+            (Provider::Opencode, "{", Cause::InvalidResponse),
+        ] {
+            let mut events = Events::default();
+            let error = events
+                .event(provider, line.as_bytes(), &mut |_| Ok(()))
+                .unwrap_err();
+            assert_eq!(Cause::classify(&error), cause);
+            assert!(!events.complete(provider));
+        }
+    }
     #[test]
     fn incomplete_turns_and_tool_calls_are_not_answers() -> Result<()> {
         for (provider, line, tool) in [

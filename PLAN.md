@@ -886,8 +886,14 @@ Cuando termina el proceso, el host guarda el tiempo, el último cargo, el result
 
 #### D-024.21 · Chat, borradores, errores e instancias · P1
 
-- [ ] Proteger borradores con revisión y conflicto explícito ante escrituras tardías. Distinguir respuesta completa, límite de longitud y error tipado conservando la causa.
-- [ ] Aislar una instancia incompatible y permitir consultar las demás. Distinguir una mutación confirmada de un fallo al refrescar la lista para evitar repetir la operación.
+- [x] Proteger borradores con revisión y conflicto explícito ante escrituras tardías. Distinguir respuesta completa, límite de longitud y error tipado conservando la causa.
+- [x] Aislar una instancia incompatible y permitir consultar las demás. Distinguir una mutación confirmada de un fallo al refrescar la lista para evitar repetir la operación.
+
+**[Chat e instancias](piloto/IPC.md#chat-instancias).** Cada guardado valida y sustituye la revisión del borrador dentro de una transacción. Si otra ventana se adelantó, el cliente recibe `draft_conflict`. Cuando se envía el borrador, Legion lo vacía y cambia su revisión junto con el mensaje. La restauración portable conserva el contenido y genera una revisión local nueva.
+
+Solo las respuestas `completed` entran en el historial del siguiente turno. `truncated` conserva los fragmentos disponibles y `failed` registra una causa tipada sin guardar el diagnóstico del proveedor. El registro de instancias señala configuraciones incompatibles por fila y mantiene visibles las reservas. Si el cambio quedó guardado y falla la actualización, `instances_committed` permite repetir solo la consulta.
+
+**Validación local.** En macOS arm64 pasaron 334 pruebas, incluidas 103 de contrato. El traslado cifrado de dos proyectos mantuvo los hilos y rechazó un guardado con la revisión de origen. En 20 rondas, dos procesos de la CLI intentaron guardar sobre la misma revisión. En cada ronda se guardó una sola edición, la otra recibió `draft_conflict` y la lectura posterior coincidió con el texto y la revisión aceptados. Un reinicio y un envío tampoco permitieron recuperar una revisión obsoleta. Las pruebas con proveedores simulados conservaron el texto parcial y distinguieron el límite de longitud, la falta de cierre y el error de cuota. Otra prueba provocó un fallo al leer las reservas después de confirmar un alta. La consulta posterior mostró la instancia registrada una sola vez.
 
 #### D-024.22 · Project Discovery y compatibilidad · P1
 

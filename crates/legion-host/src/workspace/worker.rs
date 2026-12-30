@@ -179,7 +179,10 @@ fn supervise(
                 tick: &mut dyn FnMut() -> anyhow::Result<()>| {
         deliver(stdin, data, || {
             anyhow::ensure!(!cancelled(), "Cancelado");
-            anyhow::ensure!(started.elapsed() < MAX_RUNTIME, "Tiempo agotado");
+            anyhow::ensure!(
+                started.elapsed() < MAX_RUNTIME,
+                legion::cycle::Failure::Timeout
+            );
             tick()
         })
     };
@@ -189,7 +192,10 @@ fn supervise(
     loop {
         anyhow::ensure!(!cancelled(), "Cancelado");
         tick()?;
-        anyhow::ensure!(started.elapsed() < MAX_RUNTIME, "Tiempo agotado");
+        anyhow::ensure!(
+            started.elapsed() < MAX_RUNTIME,
+            legion::cycle::Failure::Timeout
+        );
         if completed.is_some() {
             if let Some(status) = child.try_wait()? {
                 guard.0 = None;
@@ -213,6 +219,7 @@ fn supervise(
                 WorkerEvent::Throttled { after } => {
                     return Err(legion::cycle::Throttle(after).into());
                 }
+                WorkerEvent::ChatFailed(cause) => return Err(cause.into()),
                 WorkerEvent::Failed(message) => anyhow::bail!("Worker falló: {message}"),
             },
             Err(RecvTimeoutError::Timeout) => {}

@@ -113,8 +113,9 @@ impl Workspace {
                     project,
                     thread,
                     title,
-                    text: draft.text,
-                    attachments: draft.attachments,
+                    draft_revision: draft.revision,
+                    text: draft.content.text,
+                    attachments: draft.content.attachments,
                     last_seq,
                     archived,
                 });
@@ -149,12 +150,24 @@ impl Workspace {
             }
             _ if archived => return Ok(Reply::error(E::InvalidTransition)),
             Draft {
-                text, attachments, ..
+                text,
+                attachments,
+                revision,
+                ..
             } => {
                 validate_paths(&attachments)?;
                 let d = legion::chat::Draft { text, attachments };
                 ensure!(serde_json::to_vec(&d)?.len() <= 10240, E::InvalidRequest);
-                store.draft(thread, &d)?;
+                let next = store
+                    .draft(thread, &d, revision.unwrap_or_default())?
+                    .ok_or(E::DraftConflict)?;
+                if revision.is_some() {
+                    return Ok(Reply::DraftSaved {
+                        project,
+                        thread,
+                        revision: next,
+                    });
+                }
             }
             SendLocal { key, text, .. } => {
                 ensure!(!key.is_nil(), E::InvalidRequest);
@@ -199,7 +212,7 @@ impl Workspace {
                         text,
                         attachments: context.attachments,
                     })
-                    .unwrap_or(draft);
+                    .unwrap_or(draft.content);
                 ensure!(
                     !message.text.trim().is_empty() && message.text.len() <= 8192,
                     E::InvalidRequest
@@ -282,13 +295,19 @@ impl Workspace {
                             Some(input) => host.external_answer(project, thread, key, &input),
                             None => host.local_answer(project, thread, key, &answer),
                         };
-                        if result.is_err() {
-                            let _ = host.emit(project, thread, key, Body::Failed);
+                        if let Err(err) = result {
+                            use legion::chat::Cause;
+                            let cause = if err.is::<Cause>() || err.is::<legion::cycle::Failure>() {
+                                Cause::classify(&err)
+                            } else {
+                                Cause::Worker
+                            };
+                            let _ = host.emit(project, thread, key, cause.terminal());
                         }
                     })
                     .is_err()
                 {
-                    store.chat_append(thread, &Body::Failed)?;
+                    store.chat_append(thread, &legion::chat::Cause::Worker.terminal())?;
                     return Ok(Reply::error(E::ChatUnavailable));
                 }
                 return Ok(Reply::ChatAccepted {

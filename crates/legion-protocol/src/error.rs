@@ -57,6 +57,7 @@ error_codes! {
     // D-018 · únicamente para el chat local en desarrollo.
     UnknownThread => "unknown_thread",
     ChatUnavailable => "chat_unavailable",
+    DraftConflict => "draft_conflict",
     ChatDenied => "chat_denied",
 }
 

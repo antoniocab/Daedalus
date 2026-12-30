@@ -41,8 +41,12 @@ if prompt['message']=='silent':
  time.sleep(3)
  (exe.parent/'leaked').touch()
  sys.exit(1)
+if prompt['message'] in ('short','unfinished'):
+ emit(type='text',part={'text':'fragment'})
+ if prompt['message']=='short': emit(type='step_finish',part={'reason':'length'})
+ sys.exit(0)
 if prompt['message']=='bad':
- emit(type='error',message='DO_NOT_PERSIST')
+ emit(type='error',error={'code':'rate_limit_exceeded','message':'DO_NOT_PERSIST'})
  sys.exit(1)
 if name=='claude':
  assert arg('--model')=='sonnet' and arg('--effort')=='low' and arg('--tools')=='' and '--include-partial-messages' in args
@@ -205,6 +209,7 @@ fn errors_are_private_and_silent_workers_cancel() {
     }
     let result = run(&h, &["resume", t], None, true);
     assert_eq!(result["events"][1]["body"]["kind"], "failed");
+    assert_eq!(result["events"][1]["body"]["cause"], "quota");
     assert!(!result.to_string().contains("DO_NOT_PERSIST"));
     let ack = run(
         &h,
@@ -729,9 +734,18 @@ fn attachment_consent_binds_the_exact_turn_and_does_not_persist_contents() {
         assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("completed"));
     };
     let draft = || {
+        let info = run(&h, &["resume", t], None, true);
         run(
             &h,
-            &["draft", t, "read notes", "--attach", "notes.md"],
+            &[
+                "draft",
+                t,
+                "read notes",
+                "--attach",
+                "notes.md",
+                "--revision",
+                info["draft_revision"].as_str().unwrap(),
+            ],
             None,
             true,
         )
@@ -1211,4 +1225,65 @@ fn attachment_warning_keeps_the_preview_machine_readable() {
     );
     assert!(data["confirmation"].is_string());
     assert!(!dir.join("calls").exists());
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn incomplete_chat_preserves_deltas_but_only_complete_answers_enter_history() {
+    let (h, tickets) = fixture(3);
+    let id = run(&h, &["new", "limits"], None, true);
+    let t = id.as_str().unwrap();
+    for (ticket, (text, end)) in tickets.iter().zip([
+        ("short", "truncated"),
+        ("unfinished", "failed"),
+        ("opencode", "completed"),
+    ]) {
+        let ack = run(
+            &h,
+            &[
+                "send",
+                t,
+                text,
+                "--provider",
+                "opencode",
+                "--model",
+                "opencode-go/test",
+                "--effort",
+                "low",
+                "--history",
+            ],
+            Some(ticket),
+            true,
+        );
+        let cursor = ack["seq"].as_i64().unwrap();
+        let out = cli::cli(&h)
+            .arg("--host-profile")
+            .arg(h.dir.path())
+            .args(["thread", "watch", t, "--after", &cursor.to_string()])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let r = run(
+            &h,
+            &["resume", t, "--after", &cursor.to_string()],
+            None,
+            true,
+        );
+        let events = r["events"].as_array().unwrap();
+        let last = &events.last().unwrap()["body"];
+        assert_eq!(last["kind"], end, "{r}");
+        if end != "completed" {
+            assert_eq!(events[0]["body"]["text"], "fragment");
+        }
+        if end == "failed" {
+            assert_eq!(last["cause"], "incomplete");
+        }
+    }
+    let log = fs::read_to_string(h.dir.path().join("calls")).unwrap();
+    for line in log.lines() {
+        assert_eq!(
+            serde_json::from_str::<Value>(line).unwrap()["history"],
+            json!([])
+        );
+    }
 }

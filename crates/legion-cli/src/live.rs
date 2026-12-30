@@ -366,6 +366,15 @@ pub(super) fn dispatch(
                 project: p,
                 entries,
             } if *p == project => show(entries),
+            Reply::InstancesCommitted {
+                project: p,
+                refresh_error,
+            } if *p == project => {
+                eprintln!(
+                    "Cambio confirmado. Falló la actualización ({refresh_error}). Consulta la lista sin repetir el cambio."
+                );
+                show(&reply)
+            }
             _ => bail!("Respuesta inesperada del servidor"),
         };
     }

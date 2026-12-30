@@ -151,6 +151,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-024.20 · [Independent recovery](piloto/IPC.md#recuperacion-independiente).** A damaged patch receipt blocks the pending application in its project. Other projects can still open. If saving the final result fails temporarily, Legion retries the local write using the completed worker’s result. It never repeats the provider call to recover that write.
 
+**D-024.21 · [Chat and instances](piloto/IPC.md#chat-instancias).** When two windows edit a draft, Legion flags a stale save and keeps the newer version. Partial replies stay visible and only completed turns enter future prompts. If a change to an instance succeeds but refreshing the list fails, the client can request the list again without repeating the change.
+
 **D-024 · [Engine acceptance on macOS](piloto/d024/RESULTADOS.md).** Two temporary Rust projects ran side by side for 50 rounds with simulated providers. The host applied 50 patches exactly once, rejected 49 and cancelled one task while the other project finished. A separate human-approved run applied A once and left B unchanged after rejection. A [live traffic check](piloto/d024/RESULTADOS.md#trafico-real) sampled one low-effort turn each with Codex and OpenCode Go. Only the external clients showed IP sockets during sampling.
 
 **D-024.6 · [Local Legion acceptance](piloto/d024/README.md).** On macOS arm64, scan the Git history with Gitleaks, then run `bash piloto/d024/accept.sh` from the repository root with dependencies cached. The script checks formatting, Clippy, locked builds, all workspace tests including ignored tests, and four acceptance pilots. It uses temporary projects and simulated agents. Set `LEGION_ROUNDS=50` for the extended run.

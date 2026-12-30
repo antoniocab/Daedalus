@@ -7,10 +7,7 @@ use legion::{
     cycle::Admission,
     quota::{Decision, Instance, Policy, Priority, Request, Window},
 };
-use legion_protocol::{
-    providers::Probe,
-    usage::{Snapshot, Source},
-};
+use legion_protocol::usage::{Snapshot, Source};
 use legion_runtime::usage::{now, read};
 
 pub(super) use legion::CycleCharge as Charge;
@@ -44,7 +41,9 @@ fn resolve_binding(store: &Store, adapter: &str, model: &str, job: &Job) -> Resu
         if b.adapter != adapter {
             continue;
         }
-        let (probe, config): (Probe, Option<String>) = serde_json::from_str(&b.spec)?;
+        let Ok((probe, config)) = super::super::instances::spec(&b) else {
+            continue;
+        };
         if config.is_none()
             && probe.model.as_deref().is_none_or(|m| m == model)
             && (src != Source::Opencode || probe.model.is_some())

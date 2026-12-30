@@ -35,8 +35,10 @@ pub struct Entry {
     pub account_bound: bool,
     pub config_profile: Option<String>,
     pub thread: Option<Uuid>,
-    pub target: Probe,
-    pub availability: Availability,
+    pub target: Option<Probe>,
+    pub availability: Option<Availability>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<crate::ErrorCode>,
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reservation: Option<Uuid>,
@@ -46,6 +48,7 @@ pub struct Entry {
 pub enum State {
     Idle,
     Unavailable,
+    Incompatible,
     Detached,
     Reserved,
     Uncertain,

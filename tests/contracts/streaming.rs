@@ -153,3 +153,42 @@ fn kill_host_mid_stream_recovers_once_without_resending() {
     h.restart();
     assert_eq!(client(&h).call(watch(&p, &t, cursor + 1))["type"], "end");
 }
+
+#[test]
+#[ignore = "Two Unix clients with a temporary host"]
+fn draft_revision_survives_restart_and_rejects_late_writes_after_send() {
+    let mut h = host();
+    let mut a = client(&h);
+    let mut b = client(&h);
+    let p = a.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t = a.call(chat(&p, json!({"action":"create","title":"draft"})))["thread"].clone();
+    let info = || chat(&p, json!({"action":"info","thread":t}));
+    let save = |rev: &Value, text: &str| {
+        chat(
+            &p,
+            json!({"action":"draft","thread":t,"revision":rev,"text":text,"attachments":["README"]}),
+        )
+    };
+    let old = b.call(info())["draft_revision"].clone();
+    assert_eq!(old, json!(Uuid::nil()));
+    let first = a.call(save(&old, "one"))["revision"].clone();
+    assert!(first.is_string());
+    assert_eq!(b.call(save(&old, "late"))["code"], "draft_conflict");
+    let second = a.call(save(&first, "two"))["revision"].clone();
+    let last = a.call(save(&second, "one"))["revision"].clone();
+    assert_ne!(first, last);
+    h.restart();
+    let mut c = client(&h);
+    assert_eq!(c.call(info())["draft_revision"], last);
+    assert_eq!(c.call(save(&first, "late"))["code"], "draft_conflict");
+    let ack = c.call(chat(
+        &p,
+        json!({"action":"send_local","thread":t,"key":Uuid::new_v4()}),
+    ));
+    assert_eq!(ack["duplicate"], false, "{ack}");
+    assert_eq!(c.call(save(&last, "one"))["code"], "draft_conflict");
+    let cleared = c.call(info());
+    assert_ne!(cleared["draft_revision"], last);
+    assert_eq!(cleared["text"], "");
+    assert_eq!(cleared["attachments"], json!([]));
+}

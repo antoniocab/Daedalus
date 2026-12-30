@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use legion::{
     Store,
-    chat::{Body, Draft, Source},
+    chat::{Body, Cause, Draft, Source},
 };
 use legion_runtime::chat as provider;
 use serde_json::json;
@@ -31,6 +31,9 @@ pub enum Cmd {
     },
     Draft {
         id: Uuid,
+        /// Revisión de thread resume. Omitir solo para el primer guardado.
+        #[arg(long)]
+        revision: Option<Uuid>,
         text: String,
         #[arg(long)]
         attach: Vec<String>,
@@ -280,15 +283,24 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
             Ok(())
         }
         Cmd::Fork { id, title } => super::show(&store.new_thread(title, Some(id))?),
-        Cmd::Draft { id, text, attach } => {
+        Cmd::Draft {
+            id,
+            text,
+            attach,
+            revision,
+        } => {
             attachments(root, &attach, false)?;
-            store.draft(
-                id,
-                &Draft {
-                    text,
-                    attachments: attach,
-                },
-            )
+            store
+                .draft(
+                    id,
+                    &Draft {
+                        text,
+                        attachments: attach,
+                    },
+                    revision.unwrap_or_default(),
+                )?
+                .context("draft_conflict")
+                .and_then(|next| super::show(&next))
         }
         Cmd::Resume { id, after, limit } => {
             ensure!(after >= 0, "Cursor inválido");
@@ -301,7 +313,7 @@ pub fn run(store: &mut Store, root: &Path, cmd: Cmd) -> Result<()> {
                 events.push(store.chat_next(id, cursor)?.context("Evento ausente")?);
             }
             super::show(
-                &json!({ "id":id,"title":title,"draft":draft,"last_seq":last_seq,"archived":archived,"events":events }),
+                &json!({ "id":id,"title":title,"draft":draft.content,"draft_revision":draft.revision,"last_seq":last_seq,"archived":archived,"events":events }),
             )
         }
         Cmd::Stop { id, key } => {
@@ -357,7 +369,7 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
         }
     } else {
         ensure!(job.attach.is_empty(), "El borrador ya incluye sus adjuntos");
-        draft
+        draft.content
     };
     ensure!(
         !message.text.trim().is_empty() && message.text.len() <= 8192,
@@ -424,7 +436,7 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
                 return Ok(());
             }
             bytes += delta.len();
-            ensure!(bytes <= 262144, "Respuesta demasiado larga");
+            ensure!(bytes <= 262144, Cause::Length);
             for part in delta.chars().collect::<Vec<_>>().chunks(1024) {
                 let text: String = part.iter().collect();
                 store.chat_append(id, &Body::Delta { text: text.clone() })?;
@@ -452,8 +464,8 @@ fn send(store: &mut Store, root: &Path, job: Send) -> Result<()> {
         println!();
         Ok(())
     })();
-    if result.is_err() {
-        let _ = store.chat_append(id, &Body::Failed);
+    if let Err(err) = &result {
+        let _ = store.chat_append(id, &Cause::classify(err).terminal());
     }
     result
 }

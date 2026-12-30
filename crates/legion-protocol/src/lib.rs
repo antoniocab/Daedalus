@@ -232,6 +232,11 @@ pub enum Reply {
         project: Uuid,
         report: usage::Report,
     },
+    /// The mutation is durable. Refresh with List only.
+    InstancesCommitted {
+        project: Uuid,
+        refresh_error: ErrorCode,
+    },
     Instances {
         project: Uuid,
         entries: Vec<instances::Entry>,
@@ -397,7 +402,14 @@ pub enum Reply {
         thread: Uuid,
         title: String,
     },
+    DraftSaved {
+        project: Uuid,
+        thread: Uuid,
+        revision: Uuid,
+    },
     ThreadInfo {
+        #[serde(default)]
+        draft_revision: Uuid,
         project: Uuid,
         thread: Uuid,
         title: String,

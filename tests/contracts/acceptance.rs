@@ -138,8 +138,28 @@ fn encrypted_move_retains_sources_and_cursors_without_mixing_projects() {
         let (_, foreign, other, _) = &snapshots[1 - i];
         let t = s["id"].as_str().unwrap();
         let b = fork["id"].as_str().unwrap();
-        assert_eq!(json(root, name, &["thread", "resume", t]), *s);
-        assert_eq!(json(root, name, &["thread", "resume", b]), *fork);
+        // The entire conversation is portable. The write token belongs to this installation.
+        let check_restore = |thread: &str, before: &Value| {
+            let restored = json(root, name, &["thread", "resume", thread]);
+            let revision: Uuid =
+                serde_json::from_value(restored["draft_revision"].clone()).unwrap();
+            assert!(!revision.is_nil());
+            assert_ne!(before["draft_revision"], restored["draft_revision"]);
+            let mut expected = before.clone();
+            expected["draft_revision"] = json!(revision);
+            assert_eq!(restored, expected);
+            restored
+        };
+        let restored_thread = check_restore(t, s);
+        let restored_fork = check_restore(b, fork);
+        let stale = s["draft_revision"].as_str().unwrap();
+        call(
+            root,
+            name,
+            &["thread", "draft", t, "late", "--revision", stale],
+            false,
+        );
+        assert_eq!(json(root, name, &["thread", "resume", t]), restored_thread);
         assert_eq!(json(root, name, &["thread", "list", "--archived"])[0][0], b);
         let facts = json(root, name, &["recall", "reloj"]);
         assert_eq!(facts.as_array().unwrap().len(), 1);
@@ -173,7 +193,7 @@ fn encrypted_move_retains_sources_and_cursors_without_mixing_projects() {
         }
         assert_eq!(events[2]["body"]["text"], "continuar");
         assert_eq!(events[3]["body"]["kind"], "completed");
-        assert_eq!(json(root, name, &["thread", "resume", b]), *fork);
+        assert_eq!(json(root, name, &["thread", "resume", b]), restored_fork);
     }
 }
 

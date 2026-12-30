@@ -200,6 +200,34 @@ cargo test --locked -p legion --lib store::cycles
 cargo test --locked -p legion-host --test contracts -- --include-ignored
 ```
 
+<a id="chat-instancias"></a>
+## D-024.21 · Borradores, respuestas e instancias
+
+### Guardar desde varias ventanas
+
+1. Lee `draft_revision` en `thread_info` o en `thread resume ID`. Conserva el UUID junto con el texto y las referencias a los adjuntos. El cursor de eventos `last_seq` es independiente.
+2. Envía ese UUID en el campo `revision` de la operación `draft`. La respuesta `draft_saved` incluye el proyecto, el hilo y la nueva `revision`. La CLI acepta `thread draft ID TEXTO --revision UUID` y devuelve el nuevo UUID como cadena JSON.
+3. Ante `draft_conflict`, conserva la edición local, vuelve a leer el hilo y permite comparar las dos versiones antes de decidir qué guardar. Un reintento automático con la revisión más reciente podría borrar la edición de otra ventana.
+
+El UUID inicial es cero en un hilo nuevo o un borrador antiguo sin revisión. Una petición IPC que omite la revisión solo puede guardar en ese estado y recibe la respuesta anterior `saved`. Actualiza juntos el host y los clientes que escriban borradores. Cada guardado cambia el UUID, incluso si se repite el contenido. Cuando el texto y los adjuntos enviados coinciden con el borrador, Legion lo vacía y cambia la revisión en la misma transacción del mensaje. La exportación portable conserva el contenido y al importarlo se asigna una revisión nueva.
+
+### Interpretar el final de una respuesta
+
+| Evento | Qué muestra el cliente |
+|---|---|
+| `completed` | Respuesta completa. Puede formar parte del historial autorizado para el siguiente turno. |
+| `truncated` | Se alcanzó el límite de salida. Los fragmentos disponibles siguen visibles. |
+| `failed` | Fallo con una causa acotada. Los registros antiguos pueden carecer de `cause`. |
+| `cancelled` o `interrupted` | Cancelación o interrupción. El lector puede recuperar los fragmentos guardados. |
+
+Solo `completed` incorpora el intercambio al contexto. OpenCode debe cerrar con `step_finish` y motivo `stop`. Codex debe confirmar el turno y Claude Code debe devolver un resultado válido. Un proceso que sale correctamente sin confirmar el final deja `failed` con `cause: incomplete`. Los demás valores de `cause` son `context`, `timeout`, `quota`, `invalid_response`, `tool_denied`, `provider` y `worker`. El cliente recibe la categoría sin el diagnóstico privado del proveedor. El evento de transporte `end` solo indica el fin de la lectura.
+
+### Actualizar las instancias
+
+Una configuración incompatible conserva su ID y alias. La fila incluye `issue` con el código de error y devuelve `target` y `availability` a `null`. Su estado es `incompatible`, salvo si debe seguir mostrando una reserva `reserved` o `uncertain`. Las demás filas siguen disponibles. Las configuraciones inválidas quedan fuera de la selección para ciclos con cuota y del informe de uso.
+
+Si el alta, la baja o la conciliación se confirmó y después falló la actualización, el host devuelve `instances_committed` con `project` y `refresh_error`. La CLI avisa por stderr, imprime la confirmación en JSON y termina con éxito. Consulta de nuevo con `instances list`. Repetir la modificación podría actuar sobre un estado distinto. Si se pierde la conexión antes de recibir respuesta, consulta primero la lista para comprobar el resultado.
+
 ## Streaming de chat local
 
 D-018.3 reutiliza `ChatWatch` en la conexión normal. Negocia `workspace` y `chat`, comprueba que el host anuncia `chat.watch` y abre el proyecto. El perfil de diagnóstico de lectura de un solo proyecto conserva sus restricciones.

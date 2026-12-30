@@ -8,12 +8,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn binding(
+pub fn validate_binding(
     id: &str,
     role: Role,
     model: Option<&str>,
     effort: Option<&str>,
-) -> Result<Option<PathBuf>, E> {
+) -> Result<(), E> {
     let profile = BUILTIN.require(id, role)?;
     if role == Role::Chat {
         profile.check_chat(effort)?;
@@ -23,6 +23,16 @@ fn binding(
     if let Some(model) = model {
         validate_model(id, role, model)?;
     }
+    Ok(())
+}
+
+fn binding(
+    id: &str,
+    role: Role,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<Option<PathBuf>, E> {
+    validate_binding(id, role, model, effort)?;
     match id {
         "cabra" | "api" => Ok(None),
         "antigravity" => Ok(locate("agy")),

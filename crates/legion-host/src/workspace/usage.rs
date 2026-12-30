@@ -22,16 +22,18 @@ fn age_state(s: &Snapshot, failed: bool, time: u64) -> State {
         State::Observed
     }
 }
-fn is_go(b: &legion::Binding) -> Result<bool> {
-    let (probe, _): (legion_protocol::providers::Probe, Option<String>) =
-        serde_json::from_str(&b.spec)?;
-    Ok(probe
-        .model
-        .as_deref()
-        .is_some_and(|m| m.starts_with("opencode-go/")))
+fn metered_binding(b: &legion::Binding) -> Option<bool> {
+    let (probe, _) = super::instances::spec(b).ok()?;
+    Some(
+        probe.adapter != "opencode"
+            || probe
+                .model
+                .as_deref()
+                .is_some_and(|m| m.starts_with("opencode-go/")),
+    )
 }
 fn eligible(b: &legion::Binding, source: Source) -> bool {
-    b.adapter == source.adapter() && (source != Source::Opencode || is_go(b).unwrap_or(false))
+    b.adapter == source.adapter() && metered_binding(b) == Some(true)
 }
 pub(super) fn record_account(
     store: &mut legion::Store,
@@ -100,7 +102,9 @@ impl Workspace {
                 ensure!(store.select_project(project)?, E::UnknownProject);
                 let mut groups = BTreeMap::new();
                 for b in store.bindings()? {
-                    let metered = b.adapter != "opencode" || is_go(&b)?;
+                    let Some(metered) = metered_binding(&b) else {
+                        continue;
+                    };
                     groups
                         .entry((b.adapter, b.profile, metered))
                         .or_insert_with(Vec::new)

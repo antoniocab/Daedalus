@@ -150,6 +150,14 @@ struct Message {
 }
 
 fn decode(bytes: &[u8]) -> Result<String> {
+    decode_with_partial(bytes, &mut |_| Ok(()))
+}
+
+// Only chat may display partial text. Planning and execution still reject it.
+fn decode_with_partial(
+    bytes: &[u8],
+    partial: &mut impl FnMut(&str) -> Result<()>,
+) -> Result<String> {
     let response: Completion =
         serde_json::from_slice(bytes).map_err(|_| anyhow!(Failure::InvalidEnvelope))?;
     if env::var("LEGION_API_REPORT_USAGE").as_deref() == Ok("1")
@@ -172,9 +180,19 @@ fn decode(bytes: &[u8]) -> Result<String> {
         .try_into()
         .map_err(|_| anyhow!("Se esperaba una respuesta"))?;
     let m = choice.message;
+    let valid_text = m.role == "assistant"
+        && m.tool_calls
+            .as_ref()
+            .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
+        && m.function_call.is_none();
     match choice.finish_reason.as_str() {
         "stop" => {}
-        "length" => bail!(Failure::Truncated),
+        "length" => {
+            if valid_text && !m.content.trim().is_empty() && m.content.len() <= 262144 {
+                partial(&m.content)?;
+            }
+            bail!(Failure::Truncated)
+        }
         "content_filter" => bail!("El proveedor filtró la respuesta"),
         "tool_calls" | "function_call" => bail!("La API solicitó herramientas no habilitadas"),
         _ => bail!("La API no completó la generación"),
@@ -184,12 +202,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
         "La API devolvió texto vacío. Revisa la plantilla y las secuencias de parada"
     );
     ensure!(
-        m.role == "assistant"
-            && m.tool_calls
-                .as_ref()
-                .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
-            && m.function_call.is_none()
-            && m.content.len() <= 262144,
+        valid_text && m.content.len() <= 262144,
         "Respuesta de API incompleta o no textual"
     );
     Ok(m.content)
@@ -350,6 +363,9 @@ impl Session {
         Ok(())
     }
     pub fn ask(&mut self, model: &str, prompt: &str) -> Result<String> {
+        decode(&self.request(model, prompt)?)
+    }
+    fn request(&mut self, model: &str, prompt: &str) -> Result<Vec<u8>> {
         if self.config.unload.is_some() && self.active.as_deref() != Some(model) {
             self.unload()?;
             #[cfg(unix)]
@@ -405,7 +421,7 @@ impl Session {
             .limit(2_097_152)
             .read_to_vec()
             .map_err(|err| request_error(err, *timeout))?;
-        decode(&bytes)
+        Ok(bytes)
     }
 }
 impl Drop for Session {
@@ -416,6 +432,16 @@ impl Drop for Session {
     }
 }
 
+pub(crate) fn chat(
+    model: &str,
+    prompt: &str,
+    emit: &mut impl FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    let bytes = Session::open()?.request(model, prompt)?;
+    let text = decode_with_partial(&bytes, emit)?;
+    emit(&text)
+}
+
 pub fn ask(model: &str, prompt: &str) -> Result<String> {
     Session::open()?.ask(model, prompt)
 }
@@ -423,6 +449,21 @@ pub fn ask(model: &str, prompt: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chat_preserves_only_plain_assistant_text_at_the_limit() {
+        for (role, expected) in [("assistant", "fragment"), ("tool", "")] {
+            let bytes=serde_json::to_vec(&serde_json::json!({"choices":[{"finish_reason":"length","message":{"role":role,"content":"fragment"}}]})).unwrap();
+            let mut shown = String::new();
+            let err = decode_with_partial(&bytes, &mut |part| {
+                shown.push_str(part);
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(err.downcast_ref::<Failure>(), Some(&Failure::Truncated));
+            assert_eq!(shown, expected);
+        }
+    }
+
     #[test]
     fn status_errors_are_classified_without_disclosing_the_body() {
         let body = br#"{"error":{"code":"context_length_exceeded","message":"SECRET"}}"#;

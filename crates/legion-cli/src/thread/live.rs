@@ -59,6 +59,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                 project: p,
                 thread,
                 title,
+                draft_revision,
                 text,
                 attachments,
                 last_seq,
@@ -90,7 +91,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                 }
             }
             return show(
-                &json!({"id":id,"title":title,"draft":{"text":text,"attachments":attachments},"last_seq":last_seq,"archived":archived,"events":events}),
+                &json!({"id":id,"title":title,"draft_revision":draft_revision,"draft":{"text":text,"attachments":attachments},"last_seq":last_seq,"archived":archived,"events":events}),
             );
         }
         Cmd::Archive { id, undo } => Op::Archive {
@@ -102,13 +103,27 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
             summary,
         },
         Cmd::Clear { id } => Op::Clear { thread: id },
-        Cmd::Draft { id, text, attach } => {
+        Cmd::Draft {
+            id,
+            text,
+            attach,
+            revision,
+        } => {
             attachments(root, &attach, false)?;
-            Op::Draft {
+            let reply = call(Op::Draft {
+                revision: Some(revision.unwrap_or_default()),
                 thread: id,
                 text,
                 attachments: attach,
-            }
+            })?;
+            return match reply {
+                Reply::DraftSaved {
+                    project: p,
+                    thread,
+                    revision,
+                } if p == project && thread == id => show(&revision),
+                _ => bail!("Respuesta de borrador inválida"),
+            };
         }
         Cmd::Send(job) => {
             let key = job.key.unwrap_or_else(Uuid::new_v4);

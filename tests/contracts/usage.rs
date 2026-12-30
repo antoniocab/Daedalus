@@ -125,7 +125,7 @@ fn usage_pages_preserve_six_profiles_and_twenty_windows() {
             .register_account_instance(
                 &format!("account{i}"),
                 "codex",
-                "{}",
+                r#"[{"adapter":"codex","role":"chat"},null]"#,
                 None,
                 Some(&format!("{i:064x}")),
             )

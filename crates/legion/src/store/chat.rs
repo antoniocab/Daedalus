@@ -7,11 +7,65 @@ mod locks;
 pub use locks::Writer;
 use uuid::Uuid;
 
+/// Closed vocabulary shared by local chat and the worker pipe. Never store provider diagnostics.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    Length,
+    Context,
+    Timeout,
+    Quota,
+    Incomplete,
+    InvalidResponse,
+    ToolDenied,
+    Provider,
+    Worker,
+}
+impl std::fmt::Display for Cause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Chat {self:?}")
+    }
+}
+impl std::error::Error for Cause {}
+impl Cause {
+    pub fn classify(err: &anyhow::Error) -> Self {
+        use crate::cycle::Failure;
+        if let Some(cause) = err.downcast_ref::<Self>() {
+            return *cause;
+        }
+        match err.downcast_ref::<Failure>() {
+            Some(Failure::Truncated) => Self::Length,
+            Some(Failure::Quota) => Self::Quota,
+            Some(Failure::Timeout) => Self::Timeout,
+            Some(Failure::Context) => Self::Context,
+            Some(_) => Self::InvalidResponse,
+            None if err.is::<crate::cycle::Throttle>() => Self::Quota,
+            None if err.is::<serde_json::Error>() => Self::InvalidResponse,
+            None => Self::Provider,
+        }
+    }
+    pub fn terminal(self) -> Body {
+        match self {
+            Self::Length => Body::Truncated,
+            cause => Body::Failed { cause: Some(cause) },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Draft {
     pub text: String,
     pub attachments: Vec<String>,
 }
+/// Local optimistic lock. Only the draft content travels in messages and exports.
+#[derive(Serialize, Deserialize)]
+pub struct StoredDraft {
+    #[serde(flatten)]
+    pub content: Draft,
+    #[serde(default)]
+    pub revision: Uuid,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Source {
     pub source: String,
@@ -43,7 +97,12 @@ pub enum Body {
     Completed,
     Interrupted,
     Cancelled,
-    Failed,
+    Truncated,
+    Failed {
+        // Old logs recorded only the terminal kind.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<Cause>,
+    },
     Compact {
         summary: String,
     },
@@ -147,6 +206,10 @@ fn append(db: &Connection, project: &str, id: Uuid, body: &Body) -> Result<()> {
 }
 
 pub(super) fn restore(db: &Connection, project: &str, s: &Session) -> Result<()> {
+    insert_session(db, project, s, Uuid::new_v4())
+}
+
+fn insert_session(db: &Connection, project: &str, s: &Session, revision: Uuid) -> Result<()> {
     ensure!(
         !s.title.trim().is_empty() && s.title.len() <= 256,
         "Título inválido"
@@ -161,7 +224,10 @@ pub(super) fn restore(db: &Connection, project: &str, s: &Session) -> Result<()>
             project,
             s.id.to_string(),
             s.title,
-            serde_json::to_string(&s.draft)?
+            serde_json::to_string(&StoredDraft {
+                content: s.draft.clone(),
+                revision
+            })?
         ],
     )?;
     let mut previous = None;
@@ -186,6 +252,36 @@ pub(super) fn restore(db: &Connection, project: &str, s: &Session) -> Result<()>
         append(db, project, s.id, &Body::Interrupted)?;
     }
     Ok(())
+}
+
+fn read_draft(db: &Connection, project: &str, id: Uuid) -> Result<StoredDraft> {
+    let raw: String = db
+        .query_row(
+            "SELECT draft FROM chat_sessions s WHERE project=? AND id=?
+        AND COALESCE((SELECT json_extract(body,'$.kind') FROM chat_events
+        WHERE project=s.project AND session=s.id ORDER BY seq DESC LIMIT 1),'')!='archive'",
+            params![project, id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?
+        .context("Hilo archivado o ausente")?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
+fn write_draft(db: &Connection, project: &str, id: Uuid, d: &Draft) -> Result<Uuid> {
+    let revision = Uuid::new_v4();
+    let raw = serde_json::to_string(&StoredDraft {
+        content: d.clone(),
+        revision,
+    })?;
+    ensure!(
+        db.execute(
+            "UPDATE chat_sessions SET draft=? WHERE project=? AND id=?",
+            params![raw, project, id.to_string()]
+        )? == 1,
+        "Hilo ausente"
+    );
+    Ok(revision)
 }
 
 impl Store {
@@ -227,7 +323,7 @@ impl Store {
             .optional()?;
         row.map(|(id, title)| Ok((id.parse()?, title))).transpose()
     }
-    pub fn thread_info(&self, id: Uuid) -> Result<Option<(String, Draft, i64, bool)>> {
+    pub fn thread_info(&self, id: Uuid) -> Result<Option<(String, StoredDraft, i64, bool)>> {
         self.cycle_root()?;
         let row = self.db.query_row(
             "SELECT title,draft,COALESCE(e.seq,0),COALESCE(json_extract(e.body,'$.kind'),'')='archive'
@@ -403,7 +499,7 @@ impl Store {
             vec![]
         };
         let tx = self.db.transaction()?;
-        restore(
+        insert_session(
             &tx,
             &self.project,
             &Session {
@@ -412,27 +508,28 @@ impl Store {
                 draft: Draft::default(),
                 events,
             },
+            Uuid::nil(),
         )?;
         tx.commit()?;
         Ok(id)
     }
-    pub fn draft(&self, id: Uuid, d: &Draft) -> Result<()> {
+    /// None means another writer (or a send) advanced the draft since it was read.
+    pub fn draft(&mut self, id: Uuid, d: &Draft, expected: Uuid) -> Result<Option<Uuid>> {
         self.cycle_root()?;
         ensure!(
-            self.thread_info(id)?
-                .is_some_and(|(_, _, _, archived)| !archived),
-            "Hilo archivado o ausente"
+            serde_json::to_vec(d)?.len() <= 10240,
+            "Borrador demasiado grande"
         );
-        let raw = serde_json::to_string(d)?;
-        ensure!(raw.len() <= 10240, "Borrador demasiado grande");
-        ensure!(
-            self.db.execute(
-                "UPDATE chat_sessions SET draft=? WHERE project=? AND id=?",
-                params![raw, self.project, id.to_string()]
-            )? == 1,
-            "Hilo ausente"
-        );
-        Ok(())
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = read_draft(&tx, &self.project, id)?;
+        if current.revision != expected {
+            return Ok(None);
+        }
+        let revision = write_draft(&tx, &self.project, id, d)?;
+        tx.commit()?;
+        Ok(Some(revision))
     }
     pub fn delete_thread(&self, id: Uuid) -> Result<()> {
         self.cycle_root()?;
@@ -463,15 +560,10 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         append(&tx, &self.project, id, body)?;
         if let Body::User { message, .. } = body {
-            tx.execute(
-                "UPDATE chat_sessions SET draft=? WHERE project=? AND id=? AND draft=?",
-                params![
-                    serde_json::to_string(&Draft::default())?,
-                    self.project,
-                    id.to_string(),
-                    serde_json::to_string(message)?
-                ],
-            )?;
+            let current = read_draft(&tx, &self.project, id)?;
+            if current.content == *message {
+                write_draft(&tx, &self.project, id, &Draft::default())?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -562,6 +654,7 @@ mod tests {
                 text: "pendiente".into(),
                 attachments: vec!["doc.md".into()],
             },
+            Uuid::nil(),
         )?;
         s.chat_append(id, &Body::Archive)?;
         assert!(s.thread_next(None, false)?.is_none());
@@ -576,7 +669,23 @@ mod tests {
             serde_json::to_value(s.session(id)?)?
         );
         restored.chat_append(id, &Body::Unarchive)?;
+        let old = s.thread_info(id)?.unwrap().1.revision;
+        assert!(!old.is_nil());
+        assert_eq!(restored.draft(id, &Draft::default(), old)?, None);
+        assert_eq!(restored.session(id)?.draft.text, "pendiente");
         assert_eq!(restored.session(id)?.context().len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_drafts_and_errors_remain_readable() -> Result<()> {
+        let d: StoredDraft = serde_json::from_str(r#"{"text":"old","attachments":[]}"#)?;
+        assert!(d.revision.is_nil());
+        assert_eq!(d.content.text, "old");
+        let body: Body = serde_json::from_str(r#"{"kind":"failed"}"#)?;
+        assert_eq!(body, Body::Failed { cause: None });
+        let err: anyhow::Error = crate::cycle::Throttle(Some(30)).into();
+        assert_eq!(Cause::classify(&err), Cause::Quota);
         Ok(())
     }
 
