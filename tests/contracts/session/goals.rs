@@ -321,3 +321,66 @@ fn damaged_receipt_is_unavailable_without_blocking_a_second_project() -> anyhow:
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "Real idle timeout, temporary profile and cold CLI backup"]
+fn scheduler_releases_cold_backup_after_last_automatic_wait() -> anyhow::Result<()> {
+    use std::{thread, time::Duration};
+    let dir = tempfile::tempdir_in("/tmp")?;
+    let root = tempfile::tempdir()?;
+    let mut store = Store::open(&dir.path().join("legion.sqlite3"), root.path())?;
+    let id = store.claim_host_cycle(&label("timer"), "timer")?.0.id;
+    let a = Admission {
+        memory_digest: None,
+        adapter: "codex".into(),
+        model: "test".into(),
+        base: "check".into(),
+        stage: None,
+    };
+    store.quota_wait(id, Uuid::new_v4(), &a, Some(4102444800), "wait", false)?;
+    drop(store);
+    let mut h = launch_scheduled(dir, Some(root.path()));
+    thread::sleep(Duration::from_millis(2600));
+    assert!(h.child.try_wait()?.is_none());
+    let busy = cli::cli(&h).args(["backup", "preview", "--all"]).output()?;
+    assert!(
+        !busy.status.success() && String::from_utf8_lossy(&busy.stderr).contains("profile_busy"),
+        "{busy:?}"
+    );
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let p = open(&mut c, root.path());
+    c.call(request(&p, "cancel"));
+    let cancel =
+        c.call(json!({"op":"cycle","project":p,"operation":{"goal":id,"action":"cancel"}}));
+    assert_eq!(cancel["type"], "accepted", "{cancel}");
+    assert_eq!(c.call(query(&p, id))["state"], "cancelled");
+    drop(c);
+    for _ in 0..120 {
+        if h.child.try_wait()?.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let exit = h.child.try_wait()?;
+    assert!(exit.is_some_and(|s| s.success()), "host exit: {exit:?}");
+    let dest = tempfile::tempdir()?;
+    let key = h.dir.path().join("test-key");
+    assert!(
+        cli::cli(&h)
+            .args(["backup", "keygen"])
+            .arg(&key)
+            .output()?
+            .status
+            .success()
+    );
+    let saved = cli::cli(&h)
+        .args(["backup", "create"])
+        .arg(dest.path())
+        .args(["--all", "--key-file"])
+        .arg(key)
+        .output()?;
+    assert!(saved.status.success(), "{saved:?}");
+    assert_eq!(fs::read_dir(dest.path())?.count(), 1);
+    Ok(())
+}

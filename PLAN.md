@@ -1,6 +1,6 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 35 · Aceptación local del motor y paso a M3**\
+**Revisión 36 · Aceptación local del motor y paso a M3**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
 **Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion 0.1.0-dev superó la [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) en macOS arm64. La [revisión cruzada](#revision-cruzada) abre D-024.15 a D-024.24. M3 puede avanzar con datos simulados mientras se valida el contrato del motor. La alpha sigue pendiente. [Guía de uso](README.es.md).
 
@@ -906,8 +906,14 @@ Solo las respuestas `completed` entran en el historial del siguiente turno. `tru
 
 #### D-024.23 · Mantenimiento, copias, Git y estabilidad prolongada · P2
 
-- [ ] Coordinar el cierre del planificador con las copias en frío. Probar trabajos temporales concurrentes y medir la lectura de copias históricas.
-- [ ] Conservar la causa de los errores de Git, incluido el bloqueo del índice. Aclarar el comportamiento de cursores de diagnóstico futuros y medir la latencia de B mientras A bifurca un historial de 30.000 eventos.
+- [x] Coordinar el cierre del planificador con las copias en frío. Probar trabajos temporales concurrentes y medir la lectura de copias históricas.
+- [x] Conservar la causa de los errores de Git, incluido el bloqueo del índice. Aclarar el comportamiento de cursores de diagnóstico futuros y medir la latencia de B mientras A bifurca un historial de 30.000 eventos.
+
+**[Mantenimiento y diagnóstico](piloto/IPC.md#mantenimiento).** El planificador conserva las esperas automáticas autorizadas y termina antes de liberar el perfil. Una [copia](piloto/PORTABILIDAD.md) solo recoge trabajos abandonados si puede bloquear su marca. La revisión de [Git](piloto/GIT.md) distingue un índice ocupado de un cambio de contenido. Los cursores posteriores al último evento de la tarea o el hilo devuelven `invalid_cursor`.
+
+**Mediciones locales en macOS arm64, compilación de depuración.** Con dos clientes y tres bifurcaciones de 30.000 eventos, la mediana de la consulta de B pasó de 222 a 154 ms al validar por filas y copiar en bloque dentro de SQLite. La escritura aún ocupa el catálogo compartido. Con 30 paquetes pequeños cifrados, verificar todo el grupo tardó 2,80 ms y detectar la copia reciente tardó 0,14 ms. Son observaciones locales. El coste de crear y rotar una copia sigue incluyendo el examen del grupo completo.
+
+**Validación local.** Pasaron 344 pruebas, incluidas 107 de contrato. El host conservó la espera automática sin clientes, rechazó el acceso en frío durante la espera y permitió crear la copia tras cancelar y cerrar. Dos procesos de copia con Git sobre el mismo catálogo dejaron dos paquetes verificados y ningún trabajo temporal. Los cuatro pilotos pasaron con proveedores simulados. Las cinco rondas de D-024 con 20.000 hechos terminaron con cinco aplicaciones, cuatro rechazos y una cancelación.
 
 #### D-024.24 · Aceptación final del candidato corregido
 

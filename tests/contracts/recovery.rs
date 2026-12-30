@@ -80,3 +80,26 @@ fn conflict_cancel_and_cross_project_completion() {
     assert_eq!(states(&ea).last().copied(), Some("cancelled"));
     assert_eq!(states(&eb).last().copied(), Some("completed"));
 }
+
+#[test]
+#[ignore = "Unix sockets and temporary diagnostics database"]
+fn future_cursor_is_scoped_to_the_task_and_keeps_session_usable() {
+    let h = host();
+    let mut c = h.connect();
+    let p = Uuid::new_v4();
+    let t = Uuid::new_v4();
+    assert_eq!(start(&mut c, p, Uuid::new_v4(), t)["type"], "accepted");
+    let events = watch(&mut c, p, t, 0);
+    let end = events[events.len() - 2]["seq"].as_u64().unwrap();
+    let other = Uuid::new_v4();
+    assert_eq!(start(&mut c, p, Uuid::new_v4(), other)["type"], "accepted");
+    let query = |task, after| json!({"op":"watch","project":p,"task":task,"after":after});
+    for cursor in [end + 1, u64::MAX] {
+        assert_eq!(c.call(query(t, cursor))["code"], "invalid_cursor");
+    }
+    assert_eq!(
+        c.call(query(Uuid::new_v4(), end + 1))["code"],
+        "unknown_task"
+    );
+    assert_eq!(c.call(query(t, end))["type"], "end");
+}

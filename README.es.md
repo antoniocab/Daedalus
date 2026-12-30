@@ -150,6 +150,8 @@ Se probó por separado un ciclo real con OpenCode → Codex → Claude Code. [Cr
 
 **D-024.22 · [Project Discovery](piloto/DISCOVERY.md#evidencia).** Consulta qué comandos aportaron pruebas superadas en cada componente. Legion avisa si desconoce el alcance de un comando manual, descuenta las omisiones y los fallos esperados de `unittest` y formatea las fuentes Rust con la edición de cada paquete.
 
+**D-024.23 · [Mantenimiento](piloto/IPC.md#mantenimiento).** El host libera el perfil al quedar inactivo sin esperas automáticas pendientes. Las copias simultáneas conservan sus propios archivos temporales. Si Git tiene el índice bloqueado, Legion devuelve `git_index_locked` y deja el bloqueo intacto.
+
 **D-024 · [Aceptación del motor en macOS](piloto/d024/RESULTADOS.md).** Dos proyectos Rust temporales trabajaron en paralelo durante 50 rondas con proveedores simulados. El host aplicó 50 parches una sola vez, rechazó 49 y canceló una tarea mientras el otro proyecto terminaba. En una ronda aparte con aprobación humana, A se aplicó una vez y B se rechazó sin cambios. En la [prueba de tráfico real](piloto/d024/RESULTADOS.md#trafico-real) se muestreó un turno de esfuerzo bajo con Codex y otro con OpenCode Go. Solo se observaron sockets IP en los clientes externos.
 
 **D-024.6 · [Aceptación local de Legion](piloto/d024/README.md).** En macOS arm64, revisa el historial con Gitleaks y ejecuta `bash piloto/d024/accept.sh` desde la raíz con las dependencias en caché. El script comprueba formato, Clippy, compilaciones con Cargo.lock, todas las pruebas del workspace incluidas las ignoradas y cuatro pilotos de aceptación. Usa proyectos temporales y agentes simulados. Añade `LEGION_ROUNDS=50` para el ensayo prolongado.

@@ -60,6 +60,14 @@ fn watch_chat(
     {
         return reply(Reply::error(ErrorCode::UnknownThread));
     }
+    let end: u64 = conn.query_row(
+        "SELECT COALESCE(max(seq),0) FROM chat_events WHERE project=? AND session=?",
+        args,
+        |r| r.get(0),
+    )?;
+    if after > end {
+        return reply(Reply::error(ErrorCode::InvalidCursor));
+    }
     let mut next=conn.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? AND seq>? ORDER BY seq LIMIT 1")?;
     let mut last = conn.prepare(
         "SELECT body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1",
@@ -653,7 +661,7 @@ pub fn run(
     let mut ws = Workspace::new(database, cabra_delay);
     ws.quota_roots = quota_roots;
     let workspace = Arc::new(ws);
-    workspace.start_scheduler()?;
+    let _scheduler = workspace.start_scheduler()?;
     // Give the launching client time to review a proposal and redeem its tickets.
     let idle = if ticket
         .lock()
@@ -722,7 +730,7 @@ pub fn run(
             };
             tick = Instant::now();
         }
-        if active || Arc::strong_count(&state) > 1 || Arc::strong_count(&workspace) > 1 {
+        if active || Arc::strong_count(&state) > 1 || workspace.has_workers() {
             last = Instant::now()
         }
         let timeout = if background.load(std::sync::atomic::Ordering::Acquire) {
@@ -731,7 +739,13 @@ pub fn run(
             idle
         };
         if last.elapsed() >= timeout {
-            break;
+            // A tick can replace a pending timer with a new worker. Recheck
+            // ownership after looking at the durable queue, not just before.
+            if workspace.scheduled_work()? {
+                last = Instant::now();
+            } else if Arc::strong_count(&workspace) == 1 {
+                break;
+            }
         }
     }
     Ok(())
@@ -777,6 +791,17 @@ fn legacy_watch_survives_six_seconds_of_silence() -> Result<()> {
             revision: None,
         },
     )?;
+    let mut rejected = false;
+    watch_chat(&db, project, id, 2, &mut |reply| {
+        rejected = matches!(
+            reply,
+            Reply::Error {
+                code: ErrorCode::InvalidCursor
+            }
+        );
+        Ok(())
+    })?;
+    assert!(rejected);
     let mut heartbeats = 0;
     let mut ended = false;
     watch_chat(&db, project, id, 1, &mut |reply| {

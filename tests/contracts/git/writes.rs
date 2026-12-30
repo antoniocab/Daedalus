@@ -228,3 +228,22 @@ fn branch_message_and_project_are_bound_to_the_review() {
     assert_eq!(r.commit.call(cmd)["code"], "patch_conflict");
     assert!(!r.root.join(".git/refs/heads/main").exists());
 }
+
+#[test]
+#[ignore = "Temporary repositories, real Git and Unix sockets"]
+fn confirmation_preserves_git_failures_and_never_removes_locks() {
+    for (marker, code) in [
+        ("index.lock", "git_index_locked"),
+        ("MERGE_HEAD", "task_conflict"),
+    ] {
+        let mut r = setup_write();
+        let cmd = reviewed(&mut r, "stage");
+        let path = r.root.join(".git").join(marker);
+        fs::write(&path, "busy").unwrap();
+        assert_eq!(r.read.call(change(&r.id, "stage"))["code"], code);
+        assert_eq!(r.stage.call(cmd.clone())["code"], code);
+        assert_eq!(r.stage.call(cmd)["code"], "permission_denied");
+        assert_eq!(fs::read_to_string(path).unwrap(), "busy");
+        assert!(!r.root.join(".git/index").exists());
+    }
+}

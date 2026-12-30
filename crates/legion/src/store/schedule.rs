@@ -72,6 +72,23 @@ impl Store {
         tx.commit()?;
         Ok(true)
     }
+    /// Only automatic waits for roots authorized in this launch keep the host alive.
+    pub fn quota_pending(&self, roots: &[std::path::PathBuf]) -> Result<bool> {
+        let mut stmt = self.db.prepare(
+            "SELECT DISTINCT p.root FROM quota_schedule q
+            JOIN goals g ON g.id=q.goal JOIN cycle_checkpoints c ON c.goal=g.id
+            JOIN projects p ON p.id=g.project
+            WHERE g.state='paused' AND c.phase='quota' AND q.wake IS NOT NULL AND p.root IS NOT NULL",
+        )?;
+        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            let path = std::path::PathBuf::from(row?);
+            if roots.contains(&path) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn quota_due(&self, now: u64) -> Result<Vec<Wait>> {
         let mut stmt=self.db.prepare("SELECT g.project,q.goal,q.wake,q.binding,q.payload FROM quota_schedule q JOIN goals g ON g.id=q.goal JOIN cycle_checkpoints c ON c.goal=g.id WHERE g.state='paused' AND c.phase='quota' AND q.wake<=? ORDER BY q.wake,q.goal")?;
         let mut rows = stmt.query([now])?;
@@ -571,16 +588,22 @@ mod tests {
         s.throttle_profile(profile, 300)?;
         s.throttle_profile(profile, 200)?;
         assert_eq!(s.cooldown(profile)?, Some(300));
+        let roots = [d.path().canonicalize()?];
+        assert!(s.quota_pending(&roots)?);
+        assert!(!s.quota_pending(&[d.path().join("unrelated")])?);
         assert!(s.quota_due(299)?.is_empty());
         assert!(s.quota_control(id, true)?);
         drop(s);
         let mut s = Store::open(&path, d.path())?;
+        assert!(!s.quota_pending(&roots)?);
         assert!(s.quota_due(400)?.is_empty());
         assert!(s.quota_control(id, false)?);
+        assert!(s.quota_pending(&roots)?);
         let wait = s.quota_due(300)?.pop().unwrap();
         s.quota_resume(&wait)?;
         assert!(s.quota_resume(&wait).is_err());
         s.quota_wait(id, b, &a, Some(600), "429", true)?;
+        assert!(!s.quota_pending(&roots)?);
         assert!(s.quota_due(700)?.is_empty());
         s.cancel_host_cycle(id)?;
         assert!(s.quota_due(800)?.is_empty());

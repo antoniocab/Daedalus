@@ -153,7 +153,7 @@ Hay una sesión activa de Codex a la vez. Legion no cambia cuentas ni inicia ses
 <a id="automatic"></a>
 ## D-022.4 · Gestión automática en /goal
 
-Por defecto el control sigue siendo manual. Para habilitar la gestión automática hay que autorizar la ruta al arrancar el host y elegir una política en el objetivo. La autorización mantiene el host activo y permite actualizar las lecturas del perfil en segundo plano. Repite `--quota-root` para cada proyecto autorizado.
+Por defecto el control sigue siendo manual. Para habilitar la gestión automática hay que autorizar la ruta al arrancar el host y elegir una política en el objetivo. La autorización permite actualizar las lecturas del perfil en segundo plano. El planificador mantiene el host activo mientras haya una espera automática con fecha para una ruta autorizada. Una pausa manual no prolonga el reposo. Consulta el [cierre para mantenimiento](IPC.md#mantenimiento). Repite `--quota-root` para cada proyecto autorizado.
 
 ### Ejemplo con Codex en macOS
 

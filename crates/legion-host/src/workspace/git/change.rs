@@ -66,6 +66,11 @@ fn index_digest(bytes: &[u8]) -> String {
 
 fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
     check_repo(dir)?;
+    match dir.join(".git/index.lock").symlink_metadata() {
+        Ok(_) => bail!(GitIndexLocked),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     let st = status(dir)?;
     let branch = st.branch.ok_or(InvalidTransition)?;
     ensure!(
@@ -81,7 +86,6 @@ fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
         "rebase-apply",
         "rebase-merge",
         "sequencer",
-        "index.lock",
     ] {
         ensure!(!dir.join(".git").join(marker).try_exists()?, TaskConflict);
     }
@@ -245,6 +249,14 @@ fn execute(dir: &Path, r: &Review) -> Result<()> {
                 .recv_timeout(Duration::from_millis(200))
                 .unwrap_or_default();
             let text = String::from_utf8_lossy(&bytes);
+            // The index may have been locked after the last review.
+            if matches!(r.change, Mutation::Stage { .. } | Mutation::Unstage { .. })
+                && text
+                    .lines()
+                    .any(|line| line.contains("index.lock") && line.contains("File exists"))
+            {
+                bail!(GitIndexLocked);
+            }
             if text.contains("signing failed") || text.contains("failed to sign") {
                 bail!(GitSigningFailed);
             }
@@ -279,7 +291,7 @@ impl Workspace {
                 });
             };
             let _write = self.writes.write(project)?;
-            let review = plan(&dir, project, change).map_err(|_| PatchConflict)?;
+            let review = plan(&dir, project, change)?;
             ensure!(review.confirmation == token, PatchConflict);
             self.authorized_root(root, project)?;
             execute(&dir, &review)?;

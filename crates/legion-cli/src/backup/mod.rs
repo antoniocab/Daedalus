@@ -193,7 +193,12 @@ impl Package {
             scan_json(&root, &project)?;
             let code = if scope.code {
                 let work = workspace(db)?;
-                Some(repo::capture(work.path(), &root, &scope.extra, &revision)?)
+                Some(repo::capture(
+                    work.dir.path(),
+                    &root,
+                    &scope.extra,
+                    &revision,
+                )?)
             } else {
                 None
             };
@@ -227,9 +232,13 @@ impl Scope {
         )
     }
 }
-// The CLI owns the database lease for the whole operation. Only reclaim
-// marked work directories for this database, never a restore destination.
-fn workspace(db: &Path) -> Result<tempfile::TempDir> {
+// Cold readers can overlap. Keep the marker locked until TempDir has
+// removed the job. A crashed process releases its lock automatically.
+struct BackupJob {
+    dir: tempfile::TempDir,
+    _lock: fs::File,
+}
+fn workspace(db: &Path) -> Result<BackupJob> {
     let db = db.canonicalize()?;
     let dir = db.with_file_name(format!(
         ".legion-backup-{}",
@@ -242,17 +251,29 @@ fn workspace(db: &Path) -> Result<tempfile::TempDir> {
     for item in fs::read_dir(&dir)? {
         let item = item?;
         let path = item.path();
-        if item.file_type()?.is_dir()
-            && item.file_name().to_string_lossy().starts_with("job-")
-            && legion::local::regular(&path.join(".legion-work"))
-                .is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() == 0))
+        if !item.file_name().to_string_lossy().starts_with("job-") {
+            continue;
+        }
+        let kind = match item.file_type() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        if kind.is_dir()
+            && let Ok(marker) = legion::local::regular(&path.join(".legion-work"))
+            && marker.metadata()?.len() == 0
+            && marker.try_lock().is_ok()
+            && let Err(e) = fs::remove_dir_all(path)
+            && e.kind() != std::io::ErrorKind::NotFound
         {
-            fs::remove_dir_all(path)?;
+            return Err(e.into());
         }
     }
-    let tmp = tempfile::Builder::new().prefix("job-").tempdir_in(dir)?;
-    fs::File::create_new(tmp.path().join(".legion-work"))?;
-    Ok(tmp)
+    let dir = tempfile::Builder::new().prefix("job-").tempdir_in(dir)?;
+    // Publish only after locking so a concurrent sweep cannot steal a new job.
+    let marker = NamedTempFile::new_in(dir.path())?;
+    marker.as_file().try_lock()?;
+    let lock = marker.persist_noclobber(dir.path().join(".legion-work"))?;
+    Ok(BackupJob { dir, _lock: lock })
 }
 fn scan_json(root: &Path, value: &impl Serialize) -> Result<()> {
     // Separate fields and scan decoded text too, including embedded newlines.
@@ -361,20 +382,42 @@ fn save(package: &Package, dest: &Path, cipher: &XChaCha20Poly1305) -> Result<()
     eprintln!("No se ha confirmado una réplica externa. Conserva una copia en otro dispositivo.");
     Ok(())
 }
-fn previous(dest: &Path, tag: &str, cipher: &XChaCha20Poly1305) -> Result<Vec<(u64, PathBuf)>> {
-    let mut list = vec![];
+// None means a verified recent package exists. Filename timestamps
+// determine read order only. Retention uses authenticated metadata.
+fn previous(
+    dest: &Path,
+    tag: &str,
+    cipher: &XChaCha20Poly1305,
+    time: u64,
+    interval: u64,
+) -> Result<Option<Vec<(u64, PathBuf)>>> {
+    let prefix = format!("legion-{tag}-");
+    let mut candidates = Vec::new();
     for file in fs::read_dir(dest)? {
-        let path = file?.path();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name.starts_with(&format!("legion-{tag}-"))
-            && name.ends_with(".daedalus")
-            && let Ok((old, _)) = open(&path, cipher)
+        let file = file?;
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        if let Some(rest) = name
+            .strip_prefix(&prefix)
+            .and_then(|s| s.strip_suffix(".daedalus"))
+        {
+            let hint = rest.split('-').next().and_then(|s| s.parse::<u64>().ok());
+            candidates.push((std::cmp::Reverse(hint), file.path()));
+        }
+    }
+    candidates.sort_unstable();
+    let mut list = vec![];
+    for (_, path) in candidates {
+        if let Ok((old, _)) = open(&path, cipher)
             && old.scope == tag
         {
+            if old.created <= time && time - old.created < interval {
+                return Ok(None);
+            }
             list.push((old.created, path));
         }
     }
-    Ok(list)
+    Ok(Some(list))
 }
 fn restore(
     db: &Path,
@@ -425,7 +468,7 @@ fn restore(
         if code {
             let work = workspace(db)?;
             repo::unpack(
-                work.path(),
+                work.dir.path(),
                 e.code.as_ref().context("Esta copia no incluye código")?,
                 &e.revision,
                 tmp.path(),
@@ -578,19 +621,18 @@ pub fn run(cmd: Cmd, db: &Path, project: &Path) -> Result<()> {
                         ids.sort();
                         tag.push_str(&format!("-{}", &hash(ids.join(",").as_bytes())[..16]));
                     }
+                    let time = now()?;
                     let old = if scheduled {
-                        previous(&dest, &tag, &cipher)?
+                        let Some(old) =
+                            previous(&dest, &tag, &cipher, time, u64::from(every_hours) * 3600)?
+                        else {
+                            println!("Ya existe una copia reciente verificada.");
+                            return Ok(());
+                        };
+                        old
                     } else {
                         vec![]
                     };
-                    let time = now()?;
-                    if old
-                        .iter()
-                        .any(|(t, _)| *t <= time && time - t < u64::from(every_hours) * 3600)
-                    {
-                        println!("Ya existe una copia reciente verificada.");
-                        return Ok(());
-                    }
                     let mut p = Package::capture(db, &store, &scope)?;
                     if scheduled {
                         p.scope = tag;
@@ -660,7 +702,11 @@ fn legacy_and_current_restore_are_atomic() -> Result<()> {
     fs::write(&path, [LEGACY, &nonce, &body].concat())?;
     let (old, digest) = open(&path, &c)?;
     save(&old, dir.path(), &c)?;
-    let current = previous(dir.path(), "fixture", &c)?.pop().unwrap().1;
+    let current = previous(dir.path(), "fixture", &c, 0, 0)?
+        .unwrap()
+        .pop()
+        .unwrap()
+        .1;
     assert_eq!(open(&current, &c)?.1, digest);
     let mut bytes = fs::read(&current)?;
     bytes[..MAGIC.len()].copy_from_slice(LEGACY);
@@ -691,7 +737,10 @@ fn abandoned_backup_is_reclaimed_only_for_its_catalog() -> Result<()> {
     let other = dir.path().join("other");
     fs::write(&db, [])?;
     fs::write(&other, [])?;
-    let orphan = workspace(&db)?.keep();
+    let live = workspace(&db)?;
+    let sentinel = live.dir.path().join("live");
+    fs::write(&sentinel, "still in use")?;
+    let orphan = workspace(&db)?.dir.keep();
     fs::write(orphan.join("fixture"), "data")?;
     let unrelated = orphan.parent().unwrap().join("job-unrelated");
     fs::create_dir(&unrelated)?;
@@ -699,5 +748,98 @@ fn abandoned_backup_is_reclaimed_only_for_its_catalog() -> Result<()> {
     assert!(orphan.exists());
     let _next = workspace(&db)?;
     assert!(!orphan.exists() && unrelated.exists());
+    assert_eq!(fs::read_to_string(sentinel)?, "still in use");
+    Ok(())
+}
+
+#[test]
+fn verified_recent_backup_short_circuits_history() -> Result<()> {
+    use std::time::Instant;
+    let dir = legion::local::scratch()?;
+    let path = dir.path();
+    let key = path.join("key");
+    keygen(&key)?;
+    let c = cipher(&key)?;
+    let mut package = Package {
+        version: 1,
+        created: 0,
+        scope: "fixture".into(),
+        entries: vec![Entry {
+            project: Store::open(Path::new(":memory:"), path)?
+                .export(false)?
+                .pop()
+                .unwrap()
+                .1,
+            revision: None,
+            config: None,
+            code: None,
+        }],
+    };
+    for day in 1..=30 {
+        package.created = day * 86400;
+        save(&package, path, &c)?;
+    }
+    let time = package.created;
+    let start = Instant::now();
+    let history = previous(path, "fixture", &c, time, 0)?.unwrap();
+    let full = start.elapsed();
+    assert_eq!(history.len(), 30);
+    let start = Instant::now();
+    assert!(previous(path, "fixture", &c, time, 3600)?.is_none());
+    eprintln!(
+        "30 encrypted packages, full {full:?}, recent {:?}",
+        start.elapsed()
+    );
+    // Neither a forged timestamp nor a future or foreign package may suppress a backup.
+    fs::write(path.join("legion-fixture-9999999-bad.daedalus"), "bad")?;
+    package.created = time + 7200;
+    save(&package, path, &c)?;
+    package.created = time + 3600;
+    package.scope = "other".into();
+    save(&package, path, &c)?;
+    let other = previous(path, "other", &c, time, 0)?
+        .unwrap()
+        .pop()
+        .unwrap()
+        .1;
+    fs::rename(other, path.join("legion-fixture-9999998-other.daedalus"))?;
+    assert_eq!(
+        previous(path, "fixture", &c, time + 3600, 3600)?
+            .unwrap()
+            .len(),
+        31
+    );
+    assert!(previous(path, "fixture", &c, time, 3600)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn concurrent_jobs_keep_their_own_files() -> Result<()> {
+    let dir = legion::local::scratch()?;
+    let db = dir.path().join("db");
+    fs::write(&db, [])?;
+    let parent = workspace(&db)?;
+    let sentinel = parent.dir.path().join("sentinel");
+    fs::write(&sentinel, "active")?;
+    std::thread::scope(|scope| -> Result<()> {
+        let mut jobs = vec![];
+        for _ in 0..4 {
+            jobs.push(scope.spawn(|| -> Result<()> {
+                for _ in 0..12 {
+                    let job = workspace(&db)?;
+                    let file = job.dir.path().join("scratch");
+                    fs::write(&file, "local")?;
+                    std::thread::yield_now();
+                    assert_eq!(fs::read_to_string(file)?, "local");
+                }
+                Ok(())
+            }));
+        }
+        for job in jobs {
+            job.join().unwrap()?;
+        }
+        Ok(())
+    })?;
+    assert_eq!(fs::read_to_string(sentinel)?, "active");
     Ok(())
 }

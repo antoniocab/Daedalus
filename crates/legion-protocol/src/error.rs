@@ -25,6 +25,7 @@ error_codes! {
     TerminalBusy => "terminal_busy",
     NotRepository => "not_repository",
     GitUnavailable => "git_unavailable",
+    GitIndexLocked => "git_index_locked",
     GitRejected => "git_rejected",
     GitSigningFailed => "git_signing_failed",
     GitIdentityMissing => "git_identity_missing",

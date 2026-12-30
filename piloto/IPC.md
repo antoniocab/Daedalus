@@ -62,7 +62,7 @@ Un exceso detectado al preparar la petición no escribe en el socket. Si la resp
 |---|---|---|
 | `hello` | Ninguno | `ready` con PID y capacidades disponibles |
 | `start` | UUID de `project`, `thread` y `task` | `accepted` con indicador de duplicado. Reutilizar la tarea con otro hilo del mismo proyecto genera un conflicto. |
-| `watch` | UUID de `project` y `task`, secuencia `after` | Flujo de eventos posteriores al cursor y `end` cuando termina la tarea. Usar cero para recuperar el historial. |
+| `watch` | UUID de `project` y `task`, secuencia `after` | Flujo de eventos posteriores al cursor y `end` cuando termina la tarea. Usar cero para recuperar el historial. Un cursor futuro devuelve [`invalid_cursor`](#mantenimiento). |
 | `cancel` | UUID de `project` y `task` | Cancela solo una tarea de diagnóstico activa del proyecto indicado. |
 
 Usa otra conexión para cancelar durante un flujo. La clave de deduplicación es el par proyecto y tarea. Al reconectar, conserva ese par y el último `seq` leído. Cada evento contiene el proyecto, el hilo, la tarea, el estado, la secuencia del registro y la hora Unix en milisegundos. La transición de estado y su evento se guardan en la misma operación SQLite.
@@ -415,7 +415,7 @@ El host verifica la identidad de la raíz y sustituye la autorización anterior.
 | `instances`, `register_instance`, `remove_instance`, `reconcile_instance` | Consultar las instancias o efectuar una modificación específica. |
 | `open_external`, `reveal`, `computer_use` | Autorizar un destino para el cliente local o la simulación del reloj. No se controla el escritorio real. |
 
-`revoke_permission` descarta el permiso activo y cierra las PTY de esa conexión. Desconectar o renovar el controlador también las cierra. `background` cambia el reposo del host de dos a 300 segundos, salvo las reglas de actividad de los perfiles con planificador. La preferencia del host sobrevive a la pérdida de conexión. El controlador recuperado puede desactivarla.
+`revoke_permission` descarta el permiso activo y cierra las PTY de esa conexión. Desconectar o renovar el controlador también las cierra. `background` cambia el reposo del host de dos a 300 segundos, una vez terminados los trabajos activos y las [esperas automáticas](#mantenimiento). La preferencia del host sobrevive a la pérdida de conexión. El controlador recuperado puede desactivarla.
 
 **Comprobación local.** Ejecuta `cargo test --locked -p legion-host --test contracts session:: -- --include-ignored --test-threads=1`. El recorrido en macOS usa dos proyectos, Git y PTY temporales, dos turnos externos simulados, consultas de cuota locales y un ciclo con verificación real y rechazo del parche. Tras compilar el diagnóstico, `--probe-session --profile RUTA_TEMPORAL` comprueba PID, cursor, renovación y pérdida de permisos sin consumir cuota.
 
@@ -440,3 +440,24 @@ Si el reloj no puede iniciar un tramo, incluso por tiempo agotado, el host regis
 Cada host admite hasta 32 conexiones simultáneas, incluidas las que aún negocian permisos. Al superar ese límite responde con `connection_limit`, registra un aviso local por episodio de saturación y cierra la conexión adicional sin consumir credenciales ni abrir una sesión. Los clientes conectados conservan su sesión. Al cerrar una conexión se puede volver a negociar con el mismo host.
 
 El host intenta leer el identificador de la primera petición en una única lectura con una espera de 10 ms. Si todavía no hay una trama completa, puede devolver `request: null`. El cliente acepta esta excepción únicamente para `connection_limit` durante el saludo inicial con la versión correcta. Si la respuesta incluye identificador, debe coincidir con la petición.
+
+<a id="mantenimiento"></a>
+## D-024.23 · Mantenimiento y diagnóstico
+
+Para hacer una [copia en frío](PORTABILIDAD.md), deja que terminen los trabajos del perfil y cierra sus clientes. Si hay una espera automática de cuota pendiente en una ruta autorizada, el host sigue activo aunque se cierre la ventana. Si necesitas la copia antes, pausa ese objetivo con permiso, desconecta el cliente y espera el plazo de reposo. El host detiene el planificador y espera a que termine antes de liberar el perfil. Una autorización `--quota-root` sin trabajo pendiente permite el cierre normal. Al volver a abrir el proyecto, reanuda los objetivos que hayas pausado.
+
+En `watch`, guarda `after` por proyecto y tarea. Las secuencias de diagnóstico son globales y pueden tener saltos. El host compara el cursor con la última secuencia de esa tarea. En `--chat-db` utiliza la del hilo del proyecto. Si el cursor la supera, devuelve `invalid_cursor` y la conexión sigue disponible. Revisa la identidad y, si has perdido el cursor, vuelve a leer desde cero. En el último evento válido, el cliente espera si el trabajo sigue activo o recibe `end` si terminó.
+
+Al bifurcar un chat, Legion valida la secuencia y las transiciones evento a evento y copia el historial dentro de la misma transacción SQLite. El borrador nuevo empieza vacío. Si hay una respuesta en curso, la copia termina con `interrupted` y el original puede seguir respondiendo. Otros proyectos pueden esperar mientras se ocupa el catálogo compartido.
+
+### Repetir las mediciones en macOS
+
+Desde la raíz, con perfiles temporales y sin llamadas a proveedores, ejecuta los siguientes comandos.
+
+```sh
+cargo build --locked -p legion-host -p legion-cli
+cargo test --locked -p legion-host --test contracts -- --ignored --nocapture --test-threads=1 fork_latency_across_projects scheduler_releases_cold_backup
+cargo test --locked -p legion-cli --bin legion -- verified_recent_backup --nocapture
+```
+
+La primera prueba de latencia envía una bifurcación de 30.000 eventos a A y, tras 2 ms, solicita información de un hilo de B por otra conexión. Repite tres veces y muestra mediana y máximo. La prueba de copias mide una lectura completa de 30 paquetes pequeños cifrados y una consulta con copia reciente. Los tiempos dependen del equipo, la carga y la caché del sistema.

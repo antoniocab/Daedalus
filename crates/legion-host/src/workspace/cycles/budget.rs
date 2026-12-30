@@ -385,35 +385,68 @@ impl Workspace {
             self.launch(s, w.project, w.goal, input, &job, permit)
         })
     }
-    pub(crate) fn start_scheduler(self: &Arc<Self>) -> Result<()> {
-        if self.quota_roots.is_empty() {
-            return Ok(());
+    fn process_due_waits(self: &Arc<Self>) {
+        let Ok(waits) = self.with_store(|s| s.quota_due(now()?)) else {
+            return;
+        };
+        for w in waits {
+            if let Err(error) = self.quota_tick(&w) {
+                let _ = self.with_store(|s| {
+                    select(s, w.project)?;
+                    ensure!(self.quota_roots.contains(&s.cycle_root()?), ErrorCode::PermissionDenied);
+                    let reason = if matches!(error.downcast_ref::<ErrorCode>(), Some(ErrorCode::MemoryConflict)) {
+                        "Cuota · memory_conflict · la memoria original no se puede verificar. No se repite el paso"
+                    } else {
+                        "Cuota · base, perfil o configuración no verificable. No se repite el paso"
+                    };
+                    s.quota_defer(w.goal, None, reason)
+                });
+            }
         }
-        let owner = self.clone();
-        std::thread::Builder::new()
+    }
+
+    pub(crate) fn scheduled_work(&self) -> Result<bool> {
+        if self.quota_roots.is_empty() {
+            return Ok(false);
+        }
+        self.with_store(|store| store.quota_pending(&self.quota_roots))
+    }
+
+    pub(crate) fn start_scheduler(self: &Arc<Self>) -> Result<Option<Scheduler>> {
+        if self.quota_roots.is_empty() {
+            return Ok(None);
+        }
+        let weak = Arc::downgrade(self);
+        let (stop, rx) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
             .name("quota".into())
-            .spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                let Ok(waits) = owner.with_store(|s| s.quota_due(now()?)) else {
-                    continue;
-                };
-                for w in waits {
-                    if let Err(error) = owner.quota_tick(&w) {
-                        let _ = owner.with_store(|s| {
-                            select(s, w.project)?;
-                            ensure!(owner.quota_roots.contains(&s.cycle_root()?), ErrorCode::PermissionDenied);
-                            let reason = if matches!(error.downcast_ref::<ErrorCode>(), Some(ErrorCode::MemoryConflict)) {
-                                "Cuota · memory_conflict · la memoria original no se puede verificar. No se repite el paso"
-                            } else {
-                                "Cuota · base, perfil o configuración no verificable. No se repite el paso"
-                            };
-                            s.quota_defer(w.goal, None, reason)
-                        });
-                    }
+            .spawn(move || {
+                use std::sync::mpsc::RecvTimeoutError;
+                let interval = std::time::Duration::from_secs(1);
+                while let Err(RecvTimeoutError::Timeout) = rx.recv_timeout(interval) {
+                    let Some(owner) = weak.upgrade() else { break };
+                    owner.process_due_waits();
                 }
             })
             .context("No se pudo iniciar el planificador")?;
-        Ok(())
+        Ok(Some(Scheduler {
+            stop,
+            thread: Some(thread),
+        }))
+    }
+}
+
+// The transport must hold the exclusive profile lease until the last tick has stopped.
+pub(crate) struct Scheduler {
+    stop: std::sync::mpsc::Sender<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for Scheduler {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 

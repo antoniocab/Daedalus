@@ -14,6 +14,10 @@ pub(super) struct Permit {
 }
 
 impl Slots {
+    pub fn busy(&self) -> bool {
+        !self.0.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
     pub fn worker(self: &Arc<Self>, project: Uuid) -> anyhow::Result<Permit> {
         self.acquire(project, 4, 16, ErrorCode::ProfileBusy)
     }
@@ -61,6 +65,7 @@ fn admission_is_bounded_and_releases_capacity_on_drop() {
     let writes = Arc::new(Slots::default());
     let a = Uuid::new_v4();
     let b = Uuid::new_v4();
+    assert!(!pool.busy());
     let write = writes.write(a).unwrap();
     assert!(writes.write(a).is_err());
     assert!(writes.write(b).is_ok());
@@ -74,6 +79,9 @@ fn admission_is_bounded_and_releases_capacity_on_drop() {
         assert!(pool.worker(p).is_err());
     }
     assert!(pool.worker(Uuid::new_v4()).is_err());
+    assert!(pool.busy());
     held.pop();
     assert!(pool.worker(Uuid::new_v4()).is_ok());
+    drop(held);
+    assert!(!pool.busy());
 }

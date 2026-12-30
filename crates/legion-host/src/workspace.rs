@@ -47,6 +47,12 @@ impl Workspace {
         }
     }
 
+    // A timer can borrow the workspace just to poll. Only a worker
+    // permit represents work that should restart the idle timeout.
+    pub(crate) fn has_workers(&self) -> bool {
+        self.workers.busy()
+    }
+
     fn catalog(&self) -> Result<std::sync::MutexGuard<'_, Option<Store>>> {
         let mut guard = self.store.lock().map_err(|_| ErrorCode::StorageError)?;
         if guard.is_none() {

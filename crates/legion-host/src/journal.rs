@@ -103,7 +103,8 @@ impl Journal {
         let row = self
             .0
             .query_row(
-                "SELECT j.thread,e.seq,e.time_ms,e.state,j.state
+                "SELECT j.thread,e.seq,e.time_ms,e.state,j.state,
+             (SELECT COALESCE(max(seq),0) FROM events m WHERE m.project=j.project AND m.task=j.task)
              FROM jobs j LEFT JOIN events e
                ON j.project=e.project AND j.task=e.task AND e.seq>?
              WHERE j.project=? AND j.task=? ORDER BY e.seq LIMIT 1",
@@ -115,13 +116,15 @@ impl Journal {
                         r.get::<_, Option<u64>>(2)?,
                         r.get::<_, Option<String>>(3)?,
                         r.get::<_, String>(4)?,
+                        r.get::<_, u64>(5)?,
                     ))
                 },
             )
             .optional()?;
         Ok(match row {
             None => Some(Reply::error(ErrorCode::UnknownTask)),
-            Some((thread, Some(seq), Some(time_ms), Some(state), _)) => Some(Reply::Event {
+            Some((.., last)) if after > last => Some(Reply::error(ErrorCode::InvalidCursor)),
+            Some((thread, Some(seq), Some(time_ms), Some(state), _, _)) => Some(Reply::Event {
                 project,
                 thread: thread.parse()?,
                 task,
@@ -129,7 +132,7 @@ impl Journal {
                 time_ms,
                 state,
             }),
-            Some((_, _, _, _, s)) if matches!(s.as_str(), "running" | "checking") => None,
+            Some((_, _, _, _, s, _)) if matches!(s.as_str(), "running" | "checking") => None,
             _ => Some(Reply::End),
         })
     }

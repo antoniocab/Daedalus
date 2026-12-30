@@ -134,6 +134,9 @@ fn active(body: &Body) -> bool {
     )
 }
 fn validate(prev: Option<&Body>, next: &Body) -> Result<()> {
+    validate_transition(prev, next, serde_json::to_vec(next)?.len())
+}
+fn validate_transition(prev: Option<&Body>, next: &Body, bytes: usize) -> Result<()> {
     let running = prev.is_some_and(active);
     ensure!(
         match next {
@@ -150,10 +153,7 @@ fn validate(prev: Option<&Body>, next: &Body) -> Result<()> {
         },
         "Transición de conversación inválida o turno detenido"
     );
-    ensure!(
-        serde_json::to_vec(next)?.len() <= 12_288,
-        "Evento de chat demasiado grande"
-    );
+    ensure!(bytes <= 12_288, "Evento de chat demasiado grande");
     Ok(())
 }
 impl Session {
@@ -250,6 +250,52 @@ fn insert_session(db: &Connection, project: &str, s: &Session, revision: Uuid) -
     }
     if s.running() {
         append(db, project, s.id, &Body::Interrupted)?;
+    }
+    Ok(())
+}
+
+// Validate the local history one event at a time, then copy the same
+// snapshot in SQLite. Never duplicate the draft or an active writer.
+fn fork_history(db: &Connection, project: &str, source: Uuid, id: Uuid) -> Result<()> {
+    let source = source.to_string();
+    let draft: String = db
+        .query_row(
+            "SELECT draft FROM chat_sessions WHERE project=? AND id=?",
+            params![project, source],
+            |row| row.get(0),
+        )
+        .optional()?
+        .context("Hilo ausente en este proyecto")?;
+    serde_json::from_str::<Draft>(&draft)?;
+    let mut previous = None;
+    let mut count = 0;
+    {
+        let mut stmt = db.prepare(
+            "SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq",
+        )?;
+        let mut rows = stmt.query(params![project, source])?;
+        while let Some(row) = rows.next()? {
+            count += 1;
+            ensure!(
+                row.get::<_, usize>(0)? == count,
+                "Secuencia de chat incorrecta"
+            );
+            let created = row.get_ref(1)?.as_str()?;
+            ensure!(serde_json::to_vec(created)?.len() <= 128, "Fecha inválida");
+            let raw = row.get_ref(2)?.as_str()?;
+            let body = serde_json::from_str(raw)?;
+            validate_transition(previous.as_ref(), &body, raw.len())?;
+            previous = Some(body);
+        }
+    }
+    let copied = db.execute(
+        "INSERT INTO chat_events(project,session,seq,created,body)
+         SELECT project,?,seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq",
+        params![id.to_string(),project,source]
+    )?;
+    ensure!(copied == count, "Bifurcación incompleta");
+    if previous.as_ref().is_some_and(active) {
+        append(db, project, id, &Body::Interrupted)?;
     }
     Ok(())
 }
@@ -493,11 +539,6 @@ impl Store {
     pub fn new_thread(&mut self, title: String, from: Option<Uuid>) -> Result<Uuid> {
         self.cycle_root()?;
         let id = Uuid::new_v4();
-        let events = if let Some(source) = from {
-            self.session(source)?.events
-        } else {
-            vec![]
-        };
         let tx = self.db.transaction()?;
         insert_session(
             &tx,
@@ -506,10 +547,13 @@ impl Store {
                 id,
                 title,
                 draft: Draft::default(),
-                events,
+                events: vec![],
             },
             Uuid::nil(),
         )?;
+        if let Some(source) = from {
+            fork_history(&tx, &self.project, source, id)?;
+        }
         tx.commit()?;
         Ok(id)
     }
@@ -586,6 +630,30 @@ mod tests {
             context_digest: None,
             revision: None,
         }
+    }
+
+    #[test]
+    fn fork_interrupts_only_the_copy_and_rolls_back_invalid_sources() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut s = Store::open(&dir.path().join("db"), dir.path())?;
+        let src = s.new_thread("original".into(), None)?;
+        s.chat_append(src, &user(Uuid::new_v4()))?;
+        let copy = s.new_thread("copy".into(), Some(src))?;
+        assert!(s.session(src)?.running());
+        assert!(matches!(s.session(copy)?.events[1].body, Body::Interrupted));
+        s.db.execute(
+            "UPDATE chat_events SET seq=3 WHERE session=?",
+            [src.to_string()],
+        )?;
+        for source in [src, Uuid::new_v4()] {
+            assert!(s.new_thread("bad".into(), Some(source)).is_err());
+        }
+        assert_eq!(
+            s.db.query_row("SELECT count(*) FROM chat_sessions", [], |row| row
+                .get::<_, usize>(0))?,
+            2
+        );
+        Ok(())
     }
 
     #[test]

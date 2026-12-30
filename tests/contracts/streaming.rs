@@ -192,3 +192,85 @@ fn draft_revision_survives_restart_and_rejects_late_writes_after_send() {
     assert_eq!(cleared["text"], "");
     assert_eq!(cleared["attachments"], json!([]));
 }
+
+#[test]
+#[ignore = "Two Unix clients, temporary catalog with 30,000 events"]
+fn fork_latency_across_projects() -> anyhow::Result<()> {
+    use std::time::Instant;
+    let dir = tempfile::tempdir_in("/tmp")?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
+    let root_a = dir.path().join("a");
+    let root_b = dir.path().join("b");
+    std::fs::create_dir(&root_a)?;
+    std::fs::create_dir(&root_b)?;
+    let path = dir.path().join("legion.sqlite3");
+    let mut store = legion::Store::open(&path, &root_a)?;
+    let source = store.new_thread("source".into(), None)?;
+    let project = store.project_id().to_owned();
+    drop(store);
+    // Seed only before the host takes ownership. One long, completed turn.
+    let db = rusqlite::Connection::open(&path)?;
+    let user = json!({"kind":"user","request":Uuid::new_v4(),"provider":"cabra","message":{"text":"seed","attachments":[]},"history":false,"shared_files":false,"revision":null});
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<30000)
+        INSERT INTO chat_events(project,session,seq,body)
+        SELECT ?1,?2,i,CASE i WHEN 1 THEN ?3 WHEN 30000 THEN ?4 ELSE ?5 END FROM n",
+        rusqlite::params![
+            project,
+            source.to_string(),
+            user.to_string(),
+            r#"{"kind":"completed"}"#,
+            r#"{"kind":"delta","text":"chunk"}"#
+        ],
+    )?;
+    drop(db);
+    let (child, ticket) = launch(dir.path());
+    let h = Host { dir, child, ticket };
+    let mut a = client(&h);
+    let mut b = client(&h);
+    let pa = a.call(json!({"op":"project_open","root":root_a}))["project"].clone();
+    assert_eq!(pa, project);
+    let pb = b.call(json!({"op":"project_open","root":root_b}))["project"].clone();
+    let t = b.call(chat(&pb, json!({"action":"create","title":"B"})))["thread"].clone();
+    let info = chat(&pb, json!({"action":"info","thread":t}));
+    assert_eq!(b.call(info.clone())["last_seq"], 0);
+    let mut times = vec![];
+    for _ in 0..3 {
+        let req = Request::new(serde_json::from_value(chat(
+            &pa,
+            json!({"action":"create","from":source,"title":"copy"}),
+        ))?);
+        a.request = req.request;
+        let start = Instant::now();
+        send(a.stream.get_mut(), &req)?;
+        std::thread::sleep(Duration::from_millis(2));
+        let probe = Instant::now();
+        assert_eq!(b.call(info.clone())["thread"], t);
+        let latency = probe.elapsed();
+        let reply = a.read();
+        let elapsed = start.elapsed();
+        let fork = &reply["thread"];
+        assert!(fork.is_string() && *fork != json!(source), "{reply}");
+        assert_eq!(
+            a.call(chat(&pa, json!({"action":"info","thread":fork})))["last_seq"],
+            30000
+        );
+        assert_eq!(
+            a.call(chat(
+                &pa,
+                json!({"action":"event","thread":fork,"after":29999})
+            ))["body"]["kind"],
+            "completed"
+        );
+        assert_eq!(
+            b.call(chat(&pb, json!({"action":"info","thread":fork})))["code"],
+            "unknown_thread"
+        );
+        eprintln!("30k fork and probe {elapsed:?}, project B {latency:?}");
+        times.push(latency);
+    }
+    times.sort();
+    eprintln!("project B median {:?}, max {:?}", times[1], times[2]);
+    Ok(())
+}
