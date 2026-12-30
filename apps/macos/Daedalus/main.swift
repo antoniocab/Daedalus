@@ -188,7 +188,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     }
                     return
                 }
-                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell) { prompt in
+                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell, review: self.reviewPatch) { prompt in
                     if self.smoke {
                         #if GOAL_FIXTURE
                         if op == "goal", CommandLine.arguments.contains("--goal-test") { return true }
@@ -220,12 +220,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                         text.string = prompt
                         scroll.documentView = text
                         alert.accessoryView = scroll
-                        if op == "goal" && prompt.hasPrefix("Ver propuesta") {
-                            alert.addButton(withTitle:"Cerrar")
-                        } else {
-                            alert.addButton(withTitle:"Cancelar")
-                            alert.addButton(withTitle:op == "goal" ? "Confirmar" : "Enviar")
-                        }
+                        alert.addButton(withTitle:"Cancelar")
+                        alert.addButton(withTitle:op == "goal" ? "Confirmar" : "Enviar")
                         return alert.runModal() == .alertSecondButtonReturn
                     }
                 }
@@ -235,6 +231,21 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             }
         }
     }
+    private func reviewPatch(_ patch: PatchReview) -> Bool {
+        DispatchQueue.main.sync {
+            let dialog = PatchDialog(patch)
+            if smoke {
+                #if GOAL_FIXTURE
+                if CommandLine.arguments.contains("--goal-test") {
+                    return dialog.testFixture()
+                }
+                #endif
+                return false
+            }
+            return dialog.present()
+        }
+    }
+
     private func chooseShell(_ path:String) -> String? {
         if smoke { return "/bin/sh" }
         return DispatchQueue.main.sync {

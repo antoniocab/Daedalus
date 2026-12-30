@@ -118,7 +118,7 @@ final class Bridge {
         }
     }
 
-    func perform(_ input: Frame, chooseShell: ((String)->String?)? = nil, confirm: ((String) -> Bool)? = nil) throws -> Frame {
+    func perform(_ input: Frame, chooseShell: ((String)->String?)? = nil, review: ((PatchReview) -> Bool)? = nil, confirm: ((String) -> Bool)? = nil) throws -> Frame {
         if input["op"] as? String == "restore" { return try restore() }
         if input["op"] as? String == "connect" { return try connect() }
         guard let id = input["project"] as? String, roots[id] != nil,
@@ -148,8 +148,8 @@ final class Bridge {
         let permission: String?
         switch (op, action) {
         case ("goal", _):
-            guard let confirm else { throw Failure("permission_denied") }
-            return try goal(id,args,confirm)
+            guard let confirm, let review, let root = roots[id] else { throw Failure("permission_denied") }
+            return try goal(id,args,root,review,confirm)
         case ("terminal", "open"):
             guard let root = roots[id], let chooseShell, args["shell"] == nil else { throw Failure("permission_denied") }
             guard let shell = chooseShell(root.path) else { return ["cancelled":true] }

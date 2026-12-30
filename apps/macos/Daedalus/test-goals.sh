@@ -35,7 +35,11 @@ export PATH="$dir/bin:$PATH" HOME="$dir" DAEDALUS_TEST_DIR="$dir" CARGO_NET_OFFL
 run_goal() {
     /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test "$@"
 }
-run_goal
+run_goal > "$dir/review.log"
+cat "$dir/review.log"
+for action in show approve apply; do
+    grep -q "revisión nativa · $action" "$dir/review.log"
+done
 cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
 sleep 2
 run_goal --restart

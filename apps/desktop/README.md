@@ -52,6 +52,7 @@ Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab 
 - Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar un equipo existente o salir del modo directo usa la CLI. El proveedor del chat se elige por separado.
 - Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El coordinador revisa el resultado.
 - `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
+- **Ver propuesta** abre el parche en una ventana nativa de macOS. **Cambios** muestra los archivos, el recuento de líneas y el código con altas en verde y bajas en rojo. En **Informe** puedes consultar el objetivo, las verificaciones, la revisión del coordinador y el plan.
 - Revisa la propuesta antes de **Aprobar** o **Rechazar**. **Aplicar** requiere otra confirmación y modifica los archivos. El commit y la publicación quedan en Git.
 
 ## Prueba aislada

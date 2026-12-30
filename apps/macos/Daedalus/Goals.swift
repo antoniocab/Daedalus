@@ -1,7 +1,7 @@
 import Foundation
 
 extension Bridge {
-  func goal(_ project: String, _ args: Frame, _ confirm: (String) -> Bool) throws -> Frame {
+  func goal(_ project: String, _ args: Frame, _ root: URL, _ review: (PatchReview) -> Bool, _ confirm: (String) -> Bool) throws -> Frame {
     guard let action = args["action"] as? String, let thread = args["thread"] as? String,
       UUID(uuidString: thread) != nil
     else { throw Failure("Hilo inválido") }
@@ -93,8 +93,9 @@ extension Bridge {
       let actions = view["actions"] as? [String], actions.contains("cycle." + action)
     else { throw Failure("Acción no disponible") }
     var operation: Frame = ["action": action, "goal": id]
-    var prompt = "\(label) · #\(id) · \(project)\n\(view["objective"] as? String ?? "")\n\n"
-    if ["show", "approve", "apply"].contains(action) {
+    let prompt = "\(label) · #\(id) · \(project)\n\(view["objective"] as? String ?? "")\n\n"
+    if let decision = PatchReview.Decision(rawValue: action) {
+      var detail = ""
       var offset = 0
       var receipt: String?
       while true {
@@ -104,16 +105,16 @@ extension Bridge {
           offset + chunk.utf8.count <= 2_097_152
         else { throw Failure("Revisa la propuesta desde Legion CLI") }
         receipt = token
-        prompt += chunk
+        detail += chunk
         if page["next"] is NSNull || page["next"] == nil { break }
         guard let next = page["next"] as? Int, next > offset, next == offset + chunk.utf8.count
         else { throw Failure("Propuesta incompleta") }
         offset = next
       }
+      let patch = try PatchReview(detail: detail, root: root, goal: id, decision: decision)
+      guard review(patch), decision != .show else { return current }
       operation["token"] = receipt
-    }
-    let accepted = confirm(prompt)
-    if action == "show" || !accepted { return current }
+    } else if !confirm(prompt) { return current }
     _ = try cycle(operation, action)
     return try status(id)
   }
