@@ -1,0 +1,120 @@
+import Foundation
+
+extension Bridge {
+  func goal(_ project: String, _ args: Frame, _ confirm: (String) -> Bool) throws -> Frame {
+    guard let action = args["action"] as? String, let thread = args["thread"] as? String,
+      UUID(uuidString: thread) != nil
+    else { throw Failure("Hilo inválido") }
+    func send(_ op: String, _ fields: Frame, _ grant: String? = nil) throws -> Frame {
+      var command = fields
+      command["op"] = op
+      command["project"] = project
+      return try authorized(project, grant, command)
+    }
+    func cycle(_ operation: Frame, _ permission: String? = nil) throws -> Frame {
+      try send("cycle", ["operation": operation], permission)
+    }
+    func status(_ id: Int) throws -> Frame {
+      let result = try send("goal_status", ["goal": id])
+      guard result["goal"] as? Int == id, let view = result["view"] as? Frame,
+        view["thread"] as? String == thread
+      else { throw Failure("Objetivo de otro hilo") }
+      return result
+    }
+    if action == "setup" || action == "run" {
+      let settings = try send("settings", ["operation": ["action": "get"]])
+      let mode = settings["mode"] as? Frame
+      if action == "setup" { return settings }
+      let providers = ["opencode", "codex", "claude", "api"]
+      guard let task = args["task"] as? String, !task.isEmpty,
+        let files = args["files"] as? [String], !files.isEmpty,
+        files.allSatisfy({ !$0.isEmpty && !$0.contains("\n") && !$0.contains("\r") }),
+        let key = args["key"] as? String, UUID(uuidString: key) != nil,
+        let coordinator = args["coordinator"] as? String, providers.contains(coordinator),
+        let worker = args["worker"] as? String, providers.contains(worker),
+        let planner = args["planner"] as? String, let model = args["model"] as? String,
+        [planner, model].allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
+        let budget = args["budget"] as? Int, (3...10).contains(budget)
+      else { throw Failure("Comprueba los modelos, archivos y presupuesto") }
+      if let mode {
+        guard let team = mode["team"] as? Frame, team["coordinator"] as? String == coordinator,
+          let workers = team["workers"] as? [String], workers.contains(worker)
+        else { throw Failure("El equipo no coincide con la configuración del proyecto") }
+      }
+      let info = try send("chat", ["operation": ["action": "info", "thread": thread]])
+      if let previous = info["cycle_goal"] as? Int {
+        let current = try status(previous)
+        guard let state = current["state"] as? String,
+          ["applied", "rejected", "cancelled", "failed"].contains(state)
+        else { throw Failure("Ya existe un objetivo pendiente en este hilo") }
+      }
+      let setup = mode == nil ? "Se guardará este equipo en el proyecto.\n" : ""
+      guard
+        confirm(
+          """
+          Iniciar objetivo · \(project)
+          \(setup)Coordina y revisa · \(coordinator) / \(planner)
+          Ejecuta · \(worker) / \(model)
+          Hasta \(budget) llamadas · 600 s · 2 intentos · delegación automática
+          Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
+          Se compartirán la tarea, el código seleccionado y los cambios necesarios para la revisión.
+
+          \(files.joined(separator:"\n"))
+
+          \(task)
+          """)
+      else { return ["cancelled": true] }
+      if mode == nil {
+        let team: Frame = [
+          "coordinator": coordinator, "workers": [worker],
+          "role": coordinator == worker ? "participate" : "coordinate_only",
+        ]
+        _ = try send(
+          "settings",
+          ["operation": ["action": "set_mode", "value": ["mode": "team", "team": team]]])
+      }
+      let job: Frame = [
+        "key": key, "task": task, "thread": thread, "files": files, "context": [String](),
+        "attempts": 2, "autonomous": true, "delegation": "auto", "call_budget": budget,
+        "parallel": 1, "time_budget": 600, "coordinator_model": planner, "worker": worker,
+        "worker_model": model,
+      ]
+      return try cycle(["action": "run", "job": job], "run")
+    }
+    guard let id = args["goal"] as? Int else { throw Failure("Falta el objetivo") }
+    let current = try status(id)
+    if action == "status" { return current }
+    let labels = [
+      "pause": "Pausar", "continue": "Reanudar (puede consumir cuota)", "cancel": "Cancelar",
+      "reject": "Rechazar", "show": "Ver propuesta", "approve": "Aprobar",
+      "apply": "Aplicar al proyecto",
+    ]
+    guard let label = labels[action], let view = current["view"] as? Frame,
+      let actions = view["actions"] as? [String], actions.contains("cycle." + action)
+    else { throw Failure("Acción no disponible") }
+    var operation: Frame = ["action": action, "goal": id]
+    var prompt = "\(label) · #\(id) · \(project)\n\(view["objective"] as? String ?? "")\n\n"
+    if ["show", "approve", "apply"].contains(action) {
+      var offset = 0
+      var receipt: String?
+      while true {
+        let page = try cycle(["action": "show", "goal": id, "offset": offset])
+        guard page["goal"] as? Int == id, let chunk = page["chunk"] as? String,
+          let token = page["token"] as? String, receipt == nil || receipt == token,
+          offset + chunk.utf8.count <= 2_097_152
+        else { throw Failure("Revisa la propuesta desde Legion CLI") }
+        receipt = token
+        prompt += chunk
+        if page["next"] is NSNull || page["next"] == nil { break }
+        guard let next = page["next"] as? Int, next > offset, next == offset + chunk.utf8.count
+        else { throw Failure("Propuesta incompleta") }
+        offset = next
+      }
+      operation["token"] = receipt
+    }
+    let accepted = confirm(prompt)
+    if action == "show" || !accepted { return current }
+    _ = try cycle(operation, action)
+    return try status(id)
+  }
+}

@@ -1,4 +1,4 @@
-# Daedalus · M3.5
+# Daedalus · M3.6
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -41,6 +41,18 @@ Pulsa el icono de terminal junto a las pestañas o **Ctrl + acento grave**. Elig
 - Arrastra el borde superior para cambiar el tamaño. **Ctrl+C** interrumpe el trabajo en primer plano. **Procesos** muestra los PID de la sesión y permite detener un grupo con confirmación.
 - Ocultar el panel o cambiar de proyecto conserva la sesión. Puedes mantener una terminal por proyecto y hasta ocho en el controlador. El texto y los comandos del chat no se ejecutan automáticamente.
 - La papelera cierra la sesión. Cerrar la pestaña, desconectar el controlador o salir de la app también la termina. Las terminales no se restauran al reiniciar. La shell puede guardar su propio historial.
+
+## Comandos y objetivos
+
+Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab para completar, Enter para enviar y Escape para cerrar el menú. `/help` muestra el catálogo. Las entradas que empiezan por barra se procesan en local. Para comentar una ruta absoluta, escribe texto antes de la ruta.
+
+- `/new`, `/resume`, `/clear` y `/stop` crean un chat, enfocan el historial, limpian la vista o detienen la respuesta. `/model` enfoca el selector y `/status` muestra proyecto, rama, proveedor y estado del chat.
+- `/git` y `/diff` abren Git para seleccionar un cambio. `/commit` enfoca el mensaje sin crear el commit. `/terminal` muestra el panel del proyecto.
+- Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y los identificadores de ambos modelos. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
+- Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar un equipo existente o salir del modo directo usa la CLI. El proveedor del chat se elige por separado.
+- Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El coordinador revisa el resultado.
+- `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
+- Revisa la propuesta antes de **Aprobar** o **Rechazar**. **Aplicar** requiere otra confirmación y modifica los archivos. El commit y la publicación quedan en Git.
 
 ## Prueba aislada
 

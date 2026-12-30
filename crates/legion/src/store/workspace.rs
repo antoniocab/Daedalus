@@ -165,6 +165,19 @@ impl Store {
         self.create(objective, Some(key), "manual", State::Queued, thread)
     }
 
+    pub fn thread_cycle(&self, thread: Uuid) -> Result<Option<i64>> {
+        self.cycle_root()?;
+        Ok(self
+            .db
+            .query_row(
+                "SELECT g.id FROM goals g JOIN goal_links l ON l.goal=g.id AND l.project=g.project
+             WHERE g.project=? AND l.thread=? AND g.kind='cycle' ORDER BY g.id DESC LIMIT 1",
+                params![self.project, thread.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn next_goal(&self, after: i64) -> Result<Option<Goal>> {
         self.cycle_root()?;
         Ok(self

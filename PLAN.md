@@ -127,7 +127,12 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Conservar la sesión al ocultar el panel, cambiar de proyecto o utilizar Git, el editor y el chat. Cerrar la PTY al cerrar el proyecto. No reanudar comandos al volver a abrir la app.
 - [x] Probar dos shells independientes, tamaño con `stty`, interrupción, código de salida, cierre y nueva sesión sin estado heredado.
 
-- [ ] Completar comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+### M3.6 · Comandos y objetivos desde el chat
+
+- [x] Menú local con filtro y teclado. Incluye `/goal`, `/help`, `/new`, `/resume`, `/clear`, `/stop`, `/model`, `/status`, `/git`, `/diff`, `/commit` y `/terminal`. Los comandos desconocidos se quedan en el cliente.
+- [x] Revisar archivos, equipo, modelos y presupuesto antes de iniciar un ciclo autónomo. Recuperar el último ciclo del hilo por IPC. Mostrar fase, progreso y acciones de Legion. Separar aprobación, rechazo y aplicación con revisión nativa.
+- [x] Verificación en macOS con OpenCode y Codex simulados, un proyecto Rust temporal, ejecución de las pruebas tras aplicar y reinicio sin repetir llamadas.
+- [ ] Completar el catálogo previsto, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

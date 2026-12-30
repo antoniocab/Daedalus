@@ -91,8 +91,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             let phase = CommandLine.arguments.contains("--restart") ? "restart" :
                 (CommandLine.arguments.contains("--missing") ? "missing" : "first")
             let script = try! String(contentsOf:url,encoding:.utf8)
+            let goalTest = CommandLine.arguments.contains("--goal-test")
             let gitTest = CommandLine.arguments.contains("--git-test")
-            web.evaluateJavaScript("window.gitTest = \(gitTest); window.testPhase = '\(phase)';\n" + script) { _, error in
+            web.evaluateJavaScript("window.goalTest = \(goalTest); window.gitTest = \(gitTest); window.testPhase = '\(phase)';\n" + script) { _, error in
                 if let error { self.fail(error.localizedDescription) }
             }
         }
@@ -189,18 +190,26 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                 }
                 let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell) { prompt in
                     if self.smoke {
+                        #if GOAL_FIXTURE
+                        if op == "goal", CommandLine.arguments.contains("--goal-test") { return true }
+                        #endif
                         if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
                             print("OK · vista previa con historial")
                         }
                         return false
                     }
                     return DispatchQueue.main.sync {
-                        guard let args = input["operation"] as? Frame, let target = args["target"] as? Frame,
-                              let provider = target["provider"] as? String, let model = target["model"] as? String
-                              else { return false }
                         let alert = NSAlert()
-                        alert.messageText = "Enviar a " + provider + " · " + model
-                        alert.informativeText = "Contenido que enviará Legion. Puede consumir cuota."
+                        if op == "goal" {
+                            alert.messageText = "Objetivo de Legion"
+                            alert.informativeText = String(prompt.prefix(while: { !$0.isNewline }))
+                        } else {
+                            guard let args = input["operation"] as? Frame, let target = args["target"] as? Frame,
+                                  let provider = target["provider"] as? String, let model = target["model"] as? String
+                                  else { return false }
+                            alert.messageText = "Enviar a " + provider + " · " + model
+                            alert.informativeText = "Contenido que enviará Legion. Puede consumir cuota."
+                        }
                         let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:480,height:240))
                         scroll.hasVerticalScroller = true
                         let text = NSTextView(frame:scroll.contentView.bounds)
@@ -211,8 +220,12 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                         text.string = prompt
                         scroll.documentView = text
                         alert.accessoryView = scroll
-                        alert.addButton(withTitle:"Cancelar")
-                        alert.addButton(withTitle:"Enviar")
+                        if op == "goal" && prompt.hasPrefix("Ver propuesta") {
+                            alert.addButton(withTitle:"Cerrar")
+                        } else {
+                            alert.addButton(withTitle:"Cancelar")
+                            alert.addButton(withTitle:op == "goal" ? "Confirmar" : "Enviar")
+                        }
                         return alert.runModal() == .alertSecondButtonReturn
                     }
                 }

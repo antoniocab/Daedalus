@@ -332,6 +332,8 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
         .as_i64()
         .unwrap_or_else(|| panic!("{accepted}"));
     denied(c, run(p));
+    let info = c.call(streaming::chat(p, json!({"action":"info","thread":origin})));
+    assert_eq!(info["cycle_goal"], goal);
     let check = json!({"op":"goal_status","project":p,"goal":goal});
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {

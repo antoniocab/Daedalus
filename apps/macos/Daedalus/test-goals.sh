@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../.."
+dir=$(mktemp -d /tmp/dd-m36.XXXXXXXX)
+trap 'rm -rf "$dir"' EXIT
+app="$dir/Test.app"
+cp -R "${DAEDALUS_APP:-target/Daedalus.app}" "$app"
+swiftc -D GOAL_FIXTURE -module-cache-path "$PWD/target/swift-cache" apps/macos/Shared/Session.swift apps/macos/Daedalus/*.swift -o "$app/Contents/MacOS/Daedalus"
+codesign --force --sign - "$app"
+mkdir -p "$dir/A/src" "$dir/bin"
+cp piloto/ciclo/Cargo.toml piloto/ciclo/Cargo.lock "$dir/A/"
+cat > "$dir/A/src/lib.rs" <<'RS'
+pub fn value() -> u8 { 1 }
+#[test] fn check() { assert_eq!(value(), 3); }
+RS
+cat > "$dir/bin/opencode" <<'PY'
+#!/usr/bin/python3
+import sys,pathlib,json
+exe=pathlib.Path(__file__)
+msg=sys.stdin.read()
+with (exe.parent/'calls').open('a') as f:print(exe.name,file=f)
+if exe.name=='opencode':
+ if 'Planifica sin herramientas' in msg:
+  reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
+ else:
+  reply=dict(approved=True,review='verified')
+ print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
+else:
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]))
+PY
+cp "$dir/bin/opencode" "$dir/bin/codex"
+chmod 700 "$dir/bin/opencode" "$dir/bin/codex"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export PATH="$dir/bin:$PATH" HOME="$dir" DAEDALUS_TEST_DIR="$dir" CARGO_NET_OFFLINE=true GIT_CONFIG_NOSYSTEM=1
+run_goal() {
+    /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test "$@"
+}
+run_goal
+cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
+sleep 2
+run_goal --restart
+test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\ncodex\nopencode')"
+echo "OK · /goal, revisión, aprobación, aplicación y recuperación sin repetir llamadas"

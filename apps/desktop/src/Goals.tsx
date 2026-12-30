@@ -1,0 +1,354 @@
+import { useEffect, useState } from "react";
+import { Client, reason } from "./platform";
+import "./goals.css";
+
+type Team = { coordinator: string; workers: string[] };
+type Status = {
+  state: string;
+  view: {
+    objective: string;
+    phase: string;
+    actions: string[];
+    progress: {
+      events: number;
+      quota_calls: number;
+      completed?: number;
+      total?: number;
+    };
+  };
+};
+const labels: Record<string, string> = {
+  pause: "Pausar",
+  continue: "Reanudar",
+  cancel: "Cancelar objetivo",
+  show: "Ver propuesta",
+  approve: "Aprobar",
+  reject: "Rechazar",
+  apply: "Aplicar",
+};
+const phases: Record<string, string> = {
+  queued: "En cola",
+  planning: "Planificando",
+  running: "En curso",
+  ready: "Preparado",
+  executing: "Ejecutando",
+  reviewing: "Revisando",
+  repairing: "Reparando",
+  diagnosing: "Diagnosticando",
+  approval: "Pendiente de aprobación",
+  application: "Pendiente de aplicación",
+  applying: "Aplicando",
+  applied: "Aplicado",
+  rejected: "Rechazado",
+  cancelled: "Cancelado",
+  failed: "Fallido",
+  manual_pause: "Pausado",
+  quota: "Esperando cuota",
+  quota_hold: "Pausado por cuota",
+  stalled: "Sin progreso",
+  reconcile: "Requiere reconciliación",
+  resume_plan: "Plan pendiente",
+};
+const providers = ["opencode", "codex", "claude", "api"];
+export function Goals({
+  api,
+  thread,
+  initial,
+  request,
+}: {
+  api: Client;
+  thread: string;
+  initial?: number;
+  request?: { task: string };
+}) {
+  const [goal, setGoal] = useState(initial);
+  const [status, setStatus] = useState<Status>();
+  const [busy, setBusy] = useState(false);
+  const [error, report] = useState("");
+  const [form, edit] = useState(false);
+  const [open, expand] = useState(true);
+  const [team, setTeam] = useState<Team>();
+  const [task, setTask] = useState("");
+  const [key, newKey] = useState("");
+  const view = status?.view;
+  const done =
+    view && ["failed", "cancelled", "applied", "rejected"].includes(view.phase);
+  async function setup(text: string) {
+    setBusy(true);
+    report("");
+    try {
+      const { mode } = await api.goal<{ mode?: { team?: Team } }>({
+        action: "setup",
+        thread,
+      });
+      if (mode && !mode.team)
+        throw Error(
+          "Este proyecto utiliza modo directo. Configura un equipo con Legion para usar /goal.",
+        );
+      setTeam(mode?.team);
+      setTask(text);
+      newKey(crypto.randomUUID());
+      edit(true);
+    } catch (e) {
+      report(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!request) return;
+    expand(true);
+    if (busy) {
+      report("Espera a que termine la operación.");
+      return;
+    }
+    const control: Record<string, string> = {
+      pause: "pause",
+      resume: "continue",
+      clear: "cancel",
+      cancel: "cancel",
+      status: "status",
+    };
+    if (Object.hasOwn(control, request.task)) {
+      if (!goal || form) {
+        report("No hay un objetivo en ejecución.");
+        return;
+      }
+      void act(control[request.task]);
+      return;
+    }
+    if (request.task === "edit") {
+      if (!form) report("Solo se puede editar un objetivo antes de iniciarlo.");
+      return;
+    }
+    if (form) {
+      if (request.task) setTask(request.task);
+      return;
+    }
+    if (!goal || (done && request.task)) void setup(request.task);
+    else if (request.task)
+      report(
+        "Termina el objetivo actual o crea otro chat para iniciar uno nuevo.",
+      );
+  }, [request]);
+  useEffect(() => {
+    if (!goal || busy || form || done) return;
+    let live = true,
+      timer = 0;
+    async function refresh() {
+      try {
+        const result = await api.goal<Status>({
+          thread,
+          goal,
+          action: "status",
+        });
+        if (!live) return;
+        setStatus(result);
+        if (["running", "queued", "paused", "applying"].includes(result.state))
+          timer = window.setTimeout(
+            refresh,
+            result.state === "paused" ? 4000 : 1000,
+          );
+      } catch (e) {
+        if (live) report(reason(e));
+      }
+    }
+    void refresh();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [goal, busy, form, done]);
+  async function act(action: string, fields: Record<string, unknown> = {}) {
+    setBusy(true);
+    report("");
+    try {
+      if (action === "run") {
+        const result = await api.goal<{ goal: number; cancelled?: boolean }>({
+          action,
+          thread,
+          key,
+          ...fields,
+        });
+        if (!result.cancelled) {
+          setStatus(undefined);
+          setGoal(result.goal);
+          edit(false);
+        }
+      } else setStatus(await api.goal<Status>({ action, goal, thread }));
+    } catch (e) {
+      report(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!goal && !form && !error && !busy) return null;
+  return (
+    <div role="region" aria-label="Objetivo autónomo" className="goals">
+      <button
+        className="goalTitle"
+        aria-expanded={open}
+        onClick={() => expand(!open)}
+      >
+        {open ? "⌄" : "›"} Objetivo {goal && !form ? "#" + goal : ""} ·{" "}
+        {form
+          ? "Configurar"
+          : view
+            ? (phases[view.phase] ?? view.phase)
+            : "Conectando…"}
+      </button>
+      {open && (
+        <>
+          {error && (
+            <p role="alert">
+              {error}{" "}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  report("");
+                  if (goal) void act("status");
+                }}
+              >
+                Aceptar
+              </button>
+            </p>
+          )}
+          {form ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fields = Object.fromEntries(
+                  new FormData(e.currentTarget),
+                );
+                void act("run", {
+                  ...fields,
+                  task: task.trim(),
+                  files: Array.from(
+                    new Set(
+                      String(fields.files)
+                        .split("\n")
+                        .map((p) => p.trim())
+                        .filter(Boolean),
+                    ),
+                  ),
+                  budget: Number(fields.budget),
+                });
+              }}
+            >
+              <fieldset disabled={busy}>
+                <label>
+                  Objetivo
+                  <textarea
+                    required
+                    value={task}
+                    onChange={(e) => setTask(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Archivos editables · una ruta relativa por línea
+                  <textarea required name="files" placeholder="src/lib.rs" />
+                </label>
+                {["coordinator", "worker"].map((name, i) => (
+                  <label key={name}>
+                    {i ? "Ejecuta" : "Coordina y revisa"}
+                    <span>
+                      <select
+                        name={name}
+                        defaultValue={
+                          team
+                            ? i
+                              ? team.workers[0]
+                              : team.coordinator
+                            : providers[i]
+                        }
+                      >
+                        {(team
+                          ? i
+                            ? team.workers
+                            : [team.coordinator]
+                          : providers
+                        ).map((p) => (
+                          <option key={p}>{p}</option>
+                        ))}
+                      </select>
+                      <input
+                        name={i ? "model" : "planner"}
+                        required
+                        placeholder="ID del modelo"
+                      />
+                    </span>
+                  </label>
+                ))}
+                <label>
+                  Límite de llamadas · 10 min
+                  <input
+                    type="number"
+                    min="3"
+                    max="10"
+                    defaultValue="6"
+                    name="budget"
+                    required
+                  />
+                </label>
+                <small>
+                  {team
+                    ? "Equipo del proyecto"
+                    : "Se guardará el equipo al confirmar"}{" "}
+                  · Sin historial del chat
+                </small>
+                <div>
+                  <button type="button" onClick={() => edit(false)}>
+                    Descartar
+                  </button>
+                  <button type="submit">Revisar e iniciar</button>
+                </div>
+              </fieldset>
+            </form>
+          ) : (
+            view && (
+              <>
+                <p>{view.objective}</p>
+                <small>
+                  {view.progress.total
+                    ? view.progress.completed +
+                      " / " +
+                      view.progress.total +
+                      " tareas · "
+                    : ""}
+                  {view.progress.events} eventos · {view.progress.quota_calls}{" "}
+                  llamadas registradas
+                </small>
+                <div>
+                  {view.actions.map((a) => {
+                    const action = a.split(".")[1];
+                    return (
+                      labels[action] && (
+                        <button
+                          key={a}
+                          data-action={action}
+                          disabled={busy}
+                          onClick={() => act(action)}
+                        >
+                          {labels[action]}
+                        </button>
+                      )
+                    );
+                  })}
+                  {done ? (
+                    <button onClick={() => setup("")} disabled={busy}>
+                      Nuevo objetivo
+                    </button>
+                  ) : (
+                    <button disabled={busy} onClick={() => act("status")}>
+                      Actualizar
+                    </button>
+                  )}
+                </div>
+              </>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}

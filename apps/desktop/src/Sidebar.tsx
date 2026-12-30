@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import {
   Plus,
   Minus,
@@ -141,6 +141,7 @@ export function Sidebar({
   preview,
   branch,
   external,
+  command,
   gitVersion,
   onChanged,
   dirtyPath,
@@ -155,6 +156,7 @@ export function Sidebar({
   preview: Preview;
   branch: (b: string) => void;
   external: External;
+  command?: { name: string };
   gitVersion: number;
   onChanged: () => void;
   dirtyPath?: string;
@@ -187,6 +189,21 @@ export function Sidebar({
   }
   const [git, setGit] = useState(false);
   const [version, refresh] = useState(0);
+  const history = useRef<HTMLDivElement>(null);
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!command) return;
+    if (command.name === "resume") {
+      history.current?.querySelector("button")?.focus();
+      return;
+    }
+    setGit(true);
+    refresh((v) => v + 1);
+    if (command.name === "commit") {
+      const frame = requestAnimationFrame(() => messageBox.current?.focus());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [command]);
   const [changes, setChanges] = useState<Change[]>([]);
   const [message, setMessage] = useState("");
   const [busy, working] = useState(false);
@@ -310,6 +327,7 @@ export function Sidebar({
               </div>
               <textarea
                 aria-label="Mensaje del commit"
+                ref={messageBox}
                 placeholder="Mensaje del commit"
                 disabled={busy}
                 value={message}
@@ -449,7 +467,7 @@ export function Sidebar({
           <SquarePen />
         </button>
       </div>
-      <div className="scroll history">
+      <div ref={history} className="scroll history">
         {threads.map((t) => (
           <button
             title={t.title}

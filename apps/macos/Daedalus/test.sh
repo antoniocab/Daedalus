@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 app=${DAEDALUS_APP:-target/Daedalus.app}
+sh apps/macos/Daedalus/test-goals.sh
 DAEDALUS_TEST_DIR=$(mktemp -d /tmp/dd-m35.XXXXXXXX)
 export DAEDALUS_TEST_DIR
 trap 'rm -rf "$DAEDALUS_TEST_DIR"' EXIT

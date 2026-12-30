@@ -2,7 +2,7 @@
 void (async () => {
   const $ = (s) => document.querySelector(s);
   const wait = async (test, name) => {
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < (window.goalTest ? 650 : 150); i++) {
       if (test()) return;
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
@@ -32,7 +32,7 @@ void (async () => {
       await finish(null);
       return;
     }
-    if (window.testPhase === "restart") {
+    if (!window.goalTest && window.testPhase === "restart") {
       await wait(
         () =>
           document.querySelectorAll(".tab").length === 2 &&
@@ -50,8 +50,48 @@ void (async () => {
       await finish(null);
       return;
     }
+    if (window.goalTest && window.testPhase === "restart") {
+      await wait(
+        () => $(".goals")?.textContent.includes("Aplicado"),
+        "Recuperar objetivo",
+      );
+      return finish(null);
+    }
     $("#open").click();
     await wait(() => $(".tree button") && $(".start:not(:disabled)"), "open");
+    if (window.goalTest) {
+      $(".start").click();
+      await wait(() => $(".composer textarea:enabled"), "chat");
+      type("/desconocido");
+      await wait(() => $(".send:enabled"), "comando");
+      $(".send").click();
+      await wait(() => $(".bottom [role=status]"), "rechazar comando");
+      type("/go");
+      await wait(() => $(".slashes button"), "sugerencias");
+      $(".slashes button").click();
+      type("/goal Corrige el valor");
+      await wait(() => $(".send:enabled"), "objetivo");
+      $(".send").click();
+      await wait(() => $(".goals form"), "formulario");
+      for (const [name, value] of Object.entries({
+        files: "src/lib.rs",
+        planner: "opencode/test-free",
+        model: "gpt-6-luna",
+      }))
+        $(".goals [name=" + name + "]").value = value;
+      $(".goals button[type=submit]").click();
+      for (const action of ["show", "approve", "apply"]) {
+        const selector = ".goals [data-action=" + action + "]:enabled";
+        await wait(() => $(selector), action);
+        $(selector).click();
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      await wait(
+        () => $(".goals")?.textContent.includes("Aplicado"),
+        "aplicado",
+      );
+      return finish(null);
+    }
     const insert = (value) => {
       $(".cm-content").focus();
       if (!document.execCommand("insertText", false, value))

@@ -10,12 +10,28 @@ import {
 } from "lucide-react";
 import { Body, Client, Project, Thread, reason } from "./platform";
 
+import { Goals } from "./Goals";
+const commands = [
+  ["goal", "Configurar o consultar el objetivo autónomo"],
+  ["new", "Abrir otro chat"],
+  ["model", "Elegir proveedor"],
+  ["resume", "Ir al historial de conversaciones"],
+  ["git", "Abrir control de versiones"],
+  ["diff", "Elegir un cambio para ver su diferencia"],
+  ["commit", "Preparar un mensaje de commit"],
+  ["status", "Ver proyecto, proveedor y estado del chat"],
+  ["terminal", "Mostrar la terminal"],
+  ["stop", "Detener la respuesta del chat"],
+  ["clear", "Limpiar la vista del chat"],
+  ["help", "Mostrar comandos"],
+];
 export const savers = new Map<string, () => Promise<void>>();
 window.flushDrafts = async () => {
   await Promise.all([...savers.values()].map((save) => save()));
   return true;
 };
 type Info = {
+  cycle_goal?: number;
   draft_revision: string;
   text: string;
   attachments: string[];
@@ -33,18 +49,26 @@ const choices = {
 type Provider = keyof typeof choices;
 
 export function Chat({
+  command,
   api,
   project,
   thread,
   branch,
   visible,
 }: {
+  command: (name: string) => void;
   api: Client;
   project: Project;
   thread: Thread;
   branch: string;
   visible: boolean;
 }) {
+  const [initialGoal, restore] = useState<number>();
+  const [request, openGoal] = useState<{ task: string }>();
+  const [index, highlight] = useState(0);
+  const [dismissed, dismiss] = useState(false);
+  const [hint, hintAt] = useState("");
+  const providerBox = useRef<HTMLSelectElement>(null);
   const [rows, render] = useState<Row[]>([]);
   const [text, setText] = useState("");
   const [provider, choose] = useState<Provider>("cabra");
@@ -111,7 +135,9 @@ export function Chat({
         revision: info.draft_revision,
         attachments: info.attachments,
       };
+      restore(info.cycle_goal);
       resetHistory();
+      highlight(0);
       setText(info.text);
       cursor.current = Math.max(0, info.last_seq - 500);
       render(
@@ -224,18 +250,96 @@ export function Chat({
     return () => clearTimeout(timer);
   }, [text, saving]);
   const external = provider !== "cabra";
+  const slash = text.trimStart().startsWith("/");
+  const menu =
+    slash && !dismissed
+      ? commands.filter(
+          ([name, description]) =>
+            !text.trimStart().includes(" ") &&
+            (("/" + name).startsWith(text.trimStart()) ||
+              description
+                .toLowerCase()
+                .includes(text.trimStart().slice(1).toLowerCase())),
+        )
+      : [];
+  function replace(value: string) {
+    draft.current.value = value;
+    setText(value);
+    setSaving(true);
+    highlight(0);
+    dismiss(false);
+    hintAt("");
+  }
+  useEffect(() => {
+    box.current
+      ?.closest(".bottom")
+      ?.querySelector(".slashes .current")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [index, text]);
+  function complete(name: string) {
+    replace("/" + name + " ");
+    box.current?.focus();
+  }
+  async function invoke() {
+    const [name, ...parts] = text.trim().slice(1).split(/\s+/);
+    if (!name || name === "help") {
+      replace("/");
+      return;
+    }
+    if (
+      !commands.some(([n]) => name === n) ||
+      (parts.length && name !== "goal")
+    ) {
+      hintAt("Comando desconocido. Escribe / para ver la lista.");
+      return;
+    }
+    if (name === "stop" && !key) {
+      hintAt("No hay una respuesta en curso.");
+      return;
+    }
+    if (name === "clear") {
+      await op("clear");
+      resetHistory();
+      render([]);
+    }
+    if (name === "stop") await op("cancel", { key });
+    const task = text.trim().slice(5).trim();
+    replace("");
+    await save();
+    if (name === "goal") openGoal({ task });
+    if (name === "model")
+      window.setTimeout(() => providerBox.current?.focus(), 0);
+    if (name === "status")
+      hintAt(
+        [
+          project.name,
+          branch,
+          choices[provider],
+          model,
+          key ? "Respondiendo" : "En espera",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    if (["new", "terminal", "resume", "git", "diff", "commit"].includes(name))
+      command(name);
+  }
   const blocked =
     busy ||
     !ready ||
     !text.trim() ||
-    (external && !model.trim()) ||
+    (!slash && external && !model.trim()) ||
     draft.current.attachments.length > 0;
   async function submit() {
-    if (blocked || key) return;
+    if (blocked || (key && text.trim() !== "/stop")) return;
     setBusy(true);
     report("");
     try {
       await save();
+      if (slash) {
+        await invoke();
+        return;
+      }
       const request = crypto.randomUUID();
       const result = await op<{ cancelled?: boolean }>(
         external ? "send_provider" : "send_local",
@@ -275,6 +379,14 @@ export function Chat({
   }
   return (
     <>
+      {ready && (
+        <Goals
+          api={api}
+          thread={thread.thread}
+          initial={initialGoal}
+          request={request}
+        />
+      )}
       <div className="conversation">
         {!rows.length && (
           <div className="welcome">
@@ -346,19 +458,66 @@ export function Chat({
             ))}
           </div>
         )}
+        {hint && <p role="status">{hint}</p>}
+        {menu.length > 0 && (
+          <div className="slashes">
+            {menu.map(([n, description], i) => (
+              <button
+                key={n}
+                className={index === i ? "current" : ""}
+                onMouseEnter={() => highlight(i)}
+                onClick={() => complete(n)}
+              >
+                <b>/{n}</b>
+                {description}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="composer">
           <textarea
             ref={box}
             aria-label="Mensaje"
             disabled={!ready || busy}
             value={text}
-            placeholder="Escribe un mensaje…"
+            placeholder="Escribe un mensaje o / para ver comandos…"
             onChange={(e) => {
-              draft.current.value = e.target.value;
-              setSaving(true);
-              setText(e.target.value);
+              replace(e.target.value);
             }}
             onKeyDown={(e) => {
+              if (menu.length && !e.nativeEvent.isComposing) {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  menu.some(([n]) => "/" + n === text)
+                ) {
+                  e.preventDefault();
+                  submit();
+                  return;
+                }
+                if (e.key === "Escape") {
+                  dismiss(true);
+                  return;
+                }
+                if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+                  e.preventDefault();
+                  highlight(
+                    (index + menu.length + (e.key === "ArrowDown" ? 1 : -1)) %
+                      menu.length,
+                  );
+                  return;
+                }
+                if (
+                  e.key === "Tab" ||
+                  (e.key === "Enter" &&
+                    !e.shiftKey &&
+                    text !== "/" + menu[index][0])
+                ) {
+                  e.preventDefault();
+                  complete(menu[index][0]);
+                  return;
+                }
+              }
               if (
                 e.key === "Enter" &&
                 !e.shiftKey &&
@@ -375,6 +534,7 @@ export function Chat({
               {choices[provider]}
               <ChevronDown />
               <select
+                ref={providerBox}
                 aria-label="Proveedor"
                 value={provider}
                 disabled={busy || !!key}
@@ -442,9 +602,11 @@ export function Chat({
           <div className="grow" />
           {saving
             ? "Borrador pendiente"
-            : external
-              ? "Solo el mensaje actual"
-              : "Sin consumo de cuota"}
+            : slash
+              ? "Comando local"
+              : external
+                ? "Solo el mensaje actual"
+                : "Sin consumo de cuota"}
         </footer>
       </div>
     </>

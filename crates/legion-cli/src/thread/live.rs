@@ -64,6 +64,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                 attachments,
                 last_seq,
                 archived,
+                ..
             } = call(Op::Info { thread: id })?
             else {
                 bail!("Hilo ausente")

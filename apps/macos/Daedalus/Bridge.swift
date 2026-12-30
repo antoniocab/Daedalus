@@ -147,6 +147,9 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
+        case ("goal", _):
+            guard let confirm else { throw Failure("permission_denied") }
+            return try goal(id,args,confirm)
         case ("terminal", "open"):
             guard let root = roots[id], let chooseShell, args["shell"] == nil else { throw Failure("permission_denied") }
             guard let shell = chooseShell(root.path) else { return ["cancelled":true] }
@@ -173,7 +176,7 @@ final class Bridge {
             operation["preview"] = false
             if !ids.isEmpty { operation["context"] = ["selected":ids,"confirmation":proof] }
             permission = "external_chat"
-        case ("chat", let a) where ["info","event","next","create","draft","send_local","cancel"].contains(a):
+        case ("chat", let a) where ["info","event","next","create","draft","send_local","cancel","clear"].contains(a):
             permission = nil
         default: throw Failure("Acción no disponible")
         }
@@ -198,7 +201,7 @@ final class Bridge {
         return result
     }
 
-    private func authorized(_ id:String, _ permission:String?, _ command:Frame) throws -> Frame {
+    func authorized(_ id:String, _ permission:String?, _ command:Frame) throws -> Frame {
         _ = try connect()
         if let permission {
             let grant = try session.call(["op":"request_permission","project":id,"permission":permission])
@@ -211,7 +214,7 @@ final class Bridge {
             }
         }
         let result = try session.call(command)
-        if result["type"] as? String != "end" {
+        if result["type"] as? String != "end" && !(result["type"] as? String == "accepted" && command["op"] as? String == "cycle") {
             guard result["project"] as? String == id else { throw Failure("Proyecto incorrecto") }
         }
         return result

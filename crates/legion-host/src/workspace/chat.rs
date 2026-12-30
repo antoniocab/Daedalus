@@ -110,6 +110,7 @@ impl Workspace {
         match op {
             Info { .. } => {
                 return Ok(Reply::ThreadInfo {
+                    cycle_goal: store.thread_cycle(thread)?,
                     project,
                     thread,
                     title,

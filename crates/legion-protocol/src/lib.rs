@@ -410,6 +410,8 @@ pub enum Reply {
         revision: Uuid,
     },
     ThreadInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cycle_goal: Option<i64>,
         #[serde(default)]
         draft_revision: Uuid,
         project: Uuid,

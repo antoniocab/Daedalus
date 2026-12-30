@@ -94,6 +94,7 @@ function Workspace({
   visible: boolean;
   mark: (id: string, dirty: boolean) => void;
 }) {
+  const [sidebarCommand, navigate] = useState<{ name: string }>();
   const [terminal, setTerminal] = useState<"closed" | "shown" | "hidden">(
     "closed",
   );
@@ -202,6 +203,7 @@ function Workspace({
       </button>
       <aside>
         <Sidebar
+          command={sidebarCommand}
           project={p}
           api={api}
           threads={threads}
@@ -285,6 +287,13 @@ function Workspace({
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
+              command={(name) =>
+                name === "new"
+                  ? change()
+                  : name === "terminal"
+                    ? setTerminal("shown")
+                    : navigate({ name })
+              }
               key={current.thread}
               project={p}
               thread={current}
