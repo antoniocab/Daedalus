@@ -1,4 +1,4 @@
-# Daedalus · M3.2
+# Daedalus · M3.3
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -17,7 +17,14 @@ La firma es local. Cierra la aplicación antes de recompilar. El perfil de escri
 - **⌘O** abre una carpeta. El botón + añade otra pestaña. **⌘N** crea un chat en el proyecto activo.
 - **Intro** envía y **Mayús Intro** inserta un salto. Cabra repite el mensaje para ensayar el flujo sin gastar cuota. La vista recupera hasta 500 eventos recientes por hilo al abrirlo.
 - Los proveedores externos requieren su CLI o API configurada y el identificador de modelo. El botón **Historial** permite elegir hasta 20 turnos completos del hilo. Legion los ordena cronológicamente y comprueba que caben en 16 KiB de contexto. La búsqueda se limita a los últimos 512 eventos y 64 KiB de registros, hasta el último borrado o compactación. Si un turno queda fuera, se rechaza la selección completa. La confirmación nativa muestra el contenido exacto que prepara Legion. Cancelar conserva el borrador. El historial empieza vacío y la selección se borra al enviar, cambiar de modelo o hilo y reiniciar. Un borrador con adjuntos se conserva para revisarlo desde la CLI. Las aplicaciones iniciadas desde Finder pueden tener un PATH distinto al de tu terminal.
-- **Archivos** y **Git** permiten consulta. Para volver al chat usa Esc. El cliente reúne las páginas IPC del documento completo y muestra hasta 8192 puntos de código por página. Se mantiene el límite de Legion de 128 KiB por documento UTF-8. La edición y las operaciones de escritura de Git siguen pendientes.
+## Editar un archivo
+
+Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror 6 por proyecto con numeración de líneas, resaltado de sintaxis, búsqueda (⌘F), deshacer y rehacer. **Anterior** y **Siguiente** permiten desplazarse por documentos largos dentro de la misma edición. Se admiten hasta 128 KiB de texto UTF-8, incluido el marcador inicial si lo hay.
+
+- **⌘S** guarda mediante Legion y actualiza el estado de Git. La vista de diferencias permanece en modo de lectura. Guardar no prepara cambios ni envía el documento al chat.
+- **Esc** o **Volver al chat** recuperan la conversación. **⌘W** cierra primero el editor y, si ya está cerrado, el proyecto. El punto naranja identifica una pestaña con cambios pendientes. Cambiar de proyecto conserva la edición en memoria. Guarda antes de reiniciar.
+- Si hay cambios pendientes, puedes guardar, descartar o cancelar al cerrar o sustituir el documento. Si otra aplicación cambia el contenido en disco, Legion rechaza el guardado y mantiene tu edición. Copia los cambios que quieras conservar, pulsa **Recargar desde disco** y descarta la copia local solo cuando estés listo para combinar los cambios.
+- Con clic derecho o **…** puedes **Abrir externamente** con la aplicación predeterminada, elegir **Abrir con…** o **Mostrar en Finder**. Las aplicaciones externas leen la versión en disco. Legion restringe la apertura de ejecutables, enlaces y formatos no admitidos. Finder también permite revelar carpetas.
 
 ## Prueba aislada
 
@@ -27,4 +34,4 @@ sh apps/macos/Diagnostic/build.sh
 python3 piloto/aceptacion_d017.py
 ```
 
-La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. También recorre cinco páginas de un documento de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.
+La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.

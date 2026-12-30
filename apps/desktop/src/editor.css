@@ -1,0 +1,162 @@
+.fileEntry,
+.filePath,
+.fileStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fileEntry {
+  border-radius: 8px;
+  gap: 0;
+}
+.fileEntry:hover {
+  background: #ffffff0b;
+}
+.fileEntry[data-active="true"] {
+  background: #ffffff18;
+}
+.fileEntry > button:first-child {
+  flex: 1;
+}
+.fileEntry > button:not(:disabled):first-child:hover {
+  background: transparent;
+}
+.fileEntry .moreFile {
+  padding: 5px;
+  width: auto;
+  opacity: 0;
+}
+.fileEntry:hover .moreFile,
+.fileEntry:focus-within .moreFile {
+  opacity: 1;
+}
+.fileMenu {
+  z-index: 5;
+  position: fixed;
+  width: 220px;
+  padding: 6px;
+  background: #303139;
+  color: #f2f3fa;
+  border: 1px solid #ffffff24;
+  border-radius: 13px;
+  box-shadow: 0 12px 40px #0007;
+}
+.fileMenu strong {
+  display: block;
+  padding: 7px 10px;
+  color: #c3cdd9;
+  font-size: 12px;
+}
+.fileMenu button:hover {
+  background: #205ba4;
+}
+.unsavedDot,
+.modified::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: #ffba81;
+  border-radius: 100%;
+  flex: none;
+}
+.modified::before {
+  margin-right: 7px;
+}
+.editorTools {
+  gap: 5px;
+  padding: 0 15px;
+}
+.editorTools button:not(.back, .saveFile) {
+  background: none;
+  border-color: transparent;
+  padding: 7px;
+}
+.editorTools button:not(.back, .saveFile):hover {
+  background: #ffffff14;
+}
+.editorTools .saveFile {
+  background: #1972dc;
+  color: white;
+  padding: 8px 14px;
+}
+.editorTools .saveFile:enabled:hover {
+  background: #2984ec;
+}
+.filePath {
+  background: #ffffff0b;
+  padding: 11px 20px;
+  gap: 10px;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.filePath small {
+  white-space: nowrap;
+}
+.fileNotice {
+  background: #57392255;
+  justify-content: space-between;
+}
+.code {
+  min-height: 0;
+  flex: 1;
+  user-select: text;
+}
+.code .cm-editor {
+  height: 100%;
+  background: var(--panel);
+  color: #e1e6f0;
+}
+.code .cm-editor.cm-focused {
+  outline: none;
+}
+.code .cm-scroller {
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+  scrollbar-width: thin;
+}
+.code .cm-editor .cm-gutters {
+  background: var(--panel);
+  color: #8792a2;
+  border-right: 1px solid var(--border);
+}
+.code .cm-editor .cm-line {
+  padding: 0 14px;
+}
+.code .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 42px;
+  padding-right: 10px;
+}
+.code .cm-content,
+.code .cm-gutter {
+  padding: 14px 0;
+}
+.code .cm-activeLine,
+.code .cm-activeLineGutter {
+  background: #ffffff08;
+}
+.code .cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.code .cm-search input {
+  min-width: 0;
+}
+.fileStatus {
+  min-height: 38px;
+  justify-content: space-between;
+  padding: 0 18px;
+  border-top: 1px solid var(--border);
+  color: #b4bdce;
+  font-size: 12px;
+}
+.fileStatus .pager {
+  padding: 0;
+}
+.toast {
+  z-index: 6;
+}

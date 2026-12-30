@@ -24,6 +24,8 @@ declare global {
       };
     };
     flushDrafts: () => Promise<boolean>;
+    prepareQuit: () => Promise<boolean>;
+    closeActive: () => void;
   }
 }
 export const platform = /Mac/.test(navigator.platform)
@@ -58,7 +60,26 @@ export function client(project: string) {
       }
     },
     read: (path: string) =>
-      call<{ text: string }>("files", { action: "read", path }),
+      call<{ text: string; revision: string }>("files", {
+        action: "read",
+        path,
+      }),
+    save: (path: string, revision: string, text: string) =>
+      call<{ revision: string }>("files", {
+        action: "save",
+        path,
+        revision,
+        text,
+      }),
+    desktop: (path: string, action: "open" | "choose" | "reveal") =>
+      native("desktop", {
+        project,
+        choose: action === "choose",
+        operation: {
+          path,
+          action: action === "reveal" ? "reveal" : "open_external",
+        },
+      }),
     async status() {
       let cursor: unknown, branch: string | undefined;
       const changes: Change[] = [];
@@ -95,6 +116,10 @@ export type Client = ReturnType<typeof client>;
 export function reason(e: unknown) {
   const text = e instanceof Error ? e.message : String(e);
   const messages: Record<string, string> = {
+    patch_conflict:
+      "El archivo cambió en disco. Tu edición sigue aquí. Copia los cambios que quieras conservar antes de recargar.",
+    operation_uncertain:
+      "No se pudo confirmar el guardado. Comprueba el archivo en disco antes de continuar.",
     draft_conflict:
       "El borrador cambió en otra sesión. Copia tu texto antes de recargar.",
     provider_unavailable:

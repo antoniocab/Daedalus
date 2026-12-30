@@ -9,7 +9,8 @@ contents=$app/Contents
 res=$contents/Resources
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$res/ui"
 cp target/release/legion-host "$contents/Helpers/"
-cp apps/desktop/index.html apps/desktop/mark.png target/desktop/main.css target/desktop/main.js "$res/ui/"
+sed "s/DAEDALUS_STYLE_NONCE/$(uuidgen)/g" apps/desktop/index.html > "$res/ui/index.html"
+cp apps/desktop/mark.png target/desktop/main.css target/desktop/main.js "$res/ui/"
 cp apps/desktop/smoke.js "$res/"
 swiftc -module-cache-path "$PWD/target/swift-cache" apps/macos/Shared/Session.swift apps/macos/Daedalus/*.swift -o "$contents/MacOS/Daedalus"
 icons=target/Daedalus.iconset

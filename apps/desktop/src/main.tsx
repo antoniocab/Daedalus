@@ -23,6 +23,8 @@ import {
 import { Chat, savers } from "./Chat";
 import { Sidebar } from "./Sidebar";
 import "./main.css";
+import { guards, useDocument } from "./documents";
+import { Editor, External, revealTitle } from "./Editor";
 
 document.documentElement.dataset.platform = platform;
 function DocumentView({ doc }: { doc: { text: string; diff: boolean } }) {
@@ -80,38 +82,31 @@ function DocumentView({ doc }: { doc: { text: string; diff: boolean } }) {
     </>
   );
 }
-function Workspace({ p, visible }: { p: Project; visible: boolean }) {
+function Workspace({
+  p,
+  visible,
+  mark,
+}: {
+  p: Project;
+  visible: boolean;
+  mark: (id: string, dirty: boolean) => void;
+}) {
   const api = useMemo(() => client(p.project), [p.project]);
   const [threads, list] = useState<Thread[]>([]);
   const [current, select] = useState<Thread>();
   const [error, warn] = useState("");
   const [branch, setBranch] = useState("");
-  const [doc, show] = useState<{
-    title: string;
-    text: string;
-    diff: boolean;
-  }>();
-  const seq = useRef(0);
-  function close() {
-    seq.current++;
-    show(undefined);
-  }
-  async function preview(title: string, load: Promise<string>, diff = false) {
-    const request = ++seq.current;
-    show({ title, text: "Cargando…", diff });
-    try {
-      const text = await load;
-      if (request === seq.current) show({ title, text, diff });
-    } catch (e) {
-      if (request === seq.current)
-        show({ title, text: reason(e), diff: false });
-    }
-  }
+  const state = useDocument(p.project, api, mark);
+  const { doc, close, open: preview } = state;
+  const external: External = (path, action) => {
+    api.desktop(path, action).catch((e) => warn(reason(e)));
+  };
   const [loading, setLoading] = useState(false);
   async function change(t?: Thread) {
     if (loading) return;
     setLoading(true);
     try {
+      if (!(await close())) return;
       await savers.get(p.project)?.();
       const next =
         t ??
@@ -125,7 +120,6 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
         operation: { action: "remember", thread: next.thread },
       });
       select(next);
-      close();
       warn("");
     } catch (e) {
       warn(reason(e));
@@ -160,8 +154,20 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
   }, []);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!visible) return;
-      if (e.key === "Escape") close();
+      if (!visible || e.defaultPrevented || e.isComposing) return;
+      if (e.key === "Escape" && doc) close();
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "s" &&
+        doc?.kind === "file"
+      ) {
+        e.preventDefault();
+        state.save();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        window.closeActive();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "n") {
         e.preventDefault();
         change();
@@ -181,30 +187,35 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
           select={change}
           create={() => change()}
           preview={preview}
+          external={external}
+          gitVersion={state.gitVersion}
+          active={doc?.title}
           branch={setBranch}
         />
       </aside>
       <main>
-        <header>
-          <strong>{doc ? doc.title : (current?.title ?? p.name)}</strong>
-          <div className="grow" />
-          {doc ? (
-            <button onClick={close}>
-              <ChevronLeft />
-              Volver al chat
-            </button>
-          ) : (
-            <button
-              className="new"
-              disabled={loading}
-              onClick={() => change()}
-              title={"Nueva conversación · " + modifier + "N"}
-            >
-              <SquarePen />
-              Nuevo chat
-            </button>
-          )}
-        </header>
+        {doc?.kind !== "file" && (
+          <header>
+            <strong>{doc ? doc.title : (current?.title ?? p.name)}</strong>
+            <div className="grow" />
+            {doc ? (
+              <button className="back" onClick={close}>
+                <ChevronLeft />
+                Volver al chat
+              </button>
+            ) : (
+              <button
+                className="new"
+                disabled={loading}
+                onClick={() => change()}
+                title={"Nueva conversación · " + modifier + "N"}
+              >
+                <SquarePen />
+                Nuevo chat
+              </button>
+            )}
+          </header>
+        )}
         {error && (
           <div role="alert">
             {error}
@@ -213,7 +224,40 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
             </button>
           </div>
         )}
-        {doc && <DocumentView key={seq.current} doc={doc} />}
+        {state.notice && (
+          <div role="alert" className="fileNotice">
+            {state.notice}
+            <button onClick={() => state.warn("")}>Cerrar</button>
+          </div>
+        )}
+        {doc?.kind === "diff" && (
+          <DocumentView
+            key={doc.title + doc.text.length}
+            doc={{ text: doc.text, diff: true }}
+          />
+        )}
+        {doc?.kind === "file" && (
+          <Editor
+            state={state}
+            file={doc}
+            external={external}
+            visible={visible}
+          />
+        )}
+        {doc?.kind === "loading" && <div className="welcome">Cargando…</div>}
+        {doc?.kind === "error" && (
+          <div className="welcome">
+            <h2>No se pudo abrir el documento</h2>
+            <p>El editor admite texto UTF-8 de hasta 128 KiB.</p>
+            <small>{doc.text}</small>
+            <button onClick={() => external(doc.title, "choose")}>
+              Abrir con…
+            </button>
+            <button onClick={() => external(doc.title, "reveal")}>
+              {revealTitle}
+            </button>
+          </div>
+        )}
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
@@ -256,6 +300,22 @@ function App() {
   const [status, connect] = useState("Conectando…");
   const [error, warn] = useState("");
   const restored = useRef(false);
+  const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  function mark(id: string, value: boolean) {
+    setDirty((old) => (!!old[id] === value ? old : { ...old, [id]: value }));
+  }
+  useEffect(() => {
+    window.closeActive = () => {
+      const back = document.querySelector<HTMLButtonElement>(
+        "section:not([hidden]) header .back",
+      );
+      if (back) back.click();
+      else
+        document
+          .querySelector<HTMLButtonElement>(".tab.chosen button+button")
+          ?.click();
+    };
+  }, []);
   async function start() {
     try {
       warn("");
@@ -299,10 +359,12 @@ function App() {
   async function remove(p: Project) {
     try {
       await savers.get(p.project)?.();
+      if (guards.has(p.project) && !(await guards.get(p.project)!())) return;
       await native("forget", {
         project: p.project,
         operation: { action: "close" },
       });
+      mark(p.project, false);
       const remaining = projects.filter((x) => x.project !== p.project);
       set(remaining);
       if (active === p.project) focus(remaining.at(-1)?.project ?? "");
@@ -351,6 +413,9 @@ function App() {
             >
               <Folder />
               <span>{p.name}</span>
+              {dirty[p.project] && (
+                <i className="unsavedDot" title="Cambios sin guardar" />
+              )}
             </button>
             <button title="Cerrar proyecto" onClick={() => remove(p)}>
               <X />
@@ -389,7 +454,12 @@ function App() {
         </section>
       )}
       {projects.map((p) => (
-        <Workspace key={p.project} p={p} visible={active === p.project} />
+        <Workspace
+          key={p.project}
+          p={p}
+          visible={active === p.project}
+          mark={mark}
+        />
       ))}
       <button className="status" onClick={start} title="Comprobar conexión">
         <i className={status === "Legion local" ? "ok" : ""} />

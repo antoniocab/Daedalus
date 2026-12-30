@@ -51,12 +51,81 @@ void (async () => {
     }
     $("#open").click();
     await wait(() => $(".tree button") && $(".start:not(:disabled)"), "open");
-    $(".tree button").click();
-    await wait(() => $("pre")?.textContent === "A", "file");
-    $("header button").click();
+    const insert = (value) => {
+      $(".cm-content").focus();
+      if (!document.execCommand("insertText", false, value))
+        throw Error("typing");
+    };
+    const clean = () =>
+      $(".saveFile:disabled") && !$(".modified") && !$(".unsavedDot");
+    const closeEditor = async () => {
+      $(".back").click();
+      await wait(() => !$(".code"), "back");
+    };
+    const read = async (path) => {
+      const project = await window.webkit.messageHandlers.desktop.postMessage({
+        op: "restore",
+      });
+      const file = (operation) =>
+        window.webkit.messageHandlers.desktop.postMessage({
+          op: "files",
+          project: project.active,
+          operation: { path, ...operation },
+        });
+      return { file, ...(await file({ action: "read" })) };
+    };
+    $(".tree button[title='README.md']").click();
+    await wait(() => $(".cm-content")?.textContent === "A", "file");
+    if (getComputedStyle($(".cm-scroller")).overflowY !== "auto")
+      throw Error("CodeMirror styles");
+    $("button[title^='Buscar']").click();
+    await wait(() => $(".cm-search"), "find");
+    $(".cm-search button[name=close]").click();
+    insert("uno ");
+    await wait(() => $(".saveFile:enabled") && $(".unsavedDot"), "edit");
+    if (await window.prepareQuit()) throw Error("quit with pending edits");
+    $(".tab button+button").click();
+    await wait(() => $(".cm-content")?.textContent === "uno A", "cancel close");
+    $("button[title='Deshacer']").click();
+    await wait(clean, "undo");
+    $("button[title='Rehacer']").click();
+    await wait(() => $(".saveFile:enabled"), "redo");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "s", metaKey: true }),
+    );
+    await wait(clean, "save");
+    const disk = await read("README.md");
+    if (disk.text !== "uno A") throw Error("saved content");
+    insert("dos ");
+    await wait(() => $(".saveFile:enabled"), "edit again");
+    await disk.file({
+      action: "save",
+      revision: disk.revision,
+      text: "A externo",
+    });
+    $(".saveFile").click();
+    await wait(
+      () => $(".fileNotice")?.textContent.includes("cambió en disco"),
+      "conflict",
+    );
+    if (
+      !$(".cm-content").textContent.includes("dos") ||
+      (await disk.file({ action: "read" })).text !== "A externo"
+    )
+      throw Error("lost edit");
+    $("button[title='Deshacer']").click();
+    await wait(clean, "undo conflict");
+    $("button[title='Recargar desde disco']").click();
+    await wait(() => $(".cm-content")?.textContent === "A externo", "reload");
+    $("button[title='Mostrar en Finder']").click();
+    $("button[title='Abrir con otra aplicación…']").click();
+    $(".moreFile").click();
+    await wait(() => $(".fileMenu"), "menu");
+    $(".fileMenu button").click();
+    await closeEditor();
     $(".tree button[title='z-large.txt']").click();
     await wait(
-      () => $("pre")?.textContent.startsWith("A🐐") && $(".pager"),
+      () => $(".cm-content")?.textContent.startsWith("A🐐") && $(".pager"),
       "large",
     );
     for (let i = 0; i < 4; i++) {
@@ -66,14 +135,31 @@ void (async () => {
         "page",
       );
     }
-    if (
-      $("pre").textContent !== "FIN" ||
-      !$(".pager button:last-child").disabled
-    )
-      throw Error("unicode");
+    if (!$(".pager button:last-child").disabled) throw Error("last page");
     $(".pager button").click();
-    await wait(() => $("pre").textContent === "🐐".repeat(8192), "previous");
-    $("header button").click();
+    await wait(() => $(".pager span")?.textContent === "4 / 5", "previous");
+    insert("x");
+    await wait(() => $(".saveFile:enabled"), "oversize");
+    $(".saveFile").click();
+    await wait(
+      () => $(".fileNotice")?.textContent.includes("128 KiB"),
+      "limit",
+    );
+    $("button[title='Deshacer']").click();
+    await wait(clean, "undo oversize");
+    $(".pager button:last-child").click();
+    await wait(() => $(".pager span")?.textContent === "5 / 5", "end");
+    document.execCommand("delete");
+    await wait(() => $(".saveFile:enabled"), "delete");
+    insert("🦀");
+    await wait(() => $(".cm-content").textContent.includes("🦀"), "insert");
+    $(".saveFile").click();
+    await wait(clean, "save paged");
+    const large = await read("z-large.txt");
+    if (large.text !== "A" + "🐐".repeat(32766) + "🦀FIN")
+      throw Error("large content");
+    await closeEditor();
+    if ($("[role=alert]")) throw Error($("[role=alert]").textContent);
     $(".switch button:last-child").click();
     await wait(
       () => $(".explorer button")?.title === "README.md",
@@ -122,6 +208,13 @@ void (async () => {
         $("textarea").value === "Borrador de A",
       "cancel preview",
     );
+    $(".tree button[title='sample.rs']").click();
+    await wait(
+      () => $(".fileStatus")?.textContent.includes("Mixto · Rust"),
+      "rust",
+    );
+    insert("// demo");
+    await wait(() => $(".saveFile:enabled"), "pending");
     $("#open").dataset.test = "B";
     $("#open").click();
     await wait(
@@ -131,6 +224,27 @@ void (async () => {
       "B",
     );
     if ($("section:not([hidden]) .history button")) throw Error("isolation");
+    if ($("section:not([hidden]) .cm-content")) throw Error("editor leak");
+    $(".tab button").click();
+    await wait(
+      () =>
+        $("section:not([hidden]) .cm-content")?.textContent.startsWith(
+          "// demo",
+        ),
+      "tab state",
+    );
+    $(".saveFile").click();
+    await wait(clean, "save mixed");
+    if (
+      (await read("sample.rs")).text !==
+      '\uFEFF// demofn main() {\r\n    println!("Daedalus");\n}\r\n'
+    )
+      throw Error("BOM or EOL");
+    await closeEditor();
+    if ($("textarea").value !== "Borrador de A")
+      throw Error("draft after edit");
+    document.querySelectorAll(".tab")[1].querySelector("button").click();
+    await wait(() => $("section:not([hidden]) .start:enabled"), "B again");
     $(".tab button+button").click();
     await wait(() => document.querySelectorAll(".tab").length === 1, "close");
     $("#open").dataset.test = "A";

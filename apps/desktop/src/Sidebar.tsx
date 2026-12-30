@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  Ellipsis,
+  ExternalLink,
+  FolderSearch,
+  AppWindow,
   ChevronRight,
   FileText,
   Folder,
@@ -12,15 +16,21 @@ import {
 } from "lucide-react";
 import { Client, Project, Thread, Entry, Change, reason } from "./platform";
 
-type Preview = (title: string, load: Promise<string>, diff?: boolean) => void;
+import { External, revealTitle } from "./Editor";
+type Preview = (title: string, side?: string) => void;
+type Menu = { path: string; directory: boolean; x: number; y: number };
 function Tree({
   api,
   path,
   preview,
+  menu,
+  active,
 }: {
   api: Client;
   path: string;
   preview: Preview;
+  menu: (item: Menu) => void;
+  active?: string;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState("");
@@ -40,33 +50,68 @@ function Tree({
         const FolderIcon = open ? FolderOpen : Folder;
         return (
           <div key={full}>
-            <button
-              title={full}
-              aria-expanded={item.directory ? open : undefined}
-              onClick={() =>
-                item.directory
-                  ? setExpanded(
-                      open
-                        ? expanded.filter((f) => f !== full)
-                        : [...expanded, full],
-                    )
-                  : preview(
-                      full,
-                      api.read(full).then((r) => r.text),
-                    )
-              }
+            <div
+              className="fileEntry"
+              data-active={active === full}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                menu({
+                  path: full,
+                  directory: item.directory,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
             >
-              {item.directory ? (
-                <>
-                  <ChevronRight size={12} className={open ? "down" : ""} />
-                  <FolderIcon className="folder" />
-                </>
-              ) : (
-                <FileText className="file" />
-              )}
-              <span>{item.name}</span>
-            </button>
-            {open && <Tree api={api} path={full} preview={preview} />}
+              <button
+                title={full}
+                aria-expanded={item.directory ? open : undefined}
+                onClick={() =>
+                  item.directory
+                    ? setExpanded(
+                        open
+                          ? expanded.filter((f) => f !== full)
+                          : [...expanded, full],
+                      )
+                    : preview(full)
+                }
+              >
+                {item.directory ? (
+                  <>
+                    <ChevronRight size={12} className={open ? "down" : ""} />
+                    <FolderIcon className="folder" />
+                  </>
+                ) : (
+                  <FileText className="file" />
+                )}
+                <span>{item.name}</span>
+              </button>
+              <button
+                className="moreFile"
+                title={"Acciones de " + item.name}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  menu({
+                    path: full,
+                    directory: item.directory,
+                    x: rect.left,
+                    y: rect.bottom,
+                  });
+                }}
+              >
+                <Ellipsis />
+              </button>
+            </div>
+            {open && (
+              <Tree
+                api={api}
+                path={full}
+                preview={preview}
+                menu={menu}
+                active={active}
+              />
+            )}
           </div>
         );
       })}
@@ -82,6 +127,9 @@ export function Sidebar({
   create,
   preview,
   branch,
+  external,
+  gitVersion,
+  active,
 }: {
   project: Project;
   api: Client;
@@ -91,26 +139,60 @@ export function Sidebar({
   create: () => void;
   preview: Preview;
   branch: (b: string) => void;
+  external: External;
+  gitVersion: number;
+  active?: string;
 }) {
+  const [menu, popup] = useState<Menu>();
+  useEffect(() => {
+    if (!menu) return;
+    function dismiss(event: Event) {
+      if (!(event.target as Element)?.closest?.(".fileMenu")) popup(undefined);
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        popup(undefined);
+      }
+    }
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, [menu]);
+  function act(action: Parameters<External>[1]) {
+    if (menu) external(menu.path, action);
+    popup(undefined);
+  }
   const [git, setGit] = useState(false);
   const [version, refresh] = useState(0);
   const [changes, setChanges] = useState<Change[]>([]);
   const [notice, setNotice] = useState("");
   useEffect(() => {
+    let live = true;
     setNotice("Consultando…");
     api
       .status()
       .then((result) => {
+        if (!live) return;
         setChanges(result.changes);
         branch(result.branch ?? "HEAD");
         setNotice(result.changes.length ? "" : "Sin cambios");
       })
       .catch((e) => {
+        if (!live) return;
         setChanges([]);
         branch("");
         setNotice(reason(e));
       });
-  }, [version, api, branch]);
+    return () => {
+      live = false;
+    };
+  }, [version, api, branch, gitVersion]);
   return (
     <>
       <div className="switch">
@@ -152,9 +234,7 @@ export function Sidebar({
                         <button
                           key={c.path}
                           title={c.path}
-                          onClick={() =>
-                            preview(c.path, api.diff(c.path, side), true)
-                          }
+                          onClick={() => preview(c.path, side)}
                         >
                           <FileText />
                           <span>{c.path}</span>
@@ -166,9 +246,52 @@ export function Sidebar({
             )}
           </>
         ) : (
-          <Tree key={version} api={api} path="" preview={preview} />
+          <Tree
+            key={version}
+            api={api}
+            path=""
+            preview={preview}
+            menu={popup}
+            active={active}
+          />
         )}
       </div>
+      {menu && (
+        <div
+          className="fileMenu"
+          role="menu"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            left: Math.min(menu.x, innerWidth - 230),
+            top: Math.min(menu.y, innerHeight - 160),
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) popup(undefined);
+          }}
+        >
+          <strong>{menu.path}</strong>
+          {!menu.directory && (
+            <>
+              <button autoFocus role="menuitem" onClick={() => act("open")}>
+                <ExternalLink />
+                Abrir externamente
+              </button>
+              <button role="menuitem" onClick={() => act("choose")}>
+                <AppWindow />
+                Abrir con…
+              </button>
+            </>
+          )}
+          <button
+            autoFocus={menu.directory}
+            role="menuitem"
+            onClick={() => act("reveal")}
+          >
+            <FolderSearch />
+            {revealTitle}
+          </button>
+        </div>
+      )}
       <div className="label split">
         Conversaciones
         <button title="Nueva conversación" onClick={create}>

@@ -64,7 +64,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         group("Daedalus").addItem(withTitle:"Salir de Daedalus",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file = group("Archivo")
         file.addItem(withTitle:"Abrir carpeta…",action:#selector(openFolder),keyEquivalent:"o").target = self
-        file.addItem(withTitle:"Cerrar ventana",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        file.addItem(withTitle:"Guardar",action:#selector(saveFile),keyEquivalent:"s").target = self
+        file.addItem(withTitle:"Cerrar editor o proyecto",action:#selector(closeActive),keyEquivalent:"w").target = self
         let edit = group("Edición")
         for (name,cmd,key) in [("Deshacer","undo:","z"),("Cortar","cut:","x"),("Copiar","copy:","c"),("Pegar","paste:","v"),("Seleccionar todo","selectAll:","a")] {
             edit.addItem(withTitle:name,action:NSSelectorFromString(cmd),keyEquivalent:key)
@@ -75,6 +76,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         window.makeKeyAndOrderFront(nil)
         if !smoke { NSApp.activate(ignoringOtherApps:true) }
     }
+
+    @objc func saveFile() { web.evaluateJavaScript("document.querySelector('section:not([hidden]) .saveFile')?.click()") }
+    @objc func closeActive() { web.evaluateJavaScript("window.closeActive()") }
 
     @objc func openFolder() { web.evaluateJavaScript("document.getElementById('open')?.click()") }
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -102,11 +106,25 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         guard message.frameInfo.isMainFrame, web.url == index, let input = message.body as? Frame,
               let op = input["op"] as? String else { reply(nil,"Origen no válido"); return }
         var selected: URL?
+        if op == "unsaved", let name = input["name"] as? String {
+            let alert = NSAlert()
+            alert.messageText = "¿Guardar los cambios antes de continuar?"
+            alert.informativeText = name + "\nSi descartas los cambios, perderás las ediciones sin guardar."
+            alert.addButton(withTitle:"Guardar")
+            alert.addButton(withTitle:"Cancelar").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle:"Descartar").hasDestructiveAction = true
+            let answer = smoke ? .alertSecondButtonReturn : alert.runModal()
+            reply(answer == .alertFirstButtonReturn ? "save" :
+                (answer == .alertThirdButtonReturn ? "discard" : "cancel"), nil)
+            return
+        }
         if op == "open" {
             if let fixture {
                 let name = input["test"] as? String == "B" ? "B" : "A"
                 let dir = fixture.appendingPathComponent(name)
                 try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                let example = "\u{feff}fn main() {\r\n    println!(\"Daedalus\");\n}\r\n"
+                try? example.write(to:dir.appendingPathComponent("sample.rs"),atomically:true,encoding:.utf8)
                 let large = "A" + String(repeating:"🐐",count:32767) + "FIN"
                 try? large.write(to:dir.appendingPathComponent("z-large.txt"),atomically:true,encoding:.utf8)
                 try? name.write(to:dir.appendingPathComponent("README.md"),atomically:true,encoding:.utf8)
@@ -140,6 +158,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         let folder = selected
         queue.async {
             do {
+                if op == "desktop" {
+                    let target = try self.bridge.desktopTarget(input)
+                    DispatchQueue.main.async {
+                        target.dispatch(choose:input["choose"] as? Bool == true, smoke:self.smoke, reply:reply)
+                    }
+                    return
+                }
                 let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input) { prompt in
                     if self.smoke {
                         if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
@@ -180,16 +205,18 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         if smoke { return .terminateNow }
         if quitting { return .terminateLater }
         quitting = true
-        web.callAsyncJavaScript("return await window.flushDrafts()", arguments:[:], in:nil, in:.page) { result in
+        web.callAsyncJavaScript("return await window.prepareQuit()", arguments:[:], in:nil, in:.page) { result in
             self.quitting = false
             if case .failure(let error) = result {
                 let alert = NSAlert()
-                alert.messageText = "Hay borradores sin guardar"
+                alert.messageText = "No se pudo comprobar el trabajo pendiente"
                 alert.informativeText = error.localizedDescription
                 alert.addButton(withTitle:"Volver")
                 alert.addButton(withTitle:"Salir sin guardar")
                 sender.reply(toApplicationShouldTerminate:alert.runModal() == .alertSecondButtonReturn)
-            } else { sender.reply(toApplicationShouldTerminate:true) }
+            } else if case .success(let allowed) = result {
+                sender.reply(toApplicationShouldTerminate:allowed as? Bool == true)
+            }
         }
         return .terminateLater
     }

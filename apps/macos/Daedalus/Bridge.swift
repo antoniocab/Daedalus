@@ -81,6 +81,20 @@ final class Bridge {
         return ["project": id, "name": root.lastPathComponent, "path": root.path]
     }
 
+    func desktopTarget(_ input: Frame) throws -> DesktopTarget {
+        guard input["op"] as? String == "desktop", let id = input["project"] as? String,
+              let root = roots[id], let args = input["operation"] as? Frame,
+              let action = args["action"] as? String, let path = args["path"] as? String
+        else { throw Failure("Proyecto no disponible.") }
+        let result = try perform(input)
+        guard result["type"] as? String == "desktop_target",
+              result["capability"] as? String == action, result["path"] as? String == path,
+              let device = result["device"] as? NSNumber, let inode = result["inode"] as? NSNumber
+        else { throw Failure("Destino incorrecto.") }
+        return DesktopTarget(root:root, path:path, device:device.uint64Value, inode:inode.uint64Value,
+                             reveal:action == "reveal")
+    }
+
     func perform(_ input: Frame, confirm: ((String) -> Bool)? = nil) throws -> Frame {
         if input["op"] as? String == "restore" { return try restore() }
         if input["op"] as? String == "connect" { return try connect() }
@@ -107,6 +121,8 @@ final class Bridge {
         let permission: String?
         switch (op, action) {
         case ("files", "list"), ("files", "read"): permission = "files"
+        case ("files", "save"): permission = "file_write"
+        case ("desktop", "open_external"), ("desktop", "reveal"): permission = action
         case ("git", "status"), ("git", "diff"): permission = "git"
         case ("chat", "send_provider"):
             guard let confirm, args["context"] == nil, args["history"] as? Bool == false,

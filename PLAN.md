@@ -109,7 +109,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Leer respuestas paginadas de Legion y navegar por documentos UTF-8 de hasta 128 KiB. Comprobar una línea larga con caracteres multibyte en cinco páginas.
 - [x] Restaurar el orden de las pestañas, el proyecto activo y el hilo elegido al reiniciar. Recuperar los borradores desde Legion. Avisar si falta una carpeta o cambia de identidad. Ensayar tres arranques aislados con la [aplicación empaquetada](apps/desktop/README.md).
 
-- [ ] Completar edición y apertura externa, Git con escritura, terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+### M3.3 · Editor contextual y acciones de macOS
+
+- [x] Editar y guardar documentos UTF-8 de hasta 128 KiB en Archivos. CodeMirror 6 se empaqueta con la app. Cada proyecto conserva su edición al cambiar de pestaña. Git muestra diferencias de solo lectura.
+- [x] Guardar con el permiso de escritura de Legion y comprobar la revisión en disco. Probar conflictos, paginación de escritura, marcador UTF-8, finales mixtos y cancelación del cierre con cambios pendientes.
+- [x] Abrir externamente, elegir aplicación y mostrar en Finder. Comprobar la identidad del destino autorizado antes de entregarlo a macOS.
+
+- [ ] Completar Git con escritura, terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

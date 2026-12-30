@@ -79,11 +79,25 @@ final class Session {
     private var pages = false
     private var pending = Data()
 
+    // JSONSerialization on macOS strips an initial U+FEFF inside strings.
+    // Decode document bytes and page boundaries without losing that character.
+    private struct TextPayload: Decodable {
+        struct Document: Decodable { let text: String }
+        let chunk: String?
+        let result: Document?
+    }
+
     private func receive(_ handle: FileHandle, _ id: UUID, paged: Bool) throws -> Frame {
         func checked(_ data: Data) throws -> Frame {
-            guard let frame = try JSONSerialization.jsonObject(with:data) as? Frame,
+            guard var frame = try JSONSerialization.jsonObject(with:data) as? Frame,
                   frame["version"] as? Int == 1, let key = frame["request"] as? String,
                   UUID(uuidString:key) == id else { throw Failure("Respuesta incompatible.") }
+            if frame["chunk"] != nil {
+                frame["chunk"] = try JSONDecoder().decode(TextPayload.self, from:data).chunk
+            } else if var result = frame["result"] as? Frame, result["type"] as? String == "document" {
+                result["text"] = try JSONDecoder().decode(TextPayload.self, from:data).result?.text
+                frame["result"] = result
+            }
             return frame
         }
         var assembled = Data()
@@ -115,6 +129,28 @@ final class Session {
         }
     }
 
+    // Encode the whole request before writing. Legion measures offsets in UTF-8 bytes.
+    private func encode(_ request: Frame, id: UUID, paged: Bool) throws -> Data {
+        let bytes = try JSONSerialization.data(withJSONObject: request, options: .withoutEscapingSlashes)
+        if bytes.count <= 16384 { return bytes + Data([10]) }
+        guard paged, bytes.count <= 1048576 else { throw Failure("Mensaje demasiado largo.") }
+        var wire = Data()
+        var start = 0
+        while start < bytes.count {
+            var end = min(start + 8000, bytes.count)
+            while end < bytes.count && bytes[end] & 0xC0 == 0x80 { end -= 1 }
+            let chunk = String(decoding: bytes[start..<end], as: UTF8.self)
+            let page: Frame = ["version":1, "request":id.uuidString, "offset":start,
+                               "total":bytes.count, "chunk":chunk]
+            let line = try JSONSerialization.data(withJSONObject: page, options: .withoutEscapingSlashes)
+            guard line.count <= 16384 else { throw Failure("Página IPC demasiado larga.") }
+            wire.append(line)
+            wire.append(10)
+            start = end
+        }
+        return wire
+    }
+
     func call(_ command: Frame) throws -> Frame {
         guard let handle = connection else { throw Failure("Sin conexión.") }
         let id = UUID()
@@ -122,11 +158,10 @@ final class Session {
             (command["operation"] as? Frame)?["action"] as? String == "send_provider")
         var request: Frame = ["version":1,"request":id.uuidString,"command":command]
         if paged { request["pages"] = true }
-        let bytes = try JSONSerialization.data(withJSONObject:request, options:.withoutEscapingSlashes)
-        guard bytes.count <= 16384 else { throw Failure("Mensaje demasiado largo.") }
+        let wire = try encode(request, id:id, paged:paged)
         var result: Frame
         do {
-            try handle.write(contentsOf:bytes + Data([10]))
+            try handle.write(contentsOf:wire)
             result = try receive(handle,id,paged:paged)
         } catch { close(); throw error }
         if let code = result["code"] as? String { throw Failure(code) }
