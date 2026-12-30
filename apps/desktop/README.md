@@ -1,4 +1,4 @@
-# Daedalus · M3.4
+# Daedalus · M3.5
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -34,6 +34,14 @@ Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror
 
 Legion valida otra vez la revisión antes de ejecutar cada acción con un permiso de un uso. Si el repositorio cambia, actualiza el estado y vuelve a revisar. Si se pierde la conexión durante la operación, comprueba el historial y el remoto antes de repetir. La aplicación respeta la identidad, la firma y los hooks de Git. Utiliza repositorios de confianza.
 
+## Terminal
+
+Pulsa el icono de terminal junto a las pestañas o **Ctrl + acento grave**. Elige un intérprete registrado en macOS y confirma la carpeta inicial. Trabaja únicamente en proyectos de confianza. La shell usa los permisos de tu cuenta y puede salir de esa carpeta. La cabecera indica la ruta y la rama de inicio, que pueden cambiar al ejecutar comandos.
+
+- Arrastra el borde superior para cambiar el tamaño. **Ctrl+C** interrumpe el trabajo en primer plano. **Procesos** muestra los PID de la sesión y permite detener un grupo con confirmación.
+- Ocultar el panel o cambiar de proyecto conserva la sesión. Puedes mantener una terminal por proyecto y hasta ocho en el controlador. El texto y los comandos del chat no se ejecutan automáticamente.
+- La papelera cierra la sesión. Cerrar la pestaña, desconectar el controlador o salir de la app también la termina. Las terminales no se restauran al reiniciar. La shell puede guardar su propio historial.
+
 ## Prueba aislada
 
 ```sh
@@ -42,4 +50,4 @@ sh apps/macos/Diagnostic/build.sh
 python3 piloto/aceptacion_d017.py
 ```
 
-La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El script prepara y retira un archivo, cancela un commit, crea otro y lo publica contra un remoto bare temporal. Las confirmaciones de prueba se simulan para datos concretos dentro de ese entorno. Se compara el hash, el mensaje y el único archivo publicado. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.
+La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica la vista previa y cancela el envío externo. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El script prepara y retira un archivo, cancela un commit, crea otro y lo publica contra un remoto bare temporal. Las confirmaciones de prueba se simulan para datos concretos dentro de ese entorno. Se compara el hash, el mensaje y el único archivo publicado. Dos sesiones de `/bin/sh` verifican rutas, tamaño, interrupción, procesos, aislamiento y cierre. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.

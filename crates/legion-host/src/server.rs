@@ -414,6 +414,7 @@ fn serve(
         let required = match req.command {
             Command::SessionStatus {}
             | Command::RequestPermission { .. }
+            | Command::ReleasePermission {}
             | Command::RevokePermission {}
             | Command::Background { .. }
             | Command::Desktop { .. } => unreachable!(),
@@ -455,6 +456,7 @@ fn serve(
         match req.command {
             Command::SessionStatus {}
             | Command::RequestPermission { .. }
+            | Command::ReleasePermission {}
             | Command::RevokePermission {}
             | Command::Background { .. }
             | Command::Desktop { .. } => unreachable!(),

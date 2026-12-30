@@ -6,6 +6,12 @@ export type Project = {
 };
 export type Thread = { thread: string; title: string };
 export type Entry = { name: string; directory: boolean };
+export const liveTerminals = new Set<string>();
+export function confirmTerminalEnd(project?: string, group?: number) {
+  if (project ? !liveTerminals.has(project) : !liveTerminals.size)
+    return Promise.resolve(true);
+  return native<boolean>("confirmTerminalEnd", { project, group });
+}
 export const pendingGit = new Set<string>();
 export type Mutation =
   | { action: "stage" | "unstage"; path: string }
@@ -50,6 +56,7 @@ export function client(project: string) {
     return native<T>(op, { project, operation });
   }
   return {
+    terminal: <T>(operation: Operation) => call<T>("terminal", operation),
     chat: <T>(operation: Operation) => call<T>("chat", operation),
     files: async (path: string) => {
       const entries: Entry[] = [];
@@ -145,6 +152,9 @@ export function reason(e: unknown) {
       "El borrador cambió en otra sesión. Copia tu texto antes de recargar.",
     provider_unavailable:
       "El proveedor no está disponible. Comprueba su CLI y el modelo.",
+    terminal_unavailable: "La terminal no está disponible.",
+    not_active: "La sesión de terminal terminó. Abre otra para continuar.",
+    terminal_busy: "La terminal está ocupada.",
     not_repository: "Esta carpeta no es un repositorio Git.",
     task_conflict:
       "El contexto cambió. Revisa la selección antes de volver a enviar.",

@@ -1,0 +1,90 @@
+nav {
+  padding-right: 62px;
+}
+.terminalToggle {
+  position: absolute;
+  right: 13px;
+  top: 9px;
+  background: #272a30;
+}
+.terminalToggle.running {
+  color: var(--accent);
+}
+.pty {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 120px;
+  max-height: 58%;
+  border-top: 1px solid var(--border);
+  background: #14161a;
+  padding: 0 12px 8px;
+  overflow: hidden;
+}
+.grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  cursor: ns-resize;
+}
+.grip:hover {
+  background: #8cccff88;
+}
+.ptyBar,
+.ptyJobs > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #bfcbdb;
+  font-size: 12px;
+}
+.ptyBar {
+  height: 38px;
+  flex: none;
+}
+.ptyBar button,
+.ptyJobs button {
+  padding: 5px;
+  flex: none;
+}
+.ptyBar strong {
+  font-weight: 400;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+.pty > small {
+  color: #ffd2ae;
+  padding: 4px;
+}
+.ptyJobs {
+  position: absolute;
+  right: 12px;
+  top: 38px;
+  z-index: 10;
+  padding: 10px;
+  border-radius: 10px;
+  background: #30343b;
+  max-height: 65%;
+  overflow: auto;
+}
+.ptyJobs > div {
+  justify-content: space-between;
+  min-height: 26px;
+}
+.ptyScreen {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  user-select: text;
+}
+.pty .xterm {
+  height: 100%;
+}
+main:has(.pty:not([hidden])) > .welcome {
+  min-height: 0;
+  overflow: auto;
+}

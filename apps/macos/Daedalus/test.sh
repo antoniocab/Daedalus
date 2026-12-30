@@ -2,11 +2,11 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 app=${DAEDALUS_APP:-target/Daedalus.app}
-DAEDALUS_TEST_DIR=$(mktemp -d /tmp/dd-m34.XXXXXXXX)
+DAEDALUS_TEST_DIR=$(mktemp -d /tmp/dd-m35.XXXXXXXX)
 export DAEDALUS_TEST_DIR
 trap 'rm -rf "$DAEDALUS_TEST_DIR"' EXIT
 run() {
-    /usr/bin/timeout 45 "$app/Contents/MacOS/Daedalus" --smoke "$@"
+    /usr/bin/timeout 75 "$app/Contents/MacOS/Daedalus" --smoke "$@"
 }
 repo="$DAEDALUS_TEST_DIR/A"
 remote="$DAEDALUS_TEST_DIR/remote.git"

@@ -145,6 +145,13 @@ fn two_projects_share_one_controller_through_reconnect_and_rejection() {
         assert_eq!(reply["type"], "terminal_opened", "{reply}");
         reply["id"].clone()
     });
+    assert!(c.call(json!({"op":"release_permission"}))["active"].is_null());
+    denied(&mut c, terminal::action(&q, &terms[1], "read"));
+    authorize(&mut c, &q, "terminal");
+    assert_eq!(
+        c.call(terminal::action(&q, &terms[1], "read"))["type"],
+        "terminal_data"
+    );
     denied(&mut c, terminal::action(&p, &terms[0], "read"));
     denied(&mut c, terminal::action(&q, &terms[0], "read"));
     authorize(&mut c, &p, "files");

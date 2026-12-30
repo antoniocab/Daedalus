@@ -75,6 +75,43 @@ void (async () => {
         });
       return { file, ...(await file({ action: "read" })) };
     };
+    const active = (s) => $("section:not([hidden]) " + s);
+    const output = () => active(".xterm-rows")?.textContent ?? "";
+    const command = (text) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: () => text + "\r" },
+      });
+      active(".xterm-helper-textarea").dispatchEvent(event);
+    };
+    const startShell = async () => {
+      active(".terminalToggle").click();
+      await wait(
+        () => active(".ptyBar button:enabled") && active(".xterm-rows"),
+        "PTY",
+      );
+    };
+    await startShell();
+    command('mark=alpha; echo "SHELL-$mark"; pwd; stty size');
+    await wait(
+      () => output().includes("SHELL-alpha") && output().includes("/A"),
+      "terminal A",
+    );
+    const rows = active(".xterm-rows").children.length;
+    command('echo "ROWS-$(stty size)"');
+    await wait(() => output().includes("ROWS-" + rows + " "), "PTY size");
+    command("sleep 30");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    active("button[title^=Interrumpir]").click();
+    command('echo "AFTER-$mark"');
+    await wait(() => output().includes("AFTER-alpha"), "Ctrl+C");
+    active("button[title=Procesos]").click();
+    await wait(
+      () => active(".ptyJobs")?.textContent.includes("PID"),
+      "processes",
+    );
+    active("button[title=Procesos]").click();
+    active(".terminalToggle").click();
     $(".tree button[title='README.md']").click();
     await wait(() => $(".cm-content")?.textContent === "A", "file");
     if (getComputedStyle($(".cm-scroller")).overflowY !== "auto")
@@ -176,11 +213,11 @@ void (async () => {
           () => $(".gitPanel [role=status]")?.textContent.startsWith(expected),
           expected,
         );
-      await click(".stage");
+      await click(".stage[title='Preparar README.md']");
       await done("Cambio preparado");
       await click(".unstage");
       await done("Cambio retirado");
-      await click(".stage");
+      await click(".stage[title='Preparar README.md']");
       await done("Cambio preparado");
       const message = $(".gitPanel textarea");
       const fill = (value) => {
@@ -259,6 +296,20 @@ void (async () => {
     );
     if ($("section:not([hidden]) .history button")) throw Error("isolation");
     if ($("section:not([hidden]) .cm-content")) throw Error("editor leak");
+    await startShell();
+    command('mark=beta; echo "SHELL-$mark"; pwd');
+    await wait(
+      () => output().includes("SHELL-beta") && output().includes("/B"),
+      "terminal B",
+    );
+    if (output().includes("SHELL-alpha")) throw Error("PTY crossed");
+    command("exit 7");
+    await wait(
+      () => active(".pty [role=status]")?.textContent.includes("Salida · 7"),
+      "exit",
+    );
+    active("button[title='Cerrar terminal']").click();
+    await wait(() => !active(".pty"), "closed B");
     $(".tab button").click();
     await wait(
       () =>
@@ -267,6 +318,19 @@ void (async () => {
         ),
       "tab state",
     );
+    active(".terminalToggle").click();
+    await wait(() => active(".pty:not([hidden])"), "restore PTY");
+    command('echo "RESTORED-$mark"');
+    await wait(
+      () => output().includes("RESTORED-alpha"),
+      "PTY across files, Git and B",
+    );
+    active("button[title='Cerrar terminal']").click();
+    await wait(() => !active(".pty"), "closed A");
+    await startShell();
+    command('echo "NEW-${mark:-empty}"');
+    await wait(() => output().includes("NEW-empty"), "fresh shell");
+    active(".terminalToggle").click();
     $(".saveFile").click();
     await wait(clean, "save mixed");
     if (

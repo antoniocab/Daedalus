@@ -62,6 +62,8 @@ pub enum Command {
         project: Uuid,
         permission: session::Permission,
     },
+    /// Drop the current grant while keeping user PTYs parked.
+    ReleasePermission {},
     RevokePermission {},
     Background {
         enabled: bool,

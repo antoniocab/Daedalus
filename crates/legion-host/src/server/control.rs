@@ -84,6 +84,7 @@ impl Control {
                 }
             }
             Command::RequestPermission { .. }
+            | Command::ReleasePermission {}
             | Command::RevokePermission {}
             | Command::Background { .. }
                 if !manager =>
@@ -115,6 +116,7 @@ impl Control {
                     until: Instant::now() + TTL,
                 });
             }
+            Command::ReleasePermission {} => self.clear_lease(),
             Command::RevokePermission {} => {
                 self.clear_lease();
                 self.terminals.clear();

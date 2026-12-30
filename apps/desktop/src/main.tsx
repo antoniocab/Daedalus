@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  SquareTerminal,
   Plus,
   PanelLeft,
   FolderOpen,
@@ -12,6 +13,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import {
+  confirmTerminalEnd,
   native,
   platform,
   modifier,
@@ -20,6 +22,7 @@ import {
   Thread,
   reason,
 } from "./platform";
+import { TerminalPanel } from "./TerminalPanel";
 import { Chat, savers } from "./Chat";
 import { Sidebar } from "./Sidebar";
 import "./main.css";
@@ -91,6 +94,11 @@ function Workspace({
   visible: boolean;
   mark: (id: string, dirty: boolean) => void;
 }) {
+  const [terminal, setTerminal] = useState<"closed" | "shown" | "hidden">(
+    "closed",
+  );
+  const toggleTerminal = () =>
+    setTerminal((t) => (t === "shown" ? "hidden" : "shown"));
   const api = useMemo(() => client(p.project), [p.project]);
   const [threads, list] = useState<Thread[]>([]);
   const [current, select] = useState<Thread>();
@@ -155,6 +163,12 @@ function Workspace({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (!visible || e.defaultPrevented || e.isComposing) return;
+      if (e.ctrlKey && e.code === "Backquote") {
+        e.preventDefault();
+        toggleTerminal();
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest(".pty")) return;
       if (e.key === "Escape" && doc) close();
       if (
         (e.metaKey || e.ctrlKey) &&
@@ -178,6 +192,14 @@ function Workspace({
   });
   return (
     <section hidden={!visible}>
+      <button
+        className={"terminalToggle " + (terminal !== "closed" ? "running" : "")}
+        aria-pressed={terminal === "shown"}
+        title="Terminal · Ctrl+`"
+        onClick={toggleTerminal}
+      >
+        <SquareTerminal />
+      </button>
       <aside>
         <Sidebar
           project={p}
@@ -290,6 +312,15 @@ function Workspace({
             </div>
           )}
         </div>
+        {terminal !== "closed" && (
+          <TerminalPanel
+            project={p.project}
+            api={api}
+            active={visible && terminal === "shown"}
+            hide={() => setTerminal("hidden")}
+            dispose={() => setTerminal("closed")}
+          />
+        )}
       </main>
     </section>
   );
@@ -362,6 +393,7 @@ function App() {
     try {
       await savers.get(p.project)?.();
       if (guards.has(p.project) && !(await guards.get(p.project)!())) return;
+      if (!(await confirmTerminalEnd(p.project))) return;
       await native("forget", {
         project: p.project,
         operation: { action: "close" },

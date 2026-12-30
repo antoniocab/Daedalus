@@ -4,11 +4,12 @@ import Foundation
 final class Bridge {
     private let session = Session()
     private var roots: [String: URL] = [:]
+    private var terminals: [String:String] = [:]
     let profile: URL
     init(_ profile: URL) { self.profile = profile }
 
     func connect() throws -> Frame {
-        if !session.connected { _ = try session.open(profile: profile) }
+        if !session.connected { terminals.removeAll(); _ = try session.open(profile: profile) }
         guard session.controls else {
             session.close()
             throw Failure("El perfil ya tiene un controlador. Cierra la otra ventana y reconecta.")
@@ -65,7 +66,7 @@ final class Bridge {
     func select(_ url: URL, expected: String? = nil) throws -> Frame {
         _ = try connect()
         let root = url.resolvingSymlinksInPath().standardizedFileURL
-        try session.select(root)
+        try session.select(root, keepTerminals:true)
         guard let id = session.project else { throw Failure("Proyecto desconocido") }
         if let expected {
             guard id == expected else { throw Failure("El proyecto ha cambiado.") }
@@ -95,7 +96,29 @@ final class Bridge {
                              reveal:action == "reveal")
     }
 
-    func perform(_ input: Frame, confirm: ((String) -> Bool)? = nil) throws -> Frame {
+    private func terminalCommand(_ project:String, _ args:Frame) throws -> Frame {
+        guard let action = args["action"] as? String,
+              ["open","write","read","interrupt","resize","processes","stop_job","close"].contains(action)
+        else { throw Failure("Operación de terminal inválida.") }
+        if action == "open" {
+            guard terminals[project] == nil else { throw Failure("Ya hay una terminal activa.") }
+        } else {
+            guard session.connected else { terminals.removeAll(); throw Failure("not_active") }
+            guard let id = args["id"] as? String, terminals[project] == id else { throw Failure("not_active") }
+        }
+        do {
+            let result = try authorized(project,"terminal",["op":"terminal","project":project,"operation":args])
+            guard let id = result["id"] as? String, action == "open" || id == terminals[project]
+            else { throw Failure("Terminal incorrecta.") }
+            terminals[project] = action == "close" ? nil : id
+            return result
+        } catch {
+            if !session.connected || error.localizedDescription == "not_active" { terminals[project] = nil }
+            throw error
+        }
+    }
+
+    func perform(_ input: Frame, chooseShell: ((String)->String?)? = nil, confirm: ((String) -> Bool)? = nil) throws -> Frame {
         if input["op"] as? String == "restore" { return try restore() }
         if input["op"] as? String == "connect" { return try connect() }
         guard let id = input["project"] as? String, roots[id] != nil,
@@ -104,6 +127,10 @@ final class Bridge {
         if ["focus","thread","forget"].contains(op), let index = layout.tabs.firstIndex(where: { $0.project == id }) {
             var next = layout
             if op == "forget" {
+                if let terminal = terminals[id] {
+                    do { _ = try terminalCommand(id, ["action":"close","id":terminal]) }
+                    catch where terminals[id] == nil { /* Already disconnected. */ }
+                }
                 next.tabs.remove(at:index)
                 if next.active == id { next.active = next.tabs.last?.project }
             } else if op == "focus" {
@@ -120,6 +147,12 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
+        case ("terminal", "open"):
+            guard let root = roots[id], let chooseShell, args["shell"] == nil else { throw Failure("permission_denied") }
+            guard let shell = chooseShell(root.path) else { return ["cancelled":true] }
+            operation["shell"] = shell
+            return try terminalCommand(id,operation)
+        case ("terminal", _): return try terminalCommand(id,args)
         case ("files", "list"), ("files", "read"): permission = "files"
         case ("files", "save"): permission = "file_write"
         case ("desktop", "open_external"), ("desktop", "reveal"): permission = action
@@ -174,7 +207,7 @@ final class Bridge {
         }
         defer {
             if permission != nil && session.connected {
-                _ = try? session.call(["op":"revoke_permission"])
+                do { _ = try session.call(["op":"release_permission"]) } catch { session.close() }
             }
         }
         let result = try session.call(command)

@@ -14,7 +14,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
-[Build the first macOS desktop client](apps/desktop/README.md) to open projects in tabs, browse files and Git diffs, and try persistent chat. Cabra echoes messages locally by default. On restart, Daedalus restores tabs and the selected conversation in each project. Edit UTF-8 files up to 128 KiB in Files and save with ⌘S. Right-click a file to choose another app or reveal it in Finder. In Git, review diffs, stage or unstage individual files, commit staged changes and separately confirm a push to the same branch on `origin`. Select previous turns explicitly and review the prompt before confirming an external send.
+[Build the first macOS desktop client](apps/desktop/README.md) to open projects in tabs, browse files and Git diffs, and try persistent chat. Cabra echoes messages locally by default. On restart, Daedalus restores tabs and the selected conversation in each project. Edit UTF-8 files up to 128 KiB in Files and save with ⌘S. Right-click a file to choose another app or reveal it in Finder. In Git, review diffs, stage or unstage individual files, commit staged changes and separately confirm a push to the same branch on `origin`. Open Terminal to choose a local shell for the active project. Hiding the panel keeps it running. The shell has your account’s permissions. Select previous turns explicitly and review the prompt before confirming an external send.
 
 Legion `0.1.0-dev` is the [alpha candidate](piloto/d024/RESULTADOS.md#d-02424) after 344 tests and 50 rounds on macOS arm64 with simulated providers. No alpha has been published.
 

@@ -107,6 +107,18 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         guard message.frameInfo.isMainFrame, web.url == index, let input = message.body as? Frame,
               let op = input["op"] as? String else { reply(nil,"Origen no válido"); return }
         var selected: URL?
+        if op == "confirmTerminalEnd" {
+            if smoke { reply(true,nil); return }
+            let alert = NSAlert()
+            let group = input["group"] as? Int
+            alert.messageText = group.map { "¿Detener el grupo de procesos \($0)?" } ??
+                (input["project"] != nil ? "¿Cerrar la terminal del proyecto?" : "¿Cerrar las terminales abiertas?")
+            alert.informativeText = "Se interrumpirá el trabajo en curso. Las sesiones no se restauran al reiniciar."
+            alert.addButton(withTitle:"Cancelar")
+            alert.addButton(withTitle:group == nil ? "Cerrar" : "Detener").hasDestructiveAction = true
+            reply(alert.runModal() == .alertSecondButtonReturn,nil)
+            return
+        }
         if op == "unsaved", let name = input["name"] as? String {
             let alert = NSAlert()
             alert.messageText = "¿Guardar los cambios antes de continuar?"
@@ -175,7 +187,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     }
                     return
                 }
-                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input) { prompt in
+                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell) { prompt in
                     if self.smoke {
                         if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
                             print("OK · vista previa con historial")
@@ -210,6 +222,25 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             }
         }
     }
+    private func chooseShell(_ path:String) -> String? {
+        if smoke { return "/bin/sh" }
+        return DispatchQueue.main.sync {
+            let alert = NSAlert()
+            alert.messageText = "Abrir terminal local"
+            alert.informativeText = "Directorio inicial\n" + path + "\n\nLa shell tiene los permisos de tu cuenta y puede acceder a otras carpetas. Solo abre proyectos de confianza."
+            let picker = NSPopUpButton(frame:NSRect(x:0,y:0,width:340,height:28))
+            let shells = (try? String(contentsOfFile:"/etc/shells", encoding:.utf8)) ?? "/bin/sh"
+            picker.addItems(withTitles:shells.components(separatedBy:.newlines).filter {
+                $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath:$0)
+            })
+            picker.selectItem(withTitle:ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
+            alert.accessoryView = picker
+            alert.addButton(withTitle:"Cancelar")
+            alert.addButton(withTitle:"Abrir terminal")
+            return alert.runModal() == .alertSecondButtonReturn ? picker.titleOfSelectedItem : nil
+        }
+    }
+
     private func confirmGit(root:URL, action:String, review:Frame) -> Bool {
         guard let branch = review["branch"] as? String, let paths = review["paths"] as? [String],
               let change = review["change"] as? Frame else { return false }

@@ -121,7 +121,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Revisar cada operación en macOS, conceder su permiso independiente y comprobar la revisión en Legion. Crear un commit local del índice y publicar por separado la rama actual en `origin`, sin forzar ni reintentar.
 - [x] Probar desde Daedalus.app con un repositorio temporal y un remoto local vacío. Verificar el hash, mensaje y contenido publicados y la exclusión de archivos sin preparar.
 
-- [ ] Completar terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+### M3.5 · Terminal integrada
+
+- [x] Panel xterm.js local, redimensionable y con una PTY por proyecto. Selector de shell de macOS, directorio y rama iniciales, interrupción y gestión de procesos de la sesión.
+- [x] Conservar la sesión al ocultar el panel, cambiar de proyecto o utilizar Git, el editor y el chat. Cerrar la PTY al cerrar el proyecto. No reanudar comandos al volver a abrir la app.
+- [x] Probar dos shells independientes, tamaño con `stty`, interrupción, código de salida, cierre y nueva sesión sin estado heredado.
+
+- [ ] Completar comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 
@@ -279,7 +285,7 @@ El primer cliente debe permitir el flujo completo hasta **commit local**. Despu�
 
 El usuario elige el intérprete instalado, la raíz del proyecto o la copia de una tarea. Mostrar siempre la ruta y rama. Admitir entrada interactiva, redimensionado, interrupción y cierre de sesión. Separar el terminal del usuario de los procesos y registros de los agentes. Los mensajes de IA nunca se pegan ni ejecutan automáticamente en su sesión.
 
-**D-021.4 en macOS.** Una conexión autorizada inicia una shell en la raíz concedida. Cada pestaña conserva su propia conexión. Ocultar el panel mantiene la conexión y cerrarla termina la sesión. La terminal tiene los permisos del usuario. La raíz inicial no limita el acceso a otras carpetas. El permiso de terminal se reserva al usuario y se mantiene separado de las herramientas de los agentes.
+**D-021.4 en macOS.** Una conexión autorizada inicia una shell en la raíz concedida. En el escritorio, cada proyecto conserva su PTY en la conexión del controlador. Ocultar el panel mantiene la conexión y cerrarla termina la sesión. La terminal tiene los permisos del usuario. La raíz inicial no limita el acceso a otras carpetas. El permiso de terminal se reserva al usuario y se mantiene separado de las herramientas de los agentes.
 
 **Modo TUI de Daedalus · idea aplazada.** Explorar más adelante un cliente de texto de pantalla completa para trabajar desde una terminal sin abrir la ventana gráfica. Reutilizar el protocolo de Legion para chat, proyectos, objetivos, revisiones y Git. Mantener la lógica de negocio en el motor y compartir las reglas de permisos. Sin fecha ni dependencia para la primera versión de escritorio.
 
@@ -669,7 +675,7 @@ La aceptación del empaquetado seguirá abierta en cada plataforma hasta complet
 | D-021.1 · [Archivos locales](piloto/ARCHIVOS.md) | Motor y CLI en macOS. Listado paginado, lectura y guardado de textos pequeños. Permisos por raíz y sesión. Se comprueba la revisión antes de sustituir el archivo. Pruebas parciales de D-007 y D-008 con dos proyectos y un índice Git real. |
 | D-021.2 · [Git de lectura](piloto/GIT.md) | Host y CLI en macOS. Permiso por raíz, rama y HEAD, estado y diferencias paginadas. Se separan HEAD → índice e índice → copia de trabajo. Verificado en repositorios temporales y en Daedalus sin modificar el índice. |
 | D-021.3 · [Operaciones Git](piloto/GIT.md#d-0213) | Host y CLI en macOS. Preparar, retirar, confirmar el índice y publicar en origin requieren permisos distintos de un intento y revisión previa. Validado con un remoto local, rechazo de historiales divergentes y hooks. Queda probar autenticación de red y la pestaña del cliente. |
-| D-021.4 · [Terminal y procesos](piloto/TERMINAL.md) | PTY del host y cliente de diagnóstico en macOS. Entrada y salida acotadas, tamaño, interrupción, procesos por sesión y cierre al desconectar. Pendientes el panel común, el selector de copias de tareas, la validación en Linux y ConPTY en Windows. |
+| D-021.4 · [Terminal y procesos](piloto/TERMINAL.md) | PTY del host y cliente de diagnóstico en macOS. Entrada y salida acotadas, tamaño, interrupción, procesos por sesión y cierre al desconectar. Panel común en M3.5. Pendientes el selector de copias de tareas, la validación en Linux y ConPTY en Windows. |
 | D-021.5 · [Acciones de escritorio](COMPUTER_USE.md#d-0215) | Host y CLI en macOS. Permisos separados para abrir y revelar, verificados con `--dry-run`. Simulador de Reloj en memoria con pausa, parada, límites y comprobación de resultados. Denegar produce cero pasos y mantiene disponible el chat. Quedan la validación visual, el selector de aplicaciones y los adaptadores de Windows y Linux. |
 | D-021.6 · [Aceptación](piloto/ACEPTACION.md) | Motor y CLI verificados en macOS con dos proyectos, permisos, Git, PTY y caída durante el chat. Sin salidas IP observadas con Cabra. Pendientes los destinos de proveedores reales y la parte visual de D-007 y D-008 en el cliente común. |
 

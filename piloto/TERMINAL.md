@@ -1,6 +1,6 @@
 # Terminal del usuario en Legion
 
-D-021.4 incorpora una PTY al host local y un cliente interactivo de diagnóstico en macOS. El futuro panel de escritorio usará los mismos mensajes. Una interfaz de texto para manejar Daedalus entero desde la consola queda como propuesta posterior.
+D-021.4 incorpora una PTY al host local y un cliente interactivo de diagnóstico en macOS. El [panel de escritorio de M3.5](../apps/desktop/README.md#terminal) utiliza los mismos mensajes sobre la conexión del controlador. El permiso de cada operación se libera con `release_permission`. La revocación completa sigue cerrando todas sus sesiones. Una interfaz de texto para manejar Daedalus entero desde la consola queda como propuesta posterior.
 
 ## Probar en macOS
 
@@ -26,7 +26,7 @@ Comprueba la ruta con `pwd` y el tamaño con `stty size`. Cambia el tamaño de l
 - Cada permiso admite una conexión y una sola apertura. Para dos proyectos inicia el host con dos opciones `--issue-terminal`, cada una con su raíz. Usa una conexión independiente para cada terminal.
 - **Una shell puede ejecutar cualquier comando permitido por tu cuenta**, incluidos comandos Git y accesos fuera del proyecto. La ruta de inicio y los identificadores protegen el enrutamiento entre terminales. No constituyen un entorno aislado. Nunca entregues este permiso a modelos ni a clientes sin confianza.
 - Se acepta una ruta absoluta registrada en `/etc/shells` o `/bin/sh`. Por defecto se usa `SHELL` y, si falta, `/bin/sh`. Los archivos de inicio de la shell pueden cambiar el directorio, cargar credenciales o guardar historial. Legion transmite un conjunto limitado de variables y no guarda el contenido de la PTY en SQLite.
-- El host informa de la raíz y de la rama inicial si puede leerla en `.git/HEAD`. Tras un cambio de rama o un `cd`, estos datos iniciales pueden quedar desactualizados. Quedan pendientes el panel visual y la selección de una copia de tarea desde la interfaz.
+- El host informa de la raíz y de la rama inicial si puede leerla en `.git/HEAD`. Tras un cambio de rama o un `cd`, estos datos iniciales pueden quedar desactualizados. Queda pendiente la selección de una copia de tarea desde la interfaz.
 
 ## Contrato del cliente
 

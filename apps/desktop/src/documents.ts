@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Client, native, pendingGit, reason } from "./platform";
+import {
+  confirmTerminalEnd,
+  Client,
+  native,
+  pendingGit,
+  reason,
+} from "./platform";
 
 export type FileBuffer = {
   kind: "file";
@@ -20,7 +26,7 @@ export const guards = new Map<string, () => Promise<boolean>>();
 window.prepareQuit = async () => {
   await window.flushDrafts();
   for (const allow of guards.values()) if (!(await allow())) return false;
-  return pendingGit.size === 0;
+  return pendingGit.size === 0 && (await confirmTerminalEnd());
 };
 
 export function useDocument(

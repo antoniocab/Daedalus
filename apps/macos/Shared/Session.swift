@@ -181,8 +181,8 @@ final class Session {
         return result
     }
 
-    func select(_ url: URL) throws {
-        if controls { _ = try call(["op":"revoke_permission"]) }
+    func select(_ url: URL, keepTerminals: Bool = false) throws {
+        if controls { _ = try call(["op":keepTerminals ? "release_permission" : "revoke_permission"]) }
         let reply = try call(["op":"project_open","root":url.path])
         guard let id = reply["project"] as? String else { throw Failure("Proyecto desconocido.") }
         project = id
