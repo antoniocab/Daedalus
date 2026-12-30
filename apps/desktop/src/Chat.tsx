@@ -21,7 +21,7 @@ type Info = {
   attachments: string[];
   last_seq: number;
 };
-type Row = { who: string; text: string };
+type Row = { who: string; text: string; request?: string; complete?: boolean };
 type Page = { type: string; seq: number; body: Body; thread: string };
 const choices = {
   cabra: "Cabra · local",
@@ -48,6 +48,13 @@ export function Chat({
   const [rows, render] = useState<Row[]>([]);
   const [text, setText] = useState("");
   const [provider, choose] = useState<Provider>("cabra");
+  const [selected, pick] = useState<string[]>([]);
+  const [picking, expand] = useState(false);
+  const turns = rows.filter((r) => r.complete && r.request);
+  function resetHistory() {
+    pick([]);
+    expand(false);
+  }
   const [model, setModel] = useState("");
   const [notice, report] = useState("");
   const [ready, setReady] = useState(false);
@@ -104,6 +111,7 @@ export function Chat({
         revision: info.draft_revision,
         attachments: info.attachments,
       };
+      resetHistory();
       setText(info.text);
       cursor.current = Math.max(0, info.last_seq - 500);
       render(
@@ -150,7 +158,21 @@ export function Chat({
       let next = old.slice();
       for (const b of events) {
         if (b.kind === "user")
-          next.push({ who: "user", text: b.message?.text ?? "" });
+          next.push({
+            who: "user",
+            text: b.message?.text ?? "",
+            request: b.request,
+          });
+        if (b.kind === "compact")
+          next = next.map((r) => ({
+            ...r,
+            complete: false,
+            request: undefined,
+          }));
+        if (b.kind === "completed") {
+          const index = next.map((r) => r.who).lastIndexOf("user");
+          if (index >= 0) next[index] = { ...next[index], complete: true };
+        }
         if (b.kind === "delta") {
           const tail = next.at(-1);
           if (tail?.who === "answer")
@@ -221,11 +243,16 @@ export function Chat({
           text,
           key: request,
           ...(external
-            ? { target: { provider, model: model.trim() }, history: false }
+            ? {
+                target: { provider, model: model.trim() },
+                history: false,
+                selected,
+              }
             : {}),
         },
       );
       if (result.cancelled) return;
+      resetHistory();
       setKey(request);
       const info = await op<Info>("info");
       draft.current = {
@@ -237,7 +264,11 @@ export function Chat({
       setText(info.text);
       setSaving(false);
     } catch (e) {
-      report(reason(e));
+      report(
+        selected.length && e instanceof Error && e.message === "invalid_request"
+          ? "Revisa el modelo y el mensaje. Elige menos turnos o usa turnos más recientes si el historial supera el límite."
+          : reason(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -290,6 +321,31 @@ export function Chat({
             Este borrador tiene adjuntos. Continúa desde la CLI para revisarlos.
           </small>
         )}
+        {external && picking && (
+          <div className="turns">
+            <small>Elige hasta 20 turnos completos · 16 KiB en total</small>
+            {turns.map((r) => (
+              <label key={r.request}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(r.request!)}
+                  disabled={
+                    busy ||
+                    (selected.length >= 20 && !selected.includes(r.request!))
+                  }
+                  onChange={(e) =>
+                    pick(
+                      e.target.checked
+                        ? [...selected, r.request!]
+                        : selected.filter((id) => id !== r.request),
+                    )
+                  }
+                />
+                <span>{r.text}</span>
+              </label>
+            ))}
+          </div>
+        )}
         <div className="composer">
           <textarea
             ref={box}
@@ -324,6 +380,7 @@ export function Chat({
                 disabled={busy || !!key}
                 onChange={(e) => {
                   choose(e.target.value as Provider);
+                  resetHistory();
                   setModel("");
                 }}
               >
@@ -339,10 +396,24 @@ export function Chat({
                 placeholder="ID del modelo"
                 value={model}
                 aria-label="Modelo"
-                onChange={(e) => setModel(e.target.value)}
+                disabled={busy || !!key}
+                onChange={(e) => {
+                  resetHistory();
+                  setModel(e.target.value);
+                }}
               />
             ) : (
               <small>Ensayo sin IA</small>
+            )}
+            {external && turns.length > 0 && (
+              <button
+                className="chooseHistory"
+                disabled={busy || !!key}
+                aria-expanded={picking}
+                onClick={() => expand(!picking)}
+              >
+                Historial · {selected.length}
+              </button>
             )}
             <div className="grow" />
             <button

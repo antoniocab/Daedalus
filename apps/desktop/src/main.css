@@ -482,3 +482,41 @@ pre {
   border-radius: 12px;
   max-width: 65%;
 }
+
+.pager,
+.turns label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pager {
+  justify-content: center;
+  padding: 6px;
+  font-size: 12px;
+  color: #bcd3ec;
+}
+.turns {
+  padding: 12px;
+  max-height: 150px;
+  overflow: auto;
+  background: #20232b;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+.turns label {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.turns span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.turns input {
+  accent-color: #aaddff;
+}
+.chooseHistory {
+  white-space: nowrap;
+  font-size: 12px;
+  color: #aaddff;
+}

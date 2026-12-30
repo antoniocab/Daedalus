@@ -13,6 +13,8 @@ pub struct Attachment {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TurnContext {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected: Vec<Uuid>,
     #[serde(default)]
     pub attachments: Vec<String>,
     #[serde(default)]

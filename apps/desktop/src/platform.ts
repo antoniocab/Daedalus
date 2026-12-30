@@ -1,4 +1,9 @@
-export type Project = { project: string; name: string; path: string };
+export type Project = {
+  project: string;
+  name: string;
+  path: string;
+  thread?: string;
+};
 export type Thread = { thread: string; title: string };
 export type Entry = { name: string; directory: boolean };
 export type Change = { path: string; worktree?: string; staged?: string };
@@ -95,6 +100,8 @@ export function reason(e: unknown) {
     provider_unavailable:
       "El proveedor no está disponible. Comprueba su CLI y el modelo.",
     not_repository: "Esta carpeta no es un repositorio Git.",
+    task_conflict:
+      "El contexto cambió. Revisa la selección antes de volver a enviar.",
     permission_denied: "Legion denegó el acceso.",
     invalid_request: "Solicitud no válida. Comprueba el tamaño y el formato.",
     project_identity_conflict:

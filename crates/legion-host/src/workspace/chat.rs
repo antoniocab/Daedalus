@@ -180,15 +180,25 @@ impl Workspace {
                     }
                 };
                 let shared = !context.files.is_empty();
+                let selective = !context.selected.is_empty();
+                ensure!(
+                    !selective
+                        || (!history
+                            && !shared
+                            && context.attachments.is_empty()
+                            && text.is_some()
+                            && context.selected.len() <= 20),
+                    E::InvalidRequest
+                );
                 ensure!(
                     text.is_some() || context.attachments.is_empty(),
                     E::InvalidRequest
                 );
                 ensure!(
-                    context.confirmation.is_some() == (shared && !preview),
+                    context.confirmation.is_some() == ((shared || selective) && !preview),
                     E::InvalidRequest
                 );
-                let context_digest = (shared || !context.attachments.is_empty())
+                let context_digest = (shared || selective || !context.attachments.is_empty())
                     .then(|| digest(&(&context, &text)))
                     .transpose()?;
                 if !preview && let Some(e) = store.chat_request(thread, key)? {
@@ -239,14 +249,18 @@ impl Workspace {
                 let answer = message.text.clone();
                 let input = if let Some(target) = external {
                     check?;
-                    let past = if history {
+                    let past = if selective {
+                        store
+                            .history_window(thread, &context.selected)
+                            .map_err(|_| E::InvalidRequest)?
+                    } else if history {
                         store.chat_history(thread)?
                     } else {
                         vec![]
                     };
                     let prompt = legion_runtime::chat::prompt(&answer, &past, &context.files, &[])
                         .map_err(|_| E::InvalidRequest)?;
-                    if preview || shared {
+                    if preview || shared || selective {
                         let confirmation = digest(&(
                             project,
                             thread,

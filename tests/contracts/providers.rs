@@ -1287,3 +1287,61 @@ fn incomplete_chat_preserves_deltas_but_only_complete_answers_enter_history() {
         );
     }
 }
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLIs"]
+fn selected_turns_need_consent_and_exclude_unselected_messages() {
+    let (h, tickets) = fixture(4);
+    let id = run(&h, &["new", "selection"], None, true);
+    let other = run(&h, &["new", "other"], None, true);
+    let mut c = h.raw();
+    c.call(json!({"op":"negotiate","proof":tickets[0],"requested":{"engine":["workspace","chat","external_chat"]}}));
+    let project = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let keys = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+    for (key, text) in keys.iter().zip(["first", "PRIVATE", "last"]) {
+        let ack=c.call(json!({"op":"chat","project":project,"operation":{"action":"send_local","thread":id,"key":key,"text":text}}));
+        assert_eq!(ack["type"], "chat_accepted", "{ack}");
+        c.call(json!({"op":"chat_watch","project":project,"thread":id,"after":ack["seq"]}));
+        while c.read()["type"] != "end" {}
+    }
+    let mut request = json!({"op":"chat","project":project,"operation":{
+        "action":"send_provider","target":{"provider":"codex","model":"test","effort":"low"},
+        "text":"now","key":Uuid::new_v4(),"thread":id,"history":false,"preview":true,
+        "context":{"selected":[keys[2],keys[0]]}
+    }});
+    let preview = c.call(request.clone());
+    let prompt = preview["prompt"].as_str().expect("preview");
+    assert!(!prompt.contains("PRIVATE"));
+    assert!(prompt.find("first").unwrap() < prompt.find("last").unwrap());
+    for (field, value) in [
+        ("thread", other),
+        ("history", json!(true)),
+        ("context", json!({"selected":[keys[0],keys[0]]})),
+        ("context", json!({"selected":[Uuid::new_v4()]})),
+    ] {
+        let mut bad = request.clone();
+        bad["operation"][field] = value;
+        assert_eq!(c.call(bad)["code"], "invalid_request");
+    }
+    request["operation"]["preview"] = json!(false);
+    assert_eq!(c.call(request.clone())["code"], "invalid_request");
+    request["operation"]["context"]["confirmation"] = preview["confirmation"].clone();
+    let mut changed = request.clone();
+    changed["operation"]["context"]["selected"] = json!([keys[1]]);
+    let send = |i: usize, req: Value| {
+        let mut client = h.raw();
+        client.call(json!({"op":"negotiate","proof":tickets[i],"requested":{"engine":["workspace","chat","external_chat"]}}));
+        client.call(req)
+    };
+    assert_eq!(send(1, changed)["code"], "task_conflict");
+    let ack = send(2, request);
+    assert_eq!(ack["duplicate"], false, "{ack}");
+    c.call(json!({"op":"chat_watch","project":project,"thread":id,"after":ack["seq"]}));
+    while c.read()["type"] != "end" {}
+    let actual = fs::read_to_string(h.dir.path().join("calls")).unwrap();
+    assert!(!actual.contains("PRIVATE"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&actual).unwrap(),
+        serde_json::from_str::<Value>(prompt.lines().last().unwrap()).unwrap()
+    );
+}

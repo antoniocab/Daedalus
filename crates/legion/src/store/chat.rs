@@ -460,6 +460,11 @@ impl Store {
     }
     /// Fetch only recent, complete exchanges. Never truncate the middle of a turn.
     pub fn chat_history(&self, id: Uuid) -> Result<Vec<(String, String)>> {
+        self.history_window(id, &[])
+    }
+
+    /// Keep the same bounded context window and clear/compact boundaries as full history.
+    pub fn history_window(&self, id: Uuid, selected: &[Uuid]) -> Result<Vec<(String, String)>> {
         self.cycle_root()?;
         let mut query=self.db.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 512")?;
         let mut rows = query.query(params![self.project, id.to_string()])?;
@@ -488,6 +493,25 @@ impl Store {
             .position(|e| matches!(e.body, Body::User { .. } | Body::Compact { .. }))
             .unwrap_or(events.len());
         events.drain(..start);
+        if !selected.is_empty() {
+            let mut keep = false;
+            let mut completed = std::collections::HashSet::new();
+            let mut request_id = None;
+            events.retain(|e| {
+                match &e.body {
+                    Body::User { request, .. } => {
+                        keep = selected.contains(request);
+                        request_id = Some(*request);
+                    }
+                    Body::Completed if keep => {
+                        completed.extend(request_id.take());
+                    }
+                    _ => {}
+                }
+                keep
+            });
+            ensure!(completed.len() == selected.len(), "invalid turn selection");
+        }
         let mut history = Session {
             id,
             title: String::new(),
@@ -496,6 +520,7 @@ impl Store {
         }
         .context();
         while serde_json::to_vec(&history)?.len() > 16384 {
+            ensure!(selected.is_empty(), "selection too large");
             let count = if history[0].0 == "summary" { 1 } else { 2 };
             history.drain(..count);
         }

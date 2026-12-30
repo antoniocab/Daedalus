@@ -25,6 +25,61 @@ import { Sidebar } from "./Sidebar";
 import "./main.css";
 
 document.documentElement.dataset.platform = platform;
+function DocumentView({ doc }: { doc: { text: string; diff: boolean } }) {
+  const [page, go] = useState(0);
+  const pages = useMemo(() => {
+    const chars = Array.from(doc.text);
+    const result: string[] = [];
+    for (let i = 0; i < chars.length;) {
+      let end = Math.min(chars.length, i + 8192);
+      if (end < chars.length) {
+        const newline = chars.slice(i, end).lastIndexOf("\n");
+        if (newline >= 4096) end = i + newline + 1;
+      }
+      result.push(chars.slice(i, end).join(""));
+      i = end;
+    }
+    return result;
+  }, [doc.text]);
+  return (
+    <>
+      {pages.length > 1 && (
+        <div className="pager">
+          <button disabled={!page} onClick={() => go(page - 1)}>
+            Anterior
+          </button>
+          <span aria-live="polite">
+            {page + 1} / {pages.length}
+          </span>
+          <button
+            disabled={page === pages.length - 1}
+            onClick={() => go(page + 1)}
+          >
+            Siguiente
+          </button>
+        </div>
+      )}
+      <pre key={page}>
+        {(pages[page] ?? "").split("\n").map((line, i) => (
+          <div
+            key={i}
+            className={
+              doc.diff
+                ? line.startsWith("+")
+                  ? "add"
+                  : line.startsWith("-")
+                    ? "del"
+                    : ""
+                : ""
+            }
+          >
+            {line || " "}
+          </div>
+        ))}
+      </pre>
+    </>
+  );
+}
 function Workspace({ p, visible }: { p: Project; visible: boolean }) {
   const api = useMemo(() => client(p.project), [p.project]);
   const [threads, list] = useState<Thread[]>([]);
@@ -65,6 +120,10 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
           title: "Conversación " + (threads.length + 1),
         }));
       if (!t) list((items) => [next, ...items]);
+      await native("thread", {
+        project: p.project,
+        operation: { action: "remember", thread: next.thread },
+      });
       select(next);
       close();
       warn("");
@@ -88,7 +147,7 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
         items.push(r);
       }
       list(items);
-      select(items[0]);
+      select(items.find((t) => t.thread === p.thread) ?? items[0]);
       warn("");
     } catch (e) {
       warn(reason(e));
@@ -154,26 +213,7 @@ function Workspace({ p, visible }: { p: Project; visible: boolean }) {
             </button>
           </div>
         )}
-        {doc && (
-          <pre>
-            {doc.text.split("\n").map((line, i) => (
-              <div
-                key={i}
-                className={
-                  doc.diff
-                    ? line.startsWith("+")
-                      ? "add"
-                      : line.startsWith("-")
-                        ? "del"
-                        : ""
-                    : ""
-                }
-              >
-                {line || " "}
-              </div>
-            ))}
-          </pre>
-        )}
+        {doc && <DocumentView key={seq.current} doc={doc} />}
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
@@ -215,11 +255,26 @@ function App() {
   const [fold, toggle] = useState(false);
   const [status, connect] = useState("Conectando…");
   const [error, warn] = useState("");
+  const restored = useRef(false);
   async function start() {
     try {
-      await native("connect");
-      connect("Legion local");
       warn("");
+      if (!restored.current) {
+        const saved = await native<{
+          projects: Project[];
+          active: string;
+          skipped: number;
+        }>("restore");
+        restored.current = true;
+        set(saved.projects);
+        focus(saved.active);
+        if (saved.skipped)
+          warn(
+            "Proyectos no disponibles o con identidad distinta · " +
+              saved.skipped,
+          );
+      } else await native("connect");
+      connect("Legion local");
     } catch (e) {
       warn(reason(e));
       connect("Reconectar");
@@ -227,8 +282,10 @@ function App() {
   }
   async function open(test?: string) {
     try {
+      if (!restored.current && status === "Conectando…") return;
       const p = await native<Project>("open", test ? { test } : {});
       if (!p.project) return;
+      restored.current = true;
       set((all) =>
         all.some((x) => x.project === p.project) ? all : [...all, p],
       );
@@ -282,7 +339,16 @@ function App() {
             key={p.project}
             className={"tab " + (active === p.project ? "chosen" : "")}
           >
-            <button title={p.path} onClick={() => focus(p.project)}>
+            <button
+              title={p.path}
+              onClick={() => {
+                focus(p.project);
+                native("focus", {
+                  project: p.project,
+                  operation: { action: "activate" },
+                }).catch((e) => warn(reason(e)));
+              }}
+            >
               <Folder />
               <span>{p.name}</span>
             </button>

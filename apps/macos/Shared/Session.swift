@@ -54,6 +54,8 @@ final class Session {
     func close() {
         try? connection?.close()
         connection = nil
+        pending.removeAll()
+        pages = false
         controls = false
     }
 
@@ -74,29 +76,58 @@ final class Session {
         return uuid.uuidString
     }
 
+    private var pages = false
+    private var pending = Data()
+
+    private func receive(_ handle: FileHandle, _ id: UUID, paged: Bool) throws -> Frame {
+        func checked(_ data: Data) throws -> Frame {
+            guard let frame = try JSONSerialization.jsonObject(with:data) as? Frame,
+                  frame["version"] as? Int == 1, let key = frame["request"] as? String,
+                  UUID(uuidString:key) == id else { throw Failure("Respuesta incompatible.") }
+            return frame
+        }
+        var assembled = Data()
+        var total: Int?
+        var buffer = [UInt8](repeating:0,count:4096)
+        while true {
+            while !pending.contains(10) {
+                guard pending.count <= 16384 else { throw Failure("Trama demasiado larga.") }
+                let n = Darwin.recv(handle.fileDescriptor,&buffer,4096,0)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw Failure("Conexión interrumpida.") }
+                pending.append(contentsOf:buffer.prefix(n))
+            }
+            let line = pending.prefix { $0 != 10 }
+            guard line.count <= 16384 else { throw Failure("Trama demasiado larga.") }
+            pending.removeFirst(line.count + 1)
+            let frame = try checked(line)
+            if total == nil, let result = frame["result"] as? Frame { return result }
+            guard paged, let size = frame["total"] as? Int, (16385...1048576).contains(size),
+                  size == (total ?? size), frame["offset"] as? Int == assembled.count,
+                  let chunk = frame["chunk"] as? String, (1...8000).contains(chunk.utf8.count),
+                  assembled.count + chunk.utf8.count <= size else { throw Failure("Página IPC inválida.") }
+            total = size
+            assembled.append(contentsOf:chunk.utf8)
+            if assembled.count == size {
+                guard let result = try checked(assembled)["result"] as? Frame else { throw Failure("Respuesta incompleta.") }
+                return result
+            }
+        }
+    }
+
     func call(_ command: Frame) throws -> Frame {
         guard let handle = connection else { throw Failure("Sin conexión.") }
         let id = UUID()
-        let request: Frame = ["version":1,"request":id.uuidString,"command":command]
-        let bytes = try JSONSerialization.data(withJSONObject:request)
+        let paged = pages && (command["op"] as? String == "files" ||
+            (command["operation"] as? Frame)?["action"] as? String == "send_provider")
+        var request: Frame = ["version":1,"request":id.uuidString,"command":command]
+        if paged { request["pages"] = true }
+        let bytes = try JSONSerialization.data(withJSONObject:request, options:.withoutEscapingSlashes)
         guard bytes.count <= 16384 else { throw Failure("Mensaje demasiado largo.") }
         var result: Frame
         do {
             try handle.write(contentsOf:bytes + Data([10]))
-            var data = Data()
-            var buffer = [UInt8](repeating:0,count:4096)
-            while data.last != 10 && data.count <= 16384 {
-                let n = Darwin.recv(handle.fileDescriptor,&buffer,4096,0)
-                if n < 0 && errno == EINTR { continue }
-                guard n > 0 else { throw Failure("Conexión interrumpida.") }
-                data.append(contentsOf:buffer.prefix(n))
-            }
-            guard data.count <= 16385, data.last == 10,
-                  let reply = try JSONSerialization.jsonObject(with:data) as? Frame,
-                  reply["version"] as? Int == 1, let key = reply["request"] as? String,
-                  UUID(uuidString:key) == id, let payload = reply["result"] as? Frame
-            else { throw Failure("Respuesta incompatible.") }
-            result = payload
+            result = try receive(handle,id,paged:paged)
         } catch { close(); throw error }
         if let code = result["code"] as? String { throw Failure(code) }
         return result
@@ -169,6 +200,7 @@ final class Session {
                     close()
                     throw Failure("Host incompatible. Actualiza Legion.")
                 }
+                pages = ready["pages"] as? Bool == true
                 controls = caps.contains("session.request_permission")
                 title = "Legion · PID \(pid) · API v1"
                 return title + "\n" + caps.joined(separator:" · ")

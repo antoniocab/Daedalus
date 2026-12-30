@@ -16,32 +16,113 @@ final class Bridge {
         return ["connected": true]
     }
 
-    func select(_ url: URL) throws -> Frame {
+    private struct Tab: Codable {
+        let project: String
+        let path: String
+        var thread: String?
+    }
+    private struct Layout: Codable {
+        var tabs: [Tab] = []
+        var active: String?
+    }
+    private var layout = Layout()
+    private var file: URL { profile.appendingPathComponent("tabs.json") }
+    private func persist(_ next: Layout) throws {
+        let data = try JSONEncoder().encode(next)
+        try data.write(to:file, options:.atomic)
+        try FileManager.default.setAttributes([.posixPermissions:0o600], ofItemAtPath:file.path)
+        layout = next
+    }
+
+    private func restore() throws -> Frame {
+        _ = try connect()
+        var saved = Layout()
+        if FileManager.default.fileExists(atPath:file.path) {
+            saved = try JSONDecoder().decode(Layout.self, from:Data(contentsOf:file))
+        }
+        var projects = [Frame]()
+        var valid = Layout()
+        for tab in saved.tabs {
+            let url = URL(fileURLWithPath:tab.path)
+            var directory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath:tab.path,isDirectory:&directory), directory.boolValue,
+                  url.resolvingSymlinksInPath().standardizedFileURL.path == tab.path,
+                  !valid.tabs.contains(where: { $0.project == tab.project }) else { continue }
+            do {
+                var item = try select(url, expected:tab.project)
+                if let thread = tab.thread { item["thread"] = thread }
+                projects.append(item)
+                valid.tabs.append(tab)
+            } catch {
+                if !session.connected { throw error }
+            }
+        }
+        valid.active = valid.tabs.first(where: { $0.project == saved.active })?.project ?? valid.tabs.first?.project
+        layout = valid
+        return ["projects":projects,"active":valid.active ?? "", "skipped":saved.tabs.count - projects.count]
+    }
+
+    func select(_ url: URL, expected: String? = nil) throws -> Frame {
         _ = try connect()
         let root = url.resolvingSymlinksInPath().standardizedFileURL
         try session.select(root)
         guard let id = session.project else { throw Failure("Proyecto desconocido") }
+        if let expected {
+            guard id == expected else { throw Failure("El proyecto ha cambiado.") }
+        } else {
+            var next = layout
+            if !next.tabs.contains(where: { $0.project == id }) {
+                next.tabs.append(Tab(project:id,path:root.path))
+            }
+            next.active = id
+            try persist(next)
+        }
         roots[id] = root
         return ["project": id, "name": root.lastPathComponent, "path": root.path]
     }
 
-    func perform(_ input: Frame) throws -> Frame {
+    func perform(_ input: Frame, confirm: ((String) -> Bool)? = nil) throws -> Frame {
+        if input["op"] as? String == "restore" { return try restore() }
         if input["op"] as? String == "connect" { return try connect() }
         guard let id = input["project"] as? String, roots[id] != nil,
               let op = input["op"] as? String, let args = input["operation"] as? Frame,
               let action = args["action"] as? String else { throw Failure("Solicitud inválida") }
-        if op == "forget" {
-            roots.removeValue(forKey: id)
+        if ["focus","thread","forget"].contains(op), let index = layout.tabs.firstIndex(where: { $0.project == id }) {
+            var next = layout
+            if op == "forget" {
+                next.tabs.remove(at:index)
+                if next.active == id { next.active = next.tabs.last?.project }
+            } else if op == "focus" {
+                next.active = id
+            } else {
+                guard let thread = args["thread"] as? String, UUID(uuidString:thread) != nil else { throw Failure("Hilo inválido") }
+                next.tabs[index].thread = thread
+            }
+            try persist(next)
+            if op == "forget" { roots.removeValue(forKey:id) }
             return [:]
         }
         // Never expose arbitrary Legion commands, tickets or an OS shell to the view.
+        var operation = args
         let permission: String?
         switch (op, action) {
         case ("files", "list"), ("files", "read"): permission = "files"
         case ("git", "status"), ("git", "diff"): permission = "git"
         case ("chat", "send_provider"):
-            guard args["context"] == nil, args["history"] as? Bool == false,
-                  args["text"] is String else { throw Failure("Solo se admite el mensaje actual") }
+            guard let confirm, args["context"] == nil, args["history"] as? Bool == false,
+                  args["text"] is String, let ids = operation.removeValue(forKey:"selected") as? [String],
+                  ids.count <= 20 else { throw Failure("Selección inválida") }
+            _ = try connect()
+            var preview = operation
+            preview["preview"] = true
+            if !ids.isEmpty { preview["context"] = ["selected":ids] }
+            let result = try session.call(["op":"chat","project":id,"operation":preview])
+            guard result["project"] as? String == id, result["type"] as? String == "chat_preview",
+                  let prompt = result["prompt"] as? String, let proof = result["confirmation"] as? String
+                  else { throw Failure("No se pudo preparar el envío") }
+            guard confirm(prompt) else { return ["cancelled":true] }
+            operation["preview"] = false
+            if !ids.isEmpty { operation["context"] = ["selected":ids,"confirmation":proof] }
             permission = "external_chat"
         case ("chat", let a) where ["info","event","next","create","draft","send_local","cancel"].contains(a):
             permission = nil
@@ -58,7 +139,7 @@ final class Bridge {
                 _ = try? session.call(["op":"revoke_permission"])
             }
         }
-        let result = try session.call(["op":op,"project":id,"operation":args])
+        let result = try session.call(["op":op,"project":id,"operation":operation])
         if result["type"] as? String != "end" {
             guard result["project"] as? String == id else { throw Failure("Proyecto incorrecto") }
         }

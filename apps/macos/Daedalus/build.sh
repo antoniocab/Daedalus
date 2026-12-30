@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 export CARGO_NET_OFFLINE=true
 cargo build --locked --release -p legion-host
 (cd apps/desktop && npm run build)
-app=target/Daedalus.app
+app=${DAEDALUS_APP:-target/Daedalus.app}
 contents=$app/Contents
 res=$contents/Resources
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$res/ui"

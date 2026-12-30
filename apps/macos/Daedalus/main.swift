@@ -8,13 +8,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
     private var web: WKWebView!
     private let smoke = CommandLine.arguments.contains("--smoke")
     private var fixture: URL?
+    private let testRoot = ProcessInfo.processInfo.environment["DAEDALUS_TEST_DIR"]
     private var index: URL!
     private var quitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let home = FileManager.default.homeDirectoryForCurrentUser
         var profile = home.appendingPathComponent("Library/Application Support/Daedalus/desktop")
-        if smoke {
+        if smoke, let testRoot {
+            fixture = URL(fileURLWithPath:testRoot)
+            profile = fixture!.appendingPathComponent("profile")
+        } else if smoke {
             let tmp = URL(fileURLWithPath: "/tmp/dd-" + UUID().uuidString)
             do {
                 try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: false,
@@ -80,14 +84,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         if smoke {
             let url = Bundle.main.url(forResource:"smoke",withExtension:"js")!
-            web.evaluateJavaScript(try! String(contentsOf:url,encoding:.utf8)) { _, error in
+            let phase = CommandLine.arguments.contains("--restart") ? "restart" :
+                (CommandLine.arguments.contains("--missing") ? "missing" : "first")
+            let script = try! String(contentsOf:url,encoding:.utf8)
+            web.evaluateJavaScript("window.testPhase = '\(phase)';\n" + script) { _, error in
                 if let error { self.fail(error.localizedDescription) }
             }
         }
     }
     private func fail(_ message: String) -> Never {
         fputs(message + "\n",stderr)
-        if let fixture { try? FileManager.default.removeItem(at: fixture) }
+        if testRoot == nil, let fixture { try? FileManager.default.removeItem(at: fixture) }
         exit(1)
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -100,6 +107,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                 let name = input["test"] as? String == "B" ? "B" : "A"
                 let dir = fixture.appendingPathComponent(name)
                 try? FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+                let large = "A" + String(repeating:"🐐",count:32767) + "FIN"
+                try? large.write(to:dir.appendingPathComponent("z-large.txt"),atomically:true,encoding:.utf8)
                 try? name.write(to:dir.appendingPathComponent("README.md"),atomically:true,encoding:.utf8)
                 if !FileManager.default.fileExists(atPath:dir.appendingPathComponent(".git").path) {
                     let git = Process()
@@ -124,24 +133,42 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         } else if op == "finish" && smoke {
             if let error = input["error"] as? String { fail(error) }
             reply([:],nil)
-            print("OK · interfaz, dos proyectos, borrador, historial y aislamiento")
+            print("OK · Daedalus --smoke")
             NSApp.terminate(nil)
             return
-        } else if let args = input["operation"] as? Frame, args["action"] as? String == "send_provider" {
-            guard !smoke, let target = args["target"] as? Frame,
-                  let provider = target["provider"] as? String, let model = target["model"] as? String,
-                  let text = args["text"] as? String else { reply(nil,"Proveedor desactivado"); return }
-            let alert = NSAlert()
-            alert.messageText = "Enviar a " + provider + " · " + model
-            alert.informativeText = "Se enviará este mensaje sin historial ni archivos adjuntos. Puede consumir cuota.\n\n" + text
-            alert.addButton(withTitle:"Cancelar")
-            alert.addButton(withTitle:"Enviar")
-            guard alert.runModal() == .alertSecondButtonReturn else {reply(["cancelled":true],nil);return}
         }
         let folder = selected
         queue.async {
             do {
-                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input)
+                let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input) { prompt in
+                    if self.smoke {
+                        if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
+                            print("OK · vista previa con historial")
+                        }
+                        return false
+                    }
+                    return DispatchQueue.main.sync {
+                        guard let args = input["operation"] as? Frame, let target = args["target"] as? Frame,
+                              let provider = target["provider"] as? String, let model = target["model"] as? String
+                              else { return false }
+                        let alert = NSAlert()
+                        alert.messageText = "Enviar a " + provider + " · " + model
+                        alert.informativeText = "Contenido que enviará Legion. Puede consumir cuota."
+                        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:480,height:240))
+                        scroll.hasVerticalScroller = true
+                        let text = NSTextView(frame:scroll.contentView.bounds)
+                        text.isEditable = false
+                        text.isVerticallyResizable = true
+                        text.autoresizingMask = [.width]
+                        text.textContainer?.widthTracksTextView = true
+                        text.string = prompt
+                        scroll.documentView = text
+                        alert.accessoryView = scroll
+                        alert.addButton(withTitle:"Cancelar")
+                        alert.addButton(withTitle:"Enviar")
+                        return alert.runModal() == .alertSecondButtonReturn
+                    }
+                }
                 DispatchQueue.main.async { reply(result,nil) }
             } catch {
                 DispatchQueue.main.async { reply(nil,error.localizedDescription) }
@@ -167,7 +194,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         return .terminateLater
     }
     func applicationWillTerminate(_ notification:Notification) {
-        if let fixture { try? FileManager.default.removeItem(at: fixture) }
+        if testRoot == nil, let fixture { try? FileManager.default.removeItem(at: fixture) }
     }
 }
 let app = NSApplication.shared

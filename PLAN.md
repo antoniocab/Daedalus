@@ -101,7 +101,14 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 - [x] [Construir y probar Daedalus.app](apps/desktop/README.md) con ventana nativa, barra lateral adaptable, selector de carpeta, pestañas aisladas y el icono C4.
 - [x] Comprobar el chat de Cabra con historial y borradores al reabrir el proyecto, lectura de texto y diferencias de Git en dos repositorios temporales. Mantener el host de Legion independiente y la confirmación de envíos externos.
-- [ ] Validar un proveedor real con consentimiento, enviar historial seleccionado, paginar documentos grandes y recuperar pestañas tras reiniciar.
+- [x] Validar un proveedor real desde Daedalus.app con confirmación nativa. En M3.1 (`2eac5b3`), OpenCode Go con `opencode-go/deepseek-v4.1-flash-fast` respondió `DAEDALUS 43` a una petición de sumar 17 y 26. Se envió un único mensaje desde un proyecto vacío, sin adjuntos ni historial. La interfaz mostró la respuesta y volvió a habilitar el selector.
+
+### M3.2 · Historial, documentos y recuperación del escritorio
+
+- [x] Seleccionar hasta 20 turnos completos del mismo hilo, con 16 KiB de contexto. Mostrar el envío exacto y verificar la confirmación en Legion. Sin selección por defecto.
+- [x] Leer respuestas paginadas de Legion y navegar por documentos UTF-8 de hasta 128 KiB. Comprobar una línea larga con caracteres multibyte en cinco páginas.
+- [x] Restaurar el orden de las pestañas, el proyecto activo y el hilo elegido al reiniciar. Recuperar los borradores desde Legion. Avisar si falta una carpeta o cambia de identidad. Ensayar tres arranques aislados con la [aplicación empaquetada](apps/desktop/README.md).
+
 - [ ] Completar edición y apertura externa, Git con escritura, terminal, comandos y objetivos, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
