@@ -144,3 +144,51 @@ El piloto D-024 tardó 119,92 segundos y recogió 467 muestras. Se denegaron las
 Los máximos observados del árbol fueron 423.248 KiB de RSS, 39,8 % de CPU, 13 procesos y 95 descriptores. Tras cien lecturas finales permanecían un proceso, 9 descriptores y 11.296 KiB de RSS. La base conservó sus 7.720 KiB. Son mediciones locales con simuladores, sin el coste de cargar modelos reales.
 
 **Decisiones.** Puede iniciarse M3. El motor local cumple los criterios técnicos del candidato para macOS arm64. Publicar una alpha requiere una decisión de distribución aparte. El ensayo no certifica proveedores reales, memoria física liberada por Ollama, automatización del escritorio ni otras plataformas.
+
+<a id="d-02424"></a>
+## D-024.24 · Aceptación final del motor local
+
+**Apto para integrar M3 en macOS arm64.** Legion `0.1.0-dev` en [9b3bf344f850458dd24f4c38b61119d23c3b894a](https://github.com/antoniocab/Daedalus/commit/9b3bf344f850458dd24f4c38b61119d23c3b894a). Los archivos versionados coincidían con el commit antes y después de las pruebas. [Procedimiento](README.md) con `LEGION_ROUNDS=50 bash piloto/d024/accept.sh` y perfiles temporales.
+
+**Entorno.** macOS 27.3.1 arm64, Rust y Cargo 1.100.1, Clippy 0.1.100, rustfmt 1.11.0, Git 2.54.0, Python 3.9.6, Node 26.13.0 y Gitleaks 8.30.1. Pasaron formato, compilación con Cargo.lock, Clippy con avisos como errores y compilación de distribución del host y la CLI. Gitleaks revisó 77 commits sin hallazgos.
+
+**344 pruebas superadas**, incluidas 107 de contrato, cero fallos y cero omisiones. Se incluyeron las pruebas marcadas como ignoradas.
+
+| Piloto | Resultado |
+|---|---|
+| D-014 | En automático, manual y asistido se acreditaron dos pruebas de Node, dos de Python y una de Rust. El ciclo mixto llegó a revisión en una copia temporal. |
+| D-015 | Restauración cifrada e idempotente, rechazo de clave errónea, recuperación de Git, aislamiento y renovación de aprobaciones. |
+| D-016 | Medianas de 9,64 ms para 3 relaciones (378 bytes) y 30,54 ms para 12 (1.669 bytes). |
+| D-024 | 20.000 hechos sintéticos, 50 rondas y 100 objetivos en 117,62 s. Cuatro ejecutores simulados concurrentes por ronda. |
+
+### Decisiones y recursos
+
+En las primeras 49 rondas se aplicó A y se rechazó B. En la última se canceló A, se comprobó la salida de sus dos ejecutores mientras B seguía en marcha y se aplicó B. Las 100 solicitudes duplicadas devolvieron su objetivo original. Cada aplicación produjo un único evento y se denegaron los 50 intentos de repetirla. Los proyectos rechazados o cancelados conservaron sus archivos originales.
+
+| Medición | RSS (KiB) | Procesos | Descriptores | SQLite (KiB) |
+|---|---:|---:|---:|---:|
+| Reposo inicial | 6.736 | 1 | 9 | 6.936 |
+| Tras 50 rondas | 11.504 | 1 | 9 | 7.856 |
+| Tras 100 lecturas adicionales | 11.504 | 1 | 9 | 7.856 |
+
+En 458 muestras, los máximos observados del árbol fueron 331.424 KiB de RSS, 41,2 % de CPU, 13 procesos y 89 descriptores. Las lecturas finales mantuvieron el tamaño de SQLite y la RSS. SQLite superó las comprobaciones de integridad y claves foráneas. El host dejó cero bytes en stderr y ningún proceso observado seguía vivo tras el cierre.
+
+### Regresiones y cliente del protocolo
+
+El [contrato de dos proyectos](../../tests/contracts/session/dynamic.rs) abrió ambos repositorios, usó terminales, editó un archivo y confirmó cambios de Git con permisos por proyecto. Tras desconectar y renovar el controlador se recuperó el mismo host sin permisos activos. El cliente comprobó las acciones disponibles en revisión y rechazó la propuesta. Se denegó repetir la decisión y el archivo original permaneció intacto. En el piloto de 50 rondas, la CLI consultó las propuestas con `cycle show` antes de decidir.
+
+| Entrega | Comprobación superada |
+|---|---|
+| D-024.15 | Sustituir la carpeta impide heredar su historial. |
+| D-024.16 | Rotar el controlador invalida la conexión anterior y sus permisos. |
+| D-024.17 | Cada pausa ofrece sus acciones y solo las esperas programadas muestran fecha. |
+| D-024.18 | Se comprueba de nuevo la memoria antes de planificar al reanudar por cuota. |
+| D-024.19 | La paginación conserva el consentimiento exacto de adjuntos y permite seguir tras rechazar un archivo excesivo. |
+| D-024.20 | Un recibo dañado no bloquea el segundo proyecto. El cierre reintenta solo la persistencia tras salir el proceso. |
+| D-024.21 | Un borrador sobrevive al reinicio y rechaza escrituras tardías. Un fallo de refresco conserva el cambio de instancia confirmado. |
+| D-024.22 | Se descuentan omisiones y fallos esperados. rustfmt respeta la edición de cada paquete. |
+| D-024.23 | Cierre y copia en frío tras cancelar la última espera, temporales concurrentes, bloqueo de Git, cursores futuros y bifurcación de 30.000 eventos. |
+
+Como comprobación adicional, `sh apps/macos/Diagnostic/build.sh` verificó la firma local y `python3 piloto/aceptacion_d017.py` comprobó dos proyectos, recuperación tras caída, cierre y reconexión del cliente Swift de diagnóstico. El cliente recuperó PID y cursor sin heredar permisos.
+
+**Límites.** Los proveedores fueron simulados. Este ensayo no acredita cuotas o respuestas de servicios reales, liberación física de RAM por Ollama, Computer Use real, la interfaz completa ni Windows o Linux. El catálogo compartido puede retrasar consultas durante bifurcaciones grandes. La estabilidad observada se limita a este ensayo. La decisión de etiquetar y distribuir `0.1.0-alpha.1` queda pendiente.

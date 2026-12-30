@@ -16,7 +16,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 Legion already supports persistent chat in the terminal. The desktop app is planned. [Roadmap in Spanish](PLAN.md)
 
-The [D-024.14 acceptance run](piloto/d024/RESULTADOS.md#d-02414) passed 295 tests and 50 rounds on macOS arm64 with simulated providers. The [integration plan](PLAN.md#revision-cruzada) lists the remaining checks before the desktop client relies on the protocol. An alpha release is still pending.
+Legion passed [D-024.24](piloto/d024/RESULTADOS.md#d-02424) on macOS arm64 with 344 tests and 50 rounds across two projects using simulated providers. The [desktop integration phase](PLAN.md#revision-cruzada) can begin. The engine is still at `0.1.0-dev` and the alpha release is pending.
 
 ### One interface across three desktops
 

@@ -16,7 +16,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 El chat persistente de Legion ya funciona desde la terminal. La aplicación de escritorio está en el [plan de desarrollo](PLAN.md).
 
-La [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) superó 295 pruebas y 50 rondas en macOS arm64 con proveedores simulados. El [plan de integración](PLAN.md#revision-cruzada) recoge las comprobaciones pendientes antes de conectar la interfaz al protocolo. La publicación de la alpha sigue pendiente.
+Legion superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64 con 344 pruebas y 50 rondas en dos proyectos con proveedores simulados. Puede comenzar la [integración del escritorio](PLAN.md#revision-cruzada). El motor sigue en `0.1.0-dev` y la publicación de la alpha está pendiente.
 
 ### Una interfaz para tres sistemas
 

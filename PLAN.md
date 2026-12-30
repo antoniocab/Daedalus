@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 36 · Aceptación local del motor y paso a M3**\
+**Revisión 37 · Aceptación local del motor y paso a M3**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion 0.1.0-dev superó la [aceptación D-024.14](piloto/d024/RESULTADOS.md#d-02414) en macOS arm64. La [revisión cruzada](#revision-cruzada) abre D-024.15 a D-024.24. M3 puede avanzar con datos simulados mientras se valida el contrato del motor. La alpha sigue pendiente. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion `0.1.0-dev` superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64. M3 puede integrar el protocolo local. La alpha sigue pendiente. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -813,7 +813,7 @@ Esta aceptación corresponde al candidato de D-024.14 en macOS arm64 con proveed
 <a id="revision-cruzada"></a>
 ### Revisión cruzada · Condiciones para integrar M3
 
-El diseño de la ventana, las pestañas y la accesibilidad pueden avanzar con datos simulados. Antes de fijar el protocolo que usará el escritorio hay que resolver los P0 de D-024.15 a D-024.18 y el consentimiento de chat de D-024.19. Los demás cambios pueden avanzar en paralelo con la interfaz. Completar recuperación e instancias antes de trabajar con datos reales. Cada corrección debe tener una prueba reproducible y una condición de cierre observable.
+Las correcciones de D-024.15 a D-024.23 superaron la aceptación local. M3 puede conectar la interfaz unificada al host mediante el protocolo. Mantener el aislamiento de proyectos, renovar los permisos al reconectar y solicitar consentimiento para los adjuntos. Conservar pruebas de regresión para cada cambio.
 
 #### D-024.15 · Identidad y aislamiento de proyectos · P0
 
@@ -917,8 +917,10 @@ Solo las respuestas `completed` entran en el historial del siguiente turno. `tru
 
 #### D-024.24 · Aceptación final del candidato corregido
 
-- [ ] Registrar el SHA exacto y los resultados de formato, compilación bloqueada, Clippy sin avisos, pruebas incluidas las ignoradas, Gitleaks y los cuatro pilotos. Ejecutar `LEGION_ROUNDS=50 bash piloto/d024/accept.sh` en macOS arm64 con proveedores simulados y perfiles desechables.
-- [ ] Recorrer dos proyectos con el cliente del protocolo, desde la apertura hasta la reconexión, revisión y cierre. Verificar las regresiones de D-024.15 a D-024.23 y documentar los límites restantes antes de proponer `0.1.0-alpha.1`. La aceptación es local. GitHub Actions y otra auditoría general quedan como opciones.
+- [x] Registrar el SHA exacto y los resultados de formato, compilación bloqueada, Clippy sin avisos, pruebas incluidas las ignoradas, Gitleaks y los cuatro pilotos. Ejecutar `LEGION_ROUNDS=50 bash piloto/d024/accept.sh` en macOS arm64 con proveedores simulados y perfiles desechables.
+- [x] Recorrer dos proyectos con el cliente del protocolo, desde la apertura hasta la reconexión, revisión y cierre. Verificar las regresiones de D-024.15 a D-024.23 y documentar los límites restantes antes de proponer `0.1.0-alpha.1`. La aceptación es local. GitHub Actions y otra auditoría general quedan como opciones.
+
+**[Resultado de la aceptación](piloto/d024/RESULTADOS.md#d-02424).** Candidato `9b3bf344f850458dd24f4c38b61119d23c3b894a` aprobado para integrar M3 en macOS arm64. Pasaron 344 pruebas, 107 de contrato, y los cuatro pilotos. En 50 rondas se aplicaron 50 propuestas una sola vez, se rechazaron 49 y se canceló una. El cliente Swift recuperó el cursor sin heredar permisos. Se propone evaluar la publicación de `0.1.0-alpha.1` por separado.
 
 **Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
