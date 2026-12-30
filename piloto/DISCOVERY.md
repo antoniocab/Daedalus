@@ -11,7 +11,7 @@ $bin --project piloto/d014 discover --file backend/src/total.py
 python3 piloto/aceptacion_d014.py "$bin"
 ```
 
-El ensayo de aceptación usa ejecutables de agentes simulados y verificadores reales. Trabaja en copias temporales. Introduce errores en dos lenguajes y comprueba el rechazo de pruebas vacías. También verifica la llegada a revisión humana sin modificar las fuentes de partida.
+El ensayo de aceptación usa ejecutables de agentes simulados y verificadores reales. Trabaja en copias temporales. Introduce errores en Python, JavaScript y Rust. Comprueba el rechazo de suites vacías y de una suite con una omisión y un fallo esperado. En el ciclo final, el paquete Rust hereda la edición 2021 del workspace. El revisor simulado exige los recuentos de los tres componentes y el parche queda pendiente de aprobación sin modificar las fuentes de partida.
 
 El modo manual comprueba primero si el comando está permitido. Un nombre inventado produce `Comando no permitido`. Solo después se comprueba la instalación de un ejecutable autorizado. Si falta, se obtiene `Herramienta ausente · <nombre>`. El piloto usa `discover` para elegir una herramienta opcional ausente sin ejecutarla y confirma el diagnóstico con `verify`. Si todas las candidatas están instaladas, el piloto avisa de que falta esa condición de prueba.
 
@@ -25,6 +25,33 @@ Para consultar realmente a OpenCode Go se necesita una sesión activa y cuota.
 
 ```sh
 ./target/release/legion --project piloto/d014 verify --verification assisted --advisor opencode-go/deepseek-v4.1-flash-fast
+```
+
+<a id="evidencia"></a>
+## D-024.22 · Cómo leer la evidencia
+
+En cada componente, `discover` devuelve `commands` con los argumentos locales y `checks` con la clasificación en el mismo orden. La primera posición corresponde al comando `#1`. Revisa `warnings` para conocer las limitaciones de alcance y `problems` para saber qué impide ejecutar el plan.
+
+| Valor de `checks` | Cómo lo interpreta Legion |
+|---|---|
+| `cargo_test`, `unittest`, `pytest`, `node_test`, `go_test` | El comando debe terminar bien y producir un resumen con al menos una prueba superada. |
+| `auxiliary` | Comprobación de compilación, formato, sintaxis o análisis. Debe terminar bien y aporta cero pruebas al recuento. |
+| `unknown` | El verificador desconoce el alcance del comando para ese componente. En modo manual emite un aviso. Si se ejecuta, su fallo detiene la verificación y su éxito aporta cero pruebas. |
+
+Por ejemplo, en el plan manual de `node:frontend`, `#1 node · auxiliar, #2 node=2` indica que el primer comando comprobó la sintaxis y el segundo superó dos pruebas. Los números de comando vuelven a empezar en cada componente. El resumen que recibe el revisor incluye índices, herramientas y recuentos. Los argumentos completos quedan en el plan local. El total suma ejecuciones y puede incluir la misma prueba en dos comandos. Tampoco garantiza que se hayan ejercitado todas las líneas modificadas.
+
+El modo manual exige al menos un comando de pruebas reconocido por componente antes de ejecutar el plan. Si un comando propio envuelve las pruebas en un script genérico, declara también una invocación directa del verificador. Los modos automático y asistido mantienen las pruebas obligatorias.
+
+Para `unittest`, Legion resta del total de `Ran` las omisiones y los fallos esperados del resumen final. Por ejemplo, cuatro pruebas con una omitida y un fallo esperado acreditan dos éxitos. Si no queda ninguna o el resumen es ambiguo, el componente queda sin verificar.
+
+### Edición de Rust
+
+Antes de editar, el ciclo obtiene la edición efectiva de cada paquete con `cargo metadata --format-version 1 --offline --locked --no-deps` en la copia aislada. Respeta `edition.workspace = true` y las ediciones explícitas de otros miembros. Para cada archivo modificado, `rustfmt` recibe la edición del paquete que lo contiene. Si Legion no puede resolver el paquete de una fuente Rust editable, detiene el ciclo antes de pedir la implementación.
+
+Para repetir la prueba con un paquete que hereda Rust 2021 y otro que declara 2024, ejecuta desde la raíz en macOS.
+
+```sh
+cargo test --locked -p legion-runtime --lib -- --ignored rustfmt_uses_the_package_edition_across_labs
 ```
 
 ## Componentes y alcance

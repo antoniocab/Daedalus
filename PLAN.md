@@ -897,8 +897,12 @@ Solo las respuestas `completed` entran en el historial del siguiente turno. `tru
 
 #### D-024.22 · Project Discovery y compatibilidad · P1
 
-- [ ] Distinguir fallos esperados de pruebas efectivamente superadas en `unittest`. Mostrar por componente qué comandos aportan verificación y advertir si un comando manual tiene alcance desconocido.
-- [ ] Probar un proyecto mixto y un workspace en el que `rustfmt` deba respetar la edición heredada del paquete.
+- [x] Distinguir fallos esperados de pruebas efectivamente superadas en `unittest`. Mostrar por componente qué comandos aportan verificación y advertir si un comando manual tiene alcance desconocido.
+- [x] Probar un proyecto mixto y un workspace en el que `rustfmt` deba respetar la edición heredada del paquete.
+
+**[Evidencia por componente](piloto/DISCOVERY.md#evidencia).** El plan clasifica cada comando. El resultado identifica qué comando aportó cada recuento y cuáles fueron auxiliares o de alcance desconocido. Un plan manual sin pruebas reconocibles en un componente se bloquea antes de ejecutar los comandos. `unittest` descuenta omisiones y fallos esperados. El ciclo consulta la edición efectiva del paquete con los metadatos de Cargo y la reutiliza al formatear en otra copia temporal.
+
+**Validación local.** En macOS arm64 pasaron 337 pruebas, incluidas 103 de contrato. El piloto mixto acreditó dos pruebas de Node, dos de Python y una de Rust en los tres modos. Una omisión y un fallo esperado juntos dejaron de producir un falso positivo. El ciclo con agentes simulados corrigió los tres lenguajes y llegó a aprobación pendiente. Una prueba independiente formateó y verificó dos paquetes del mismo workspace, uno con edición 2021 heredada y otro con 2024 explícita.
 
 #### D-024.23 · Mantenimiento, copias, Git y estabilidad prolongada · P2
 

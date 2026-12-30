@@ -1,6 +1,7 @@
 mod check;
 mod codex;
 pub mod discovery;
+mod evidence;
 mod files;
 mod goal;
 mod split;
@@ -97,6 +98,7 @@ struct AgentCycle<'a> {
     task: &'a str,
     memories: Vec<legion::Fact>,
     checks: discovery::Plan,
+    editions: check::Editions,
     base: Sources,
     editable: Sources,
     context: Sources,
@@ -244,7 +246,7 @@ impl Engine for AgentCycle<'_> {
     fn check(&mut self, edits: &[Edit]) -> Result<Checked> {
         let mut after = files::edit(&self.editable, edits)?;
         let lab = check::Lab::new(&self.base)?;
-        lab.format(&mut after, &self.editable)?;
+        lab.format(&mut after, &self.editable, &self.editions)?;
         let diff = files::diff(&self.editable, &after)?;
         let evidence = lab.verify(&self.checks)?;
         Ok(Checked { diff, evidence })
@@ -476,7 +478,10 @@ pub fn prepare<'a>(
                     .collect::<Vec<_>>()
                     .join(", ")
             ))?;
-            check::Lab::new(&base)?.preflight(&checks)?;
+            let editions = check::Lab::new(&base)?.preflight(&checks)?;
+            for path in editable.keys().filter(|p| p.ends_with(".rs")) {
+                editions.for_file(path)?;
+            }
             let mut edges = if let Some(model) = &job.coordinator_model {
                 log(&format!(
                     "Plan solicitado · {model} → {selected} · {}",
@@ -530,6 +535,7 @@ pub fn prepare<'a>(
                 api,
                 memories,
                 checks,
+                editions,
                 worker: &selected,
                 reviewer,
                 brain,

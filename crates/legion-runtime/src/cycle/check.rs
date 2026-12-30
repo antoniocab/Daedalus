@@ -1,7 +1,8 @@
-use super::discovery::Plan;
 use super::files::{self, Sources};
+use super::{discovery::Plan, evidence::Check};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
+    collections::BTreeMap,
     env, fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -13,6 +14,41 @@ fn excerpt(out: &str) -> String {
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .take(3500)
         .collect()
+}
+
+/// Only paths relative to the snapshot survive the preflight lab.
+#[derive(Default)]
+pub(super) struct Editions(BTreeMap<PathBuf, String>);
+
+impl Editions {
+    fn extend(&mut self, root: &Path, metadata: &str) -> Result<()> {
+        #[derive(serde::Deserialize)]
+        struct Metadata {
+            packages: Vec<Package>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Package {
+            manifest_path: PathBuf,
+            edition: String,
+        }
+        for pkg in serde_json::from_str::<Metadata>(metadata)?.packages {
+            let path = pkg
+                .manifest_path
+                .strip_prefix(root)
+                .context("Paquete fuera del laboratorio")?;
+            let dir = path.parent().context("Ruta de paquete inválida")?;
+            self.0.insert(dir.to_owned(), pkg.edition);
+        }
+        Ok(())
+    }
+
+    pub(super) fn for_file(&self, path: &str) -> Result<&str> {
+        Path::new(path)
+            .ancestors()
+            .skip(1)
+            .find_map(|dir| self.0.get(dir).map(String::as_str))
+            .with_context(|| format!("Sin edición de Cargo para {path}"))
+    }
 }
 
 pub struct Lab {
@@ -103,11 +139,13 @@ impl Lab {
             file.rewind()?;
             let mut buf = Vec::new();
             file.take(512 * 1024).read_to_end(&mut buf)?;
-            Ok(String::from_utf8_lossy(&buf).replace(&self.src.to_string_lossy()[..], "."))
+            Ok(String::from_utf8_lossy(&buf).into_owned())
         };
-        let out = read(&mut stdout)?;
-        let err = read(&mut stderr)?;
+        let raw = read(&mut stdout)?;
+        let source = self.src.to_string_lossy();
+        let err = read(&mut stderr)?.replace(source.as_ref(), ".");
         if !status.success() {
+            let out = raw.replace(source.as_ref(), ".");
             let detail = excerpt(&format!("{err}\n{out}"));
             bail!("{tool} {} ({status}) · {detail}", args.join(" "))
         }
@@ -116,36 +154,47 @@ impl Lab {
             stderr.metadata()?.len() <= 512 * 1024,
             "Salida de error excesiva"
         );
-        if tool == "rustfmt" {
-            Ok(out)
+        if tool == "rustfmt" || (tool == "cargo" && args.first() == Some(&"metadata")) {
+            Ok(raw)
         } else {
+            let out = raw.replace(source.as_ref(), ".");
             Ok(format!("{out}\n{err}"))
         }
     }
 
-    pub fn preflight(&self, plan: &Plan) -> Result<()> {
+    pub(super) fn preflight(&self, plan: &Plan) -> Result<Editions> {
+        let mut editions = Editions::default();
         for c in plan {
             if c.kind == "rust" && c.commands.iter().any(|a| a[0] == "cargo") {
-                self.exec(
-                    &c.dir,
-                    "cargo",
-                    &[
-                        "metadata",
-                        "--format-version",
-                        "1",
-                        "--offline",
-                        "--locked",
-                        "--no-deps",
-                    ],
-                    "",
-                )
-                .context("No se pudo iniciar Cargo aislado")?;
+                let metadata = self
+                    .exec(
+                        &c.dir,
+                        "cargo",
+                        &[
+                            "metadata",
+                            "--format-version",
+                            "1",
+                            "--offline",
+                            "--locked",
+                            "--no-deps",
+                        ],
+                        "",
+                    )
+                    .context("No se pudo iniciar Cargo aislado")?;
+                editions
+                    .extend(&self.src, &metadata)
+                    .with_context(|| format!("Metadatos de Cargo inválidos en {}", c.id))?;
             }
         }
-        Ok(())
+        Ok(editions)
     }
 
-    pub fn format(&self, files: &mut Sources, original: &Sources) -> Result<()> {
+    pub(super) fn format(
+        &self,
+        files: &mut Sources,
+        original: &Sources,
+        editions: &Editions,
+    ) -> Result<()> {
         for (path, text) in files {
             if original[path] != *text {
                 if path.ends_with(".rs") {
@@ -154,7 +203,7 @@ impl Lab {
                         "rustfmt",
                         &[
                             "--edition",
-                            "2024",
+                            editions.for_file(path)?,
                             "--emit",
                             "stdout",
                             "--config",
@@ -172,20 +221,31 @@ impl Lab {
         let mut evidence = vec![];
         for c in plan {
             let mut passed = 0usize;
-            for cmd in &c.commands {
+            let mut details = Vec::new();
+            for (idx, cmd) in c.commands.iter().enumerate() {
+                let step = idx + 1;
+                let check = *c
+                    .checks
+                    .get(idx)
+                    .context("Falta la clasificación del comando")?;
                 let args: Vec<_> = cmd[1..].iter().map(String::as_str).collect();
                 let out = self
                     .exec(&c.dir, &cmd[0], &args, "")
-                    .with_context(|| format!("Componente {}", c.id))?;
-                if let Some(n) = count(&cmd[0], &args, &out) {
+                    .with_context(|| format!("Componente {} · comando #{step}", c.id))?;
+                if let Some(n) = check.count(&out) {
                     ensure!(
                         n > 0,
-                        "{} · Sin pruebas superadas o resumen no reconocido",
+                        "{} · comando #{step} · Sin pruebas superadas o resumen no reconocido",
                         c.id
                     );
                     passed = passed
                         .checked_add(n)
                         .context("Recuento de pruebas inválido")?;
+                    details.push(format!("#{step} {}={n}", cmd[0]));
+                } else if check == Check::Unknown {
+                    details.push(format!("#{step} {} · alcance desconocido", cmd[0]));
+                } else {
+                    details.push(format!("#{step} {} · auxiliar", cmd[0]));
                 }
             }
             ensure!(passed > 0, "{} · Sin pruebas verificables", c.id);
@@ -200,9 +260,10 @@ impl Lab {
                 "comandos correctos"
             };
             evidence.push(format!(
-                "{} · {passed} {tests} · {} {actions}",
+                "{} · {passed} {tests} · {} {actions} · {}",
                 c.id,
-                c.commands.len()
+                c.commands.len(),
+                details.join(", ")
             ));
         }
         Ok(evidence.join("\n"))
@@ -228,68 +289,6 @@ pub(super) fn available(tool: &str) -> bool {
     })
 }
 const PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
-fn count(tool: &str, args: &[&str], out: &str) -> Option<usize> {
-    let number = |s: &str| s.split_whitespace().next()?.parse::<usize>().ok();
-    let test = args.contains(&"test");
-    Some(match tool {
-        "cargo" if test => out
-            .lines()
-            .filter_map(|s| number(s.strip_prefix("test result: ok. ")?))
-            .sum(),
-        "python3" if args.contains(&"unittest") => {
-            let ran = out
-                .lines()
-                .find_map(|s| number(s.strip_prefix("Ran ")?))
-                .unwrap_or(0);
-            let skipped = out
-                .split_once("skipped=")
-                .and_then(|(_, v)| v.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
-                .unwrap_or(0);
-            if out.lines().any(|s| s == "OK" || s.starts_with("OK (")) {
-                ran.saturating_sub(skipped)
-            } else {
-                0
-            }
-        }
-        "pytest" | "python3" if tool == "pytest" || args.contains(&"pytest") => out
-            .lines()
-            .rev()
-            .find_map(|l| {
-                l.split_once(" passed")
-                    .and_then(|(p, _)| p.split_whitespace().last()?.parse().ok())
-            })
-            .unwrap_or(0),
-        "go" if test => out.lines().filter(|s| s.starts_with("--- PASS:")).count(),
-        "node" if args.contains(&"--test") => node_count(out),
-        "npm" if test => node_count(out),
-        _ => return None,
-    })
-}
-fn node_count(out: &str) -> usize {
-    out.lines()
-        .rev()
-        .find_map(|s| {
-            let s = s.trim();
-            if let Some(n) = s
-                .strip_prefix("# pass ")
-                .or_else(|| s.strip_prefix("ℹ pass "))
-            {
-                return n.trim().parse().ok();
-            }
-            if s.starts_with("Tests:") || s.starts_with("Tests ") {
-                return s
-                    .split_once(" passed")?
-                    .0
-                    .split_whitespace()
-                    .last()?
-                    .parse()
-                    .ok();
-            }
-            None
-        })
-        .unwrap_or(0)
-}
-
 #[test]
 #[cfg(target_os = "macos")]
 #[ignore = "ejecuta Cargo en una copia de Daedalus dentro del sandbox de macOS"]
@@ -313,23 +312,71 @@ fn rust_workspace_with_cached_dependencies() {
 }
 
 #[test]
-fn rejects_empty_skipped_and_ambiguous_test_summaries() {
-    assert_eq!(
-        count("node", &["--test"], "# tests 2\n# pass 0\n# skipped 2"),
-        Some(0)
-    );
-    assert_eq!(
-        count(
-            "python3",
-            &["unittest"],
-            "Ran 3 tests in 0s\nOK (skipped=3)"
+#[cfg(target_os = "macos")]
+#[ignore = "Cargo and rustfmt in disposable macOS labs"]
+fn rustfmt_uses_the_package_edition_across_labs() -> Result<()> {
+    let base = Sources::from([
+        (
+            "Cargo.toml".into(),
+            r#"[workspace]
+members = ["old","new"]
+resolver = "2"
+[workspace.package]
+edition = "2021"
+"#
+            .into(),
         ),
-        Some(0)
-    );
-    assert_eq!(
-        count("cargo", &["test"], "test result: ok. 0 passed; 1 ignored"),
-        Some(0)
-    );
-    assert_eq!(count("go", &["test"], "? project [no test files]"), Some(0));
-    assert_eq!(count("npm", &["test"], "done"), Some(0));
+        (
+            "Cargo.lock".into(),
+            r#"version = 4
+[[package]]
+name = "old"
+version = "0.1.0"
+[[package]]
+name = "new"
+version = "0.1.0"
+"#
+            .into(),
+        ),
+        (
+            "old/Cargo.toml".into(),
+            r#"[package]
+name = "old"
+version = "0.1.0"
+edition.workspace = true
+"#
+            .into(),
+        ),
+        (
+            "new/Cargo.toml".into(),
+            r#"[package]
+name = "new"
+version = "0.1.0"
+edition = "2024"
+"#
+            .into(),
+        ),
+        ("old/src/lib.rs".into(), String::new()),
+        ("new/src/lib.rs".into(), String::new()),
+    ]);
+    let plan = super::discovery::plan(&base, &[], &Default::default(), None)?;
+    let editions = Lab::new(&base)?.preflight(&plan)?;
+    assert_eq!(editions.for_file("old/src/lib.rs")?, "2021");
+    assert_eq!(editions.for_file("new/src/lib.rs")?, "2024");
+    assert!(editions.for_file("other/src/lib.rs").is_err());
+    let lab = Lab::new(&base)?;
+    let mut edits = Sources::from([
+        (
+            "old/src/lib.rs".into(),
+            "pub fn gen()->u32{1} #[test] fn check(){assert_eq!(gen(),1);}".into(),
+        ),
+        (
+            "new/src/lib.rs".into(),
+            "pub fn value()->u32{2} #[test] fn check(){assert_eq!(value(),2);}".into(),
+        ),
+    ]);
+    lab.format(&mut edits, &base, &editions)?;
+    assert!(edits["old/src/lib.rs"].contains("fn gen() -> u32"));
+    assert!(lab.verify(&plan)?.contains("2 pruebas superadas"));
+    Ok(())
 }

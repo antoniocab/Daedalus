@@ -1,5 +1,6 @@
 use super::{
     check::Lab,
+    evidence::Check,
     files::{self, Sources},
 };
 use crate::inference::OpenCode;
@@ -60,6 +61,8 @@ pub struct Component {
     pub(super) dir: String,
     pub(super) kind: String,
     pub(super) commands: Vec<Vec<String>>,
+    pub(super) checks: Vec<Check>,
+    warnings: Vec<String>,
     problems: Vec<String>,
 }
 pub type Plan = Vec<Component>;
@@ -179,6 +182,8 @@ pub fn plan(
                 dir: dir.into(),
                 kind: lang.into(),
                 commands: vec![],
+                checks: vec![],
+                warnings: vec![],
                 problems: vec![],
             },
         );
@@ -292,6 +297,27 @@ pub fn plan(
             .context("Falta --advisor proveedor/modelo de OpenCode")?;
         advise(&mut plan, base, |prompt| model.ask(prompt))?;
     }
+    for c in &mut plan {
+        for (i, cmd) in c.commands.iter().enumerate() {
+            let check = Check::identify(&c.kind, cmd);
+            c.checks.push(check);
+            if opt.verification == Method::Manual && check == Check::Unknown {
+                c.warnings.push(format!(
+                    "Comando #{} · {} · alcance desconocido. No acredita pruebas.",
+                    i + 1,
+                    cmd[0]
+                ));
+            }
+        }
+        if opt.verification == Method::Manual
+            && c.checks
+                .iter()
+                .all(|k| matches!(k, Check::Auxiliary | Check::Unknown))
+        {
+            c.problems
+                .push("Sin pruebas verificables en los comandos manuales".into());
+        }
+    }
     Ok(plan)
 }
 
@@ -317,7 +343,7 @@ fn advise(plan: &mut Plan, base: &Sources, ask: impl FnOnce(&str) -> Result<Stri
                     ),
                 ]
             }
-            "go" => argv("go test -count=1 -shuffle=on ./..."),
+            "go" => argv("go test -count=1 -v -shuffle=on ./..."),
             _ => continue,
         };
         if super::check::available(&extra[0]) {
@@ -436,6 +462,36 @@ mod tests {
             assert_eq!(new.commands.len(), old.commands.len() + 1);
         }
     }
+    #[test]
+    fn manual_commands_are_classified_within_their_component() {
+        let mut base = sample();
+        let options = Options {
+            verification: Method::Manual,
+            advisor: None,
+        };
+        base.insert(".daedalus/legion.json".into(),serde_json::json!({"verification":{
+            "python:backend":{"commands":[["python3","-B","-m","unittest","discover"],["python3","other.py","unittest"],["node","--test"]]},
+            "node:client":{"commands":[["node","--check","src/index.js"],["node","--test"]]},
+            "rust:core":{"commands":[["cargo","build","--bin","test"],["cargo","test","--workspace"]]}
+        }}).to_string());
+        let plan = plan(&base, &[], &options, None).unwrap();
+        let by_id = |id: &str| plan.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(
+            by_id("python:backend").checks,
+            [Check::Unittest, Check::Unknown, Check::Unknown]
+        );
+        assert_eq!(by_id("python:backend").warnings.len(), 2);
+        assert!(by_id("python:backend").warnings[0].contains("#2"));
+        assert_eq!(
+            by_id("node:client").checks,
+            [Check::Auxiliary, Check::NodeTest]
+        );
+        assert_eq!(
+            by_id("rust:core").checks,
+            [Check::Auxiliary, Check::CargoTest]
+        );
+    }
+
     #[test]
     fn unidentified_and_missing_tools_do_not_pass() {
         let mut base = sample();
