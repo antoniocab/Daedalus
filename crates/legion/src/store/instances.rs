@@ -324,7 +324,7 @@ mod profile_tests {
             assert_eq!(s.list()?[0].objective, "legacy");
             assert_eq!(
                 s.db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?,
-                11
+                12
             );
             assert!(!s.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
             if full {

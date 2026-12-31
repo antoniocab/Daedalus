@@ -26,7 +26,25 @@ fn select(store: &mut Store, project: Uuid) -> Result<()> {
     Ok(())
 }
 
+pub(super) type ChatWorkers = Arc<std::sync::Mutex<std::collections::HashSet<(Uuid, Uuid, Uuid)>>>;
+struct Running(ChatWorkers, (Uuid, Uuid, Uuid));
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.1);
+    }
+}
 impl Workspace {
+    pub(super) fn chat_busy(&self, project: Uuid, thread: Uuid) -> Result<bool> {
+        Ok(self
+            .chat_workers
+            .lock()
+            .map_err(|_| E::StorageError)?
+            .iter()
+            .any(|&(p, t, _)| p == project && t == thread))
+    }
     pub fn chat(self: &Arc<Self>, project: Uuid, mut op: ChatOp) -> Reply {
         // Resolve before both the disclosure preview and the actual dispatch.
         if let ChatOp::SendProvider { target, text, .. } = &mut op
@@ -151,6 +169,12 @@ impl Workspace {
                 archived: desired, ..
             } => {
                 ensure!(!store.responding(thread)?, E::InvalidTransition);
+                if desired {
+                    ensure!(
+                        !self.chat_busy(project, thread)? && !store.thread_has_live_goal(thread)?,
+                        E::InvalidTransition
+                    );
+                }
                 if archived != desired {
                     store.chat_append(
                         thread,
@@ -341,10 +365,16 @@ impl Workspace {
                 ensure!(serde_json::to_vec(&user)?.len() <= 12288, E::InvalidRequest);
                 let permit = self.workers.worker(project)?;
                 store.chat_append(thread, &user)?;
+                let running = Running(self.chat_workers.clone(), (project, thread, key));
+                self.chat_workers
+                    .lock()
+                    .map_err(|_| E::StorageError)?
+                    .insert(running.1);
                 let host = Arc::clone(self);
                 if std::thread::Builder::new()
                     .spawn(move || {
                         let _permit = permit;
+                        let _running = running;
                         let result = match input {
                             Some(input) => host.external_answer(project, thread, key, &input),
                             None => host.local_answer(project, thread, key, &answer),

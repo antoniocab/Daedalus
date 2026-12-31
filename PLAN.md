@@ -182,12 +182,14 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 #### M3.9.4 · Archivar, recuperar y borrar conversaciones
 
-- [ ] Ofrecer **Archivar** y **Borrar** por conversación. Archivar oculta el hilo de recientes sin perder mensajes, borradores, adjuntos ni enlaces al grafo. Permitir abrirlo y restaurarlo desde **Archivadas** en el mismo proyecto.
-- [ ] Antes de borrar, identificar el hilo y mostrar qué se eliminará. Si hay una ejecución activa, permitir volver al hilo o detenerla y esperar su cierre antes de borrar. Cancelar la revisión deja todo intacto.
-- [ ] En **Conservar en el grafo**, listar las decisiones vinculadas con su estado y una casilla por decisión. Preseleccionar las confirmadas y dejar sin marcar las sugerencias pendientes. Permitir conservar todas, algunas o ninguna de las decisiones exclusivas del hilo. Identificar las compartidas y mantener sus otras fuentes.
-- [ ] Tras confirmar, eliminar mensajes, borradores, adjuntos exclusivos y vínculos al hilo. Eliminar los recuerdos exclusivos descartados y sus entradas de búsqueda. Conservar únicamente el resumen, la justificación y las evidencias independientes autorizadas de las decisiones elegidas. Evitar copias del texto borrado y enlaces rotos. Mantener archivos del proyecto, commits y recursos compartidos.
-- [ ] Desde **Memoria del proyecto**, consultar, corregir, fijar, excluir del próximo envío o eliminar recuerdos. Conservar una decisión no autoriza a enviarla automáticamente a un proveedor.
-- [ ] Ejecutar las operaciones en Legion mediante el protocolo, aisladas por proyecto. Hacer atómicos los cambios de historial y grafo, con limpieza recuperable de adjuntos exclusivos. Explicar el alcance del borrado local y el tratamiento de copias de seguridad previas.
+- [x] Ofrecer **Archivar** y **Borrar** por conversación. Archivar oculta el hilo de recientes sin perder mensajes, borradores, adjuntos ni enlaces al grafo. Permitir abrirlo y restaurarlo desde **Archivadas** en el mismo proyecto.
+- [x] Antes de borrar, identificar el hilo y mostrar qué se eliminará. Si hay una ejecución activa, permitir volver al hilo o detenerla y esperar su cierre antes de borrar. Cancelar la revisión deja todo intacto.
+- [x] En **Conservar en el grafo**, listar las decisiones vinculadas con su estado y una casilla por decisión. Preseleccionar las confirmadas y dejar sin marcar las sugerencias pendientes. Permitir conservar todas, algunas o ninguna de las decisiones exclusivas del hilo. Identificar las compartidas y mantener sus otras fuentes.
+- [x] Tras confirmar, eliminar mensajes, borradores, adjuntos exclusivos y vínculos al hilo. Eliminar los recuerdos exclusivos descartados y sus entradas de búsqueda. Conservar únicamente el resumen, la justificación y las evidencias independientes autorizadas de las decisiones elegidas. Evitar copias del texto borrado y enlaces rotos. Mantener archivos del proyecto, commits y recursos compartidos.
+- [x] Desde **Memoria del proyecto**, consultar, corregir, fijar, excluir del próximo envío o eliminar recuerdos. Conservar una decisión no autoriza a enviarla automáticamente a un proveedor.
+- [x] Ejecutar las operaciones en Legion mediante el protocolo, aisladas por proyecto. Hacer atómicos los cambios de historial y grafo, con limpieza recuperable de adjuntos exclusivos. Explicar el alcance del borrado local y el tratamiento de copias de seguridad previas.
+
+**Alcance de M3.9.4.** El esquema 12 guarda fuentes explícitas por proyecto e hilo y las incluye en la memoria portable. Los adjuntos contienen rutas, sin copias gestionadas en disco. La transacción limpia las referencias junto con los eventos y el grafo. Los objetivos y sus evidencias independientes se desvinculan del chat. La aplicación no deduce decisiones de chats antiguos. [Controles y alcance del borrado](apps/desktop/README.md#conversaciones-y-memoria).
 
 #### M3.9.5 · Aceptación desde la aplicación
 

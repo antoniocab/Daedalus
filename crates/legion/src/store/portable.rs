@@ -94,8 +94,21 @@ pub struct Task {
     events: Vec<(String, String, String)>,
     evidence: Vec<(String, String, String)>,
 }
+fn independent_default() -> bool {
+    true
+}
 #[derive(Serialize, Deserialize)]
 pub struct Relation {
+    #[serde(default = "independent_default")]
+    independent: bool,
+    #[serde(default)]
+    pending: bool,
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    excluded: bool,
+    #[serde(default)]
+    threads: Vec<Uuid>,
     goal: Option<i64>,
     source: String,
     relation: String,
@@ -189,11 +202,13 @@ impl Store {
                     .collect::<rusqlite::Result<_>>()?;
             }
             let mut stmt = view.db.prepare(
-                "SELECT goal,source,relation,target,created FROM facts WHERE project=? ORDER BY id",
+                "SELECT goal,source,relation,target,created,independent,pending,pinned,excluded,id FROM facts WHERE project=? ORDER BY id",
             )?;
             let facts = stmt
                 .query_map([&project], |r| {
+                    let threads=view.db.prepare("SELECT thread FROM fact_threads WHERE project=? AND fact=? ORDER BY thread")?.query_map(params![project,r.get::<_,i64>(9)?],|row|super::workspace::uuid(row,0))?.collect::<rusqlite::Result<_>>()?;
                     Ok(Relation {
+                        threads, independent:r.get(5)?,pending:r.get(6)?,pinned:r.get(7)?,excluded:r.get(8)?,
                         goal: r.get(0)?,
                         source: r.get(1)?,
                         relation: r.get(2)?,
@@ -366,7 +381,18 @@ impl Store {
                 .goal
                 .map(|old| ids.get(&old).context("Relación sin objetivo"))
                 .transpose()?;
-            tx.execute("INSERT INTO facts(project,goal,source,relation,target,created) VALUES(?,?,?,?,?,?)",params![id,goal,f.source,f.relation,f.target,f.created])?;
+            ensure!(
+                f.independent || (goal.is_none() && !f.threads.is_empty()),
+                "Decisión sin origen"
+            );
+            tx.execute("INSERT INTO facts(project,goal,source,relation,target,created,independent,pending,pinned,excluded) VALUES(?,?,?,?,?,?,?,?,?,?)",params![id,goal,f.source,f.relation,f.target,f.created,f.independent,f.pending,f.pinned,f.excluded])?;
+            let fact = tx.last_insert_rowid();
+            for thread in &f.threads {
+                tx.execute(
+                    "INSERT INTO fact_threads VALUES(?,?,?)",
+                    params![id, fact, thread.to_string()],
+                )?;
+            }
         }
         ensure!(
             !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,

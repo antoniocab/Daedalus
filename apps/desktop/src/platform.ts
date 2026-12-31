@@ -4,7 +4,7 @@ export type Project = {
   path: string;
   thread?: string;
 };
-export type Thread = { thread: string; title: string };
+export type Thread = { thread: string; title: string; archived?: boolean };
 export type Entry = { name: string; directory: boolean };
 export const liveTerminals = new Set<string>();
 export function confirmTerminalEnd(project?: string, group?: number) {
@@ -60,6 +60,7 @@ export function client(project: string) {
     usage: <T>(operation: Operation) => call<T>("usage", operation),
     preferences: <T>(operation: Operation) => call<T>("preferences", operation),
     goal: <T>(operation: Operation) => call<T>("goal", operation),
+    memory: <T>(operation: Operation) => call<T>("memory", operation),
     chat: <T>(operation: Operation) => call<T>("chat", operation),
     files: async (path: string) => {
       const entries: Entry[] = [];

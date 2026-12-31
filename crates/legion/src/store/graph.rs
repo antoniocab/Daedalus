@@ -18,7 +18,7 @@ pub struct Fact {
 }
 /// Invalid graph input, distinguishable from a database failure.
 #[derive(Debug)]
-pub struct MemoryInput(pub(super) &'static str);
+pub struct MemoryInput(pub(crate) &'static str);
 impl std::fmt::Display for MemoryInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0)
@@ -101,6 +101,10 @@ impl Store {
             params![self.project, source, relation, target],
         )?;
         let id=tx.query_row("SELECT id FROM facts WHERE project=? AND goal IS NULL AND source=? AND relation=? AND target=?",params![self.project,source,relation,target],|r|r.get(0))?;
+        tx.execute(
+            "UPDATE facts SET independent=1,pending=0 WHERE project=? AND id=?",
+            params![self.project, id],
+        )?;
         tx.commit()?;
         Ok(id)
     }
@@ -138,8 +142,8 @@ impl Store {
             .join(" UNION ALL ");
         let mut seeds = tx.prepare(&format!(
             "{SELECT} JOIN ({matches}) AS hit ON hit.id=f.id
-            WHERE f.project=?1 AND coalesce(g.state,'')!='rejected'
-            GROUP BY f.id ORDER BY sum(hit.weight) DESC, f.id DESC LIMIT 64"
+            WHERE f.project=?1 AND f.pending=0 AND f.excluded=0 AND coalesce(g.state,'')!='rejected'
+            GROUP BY f.id ORDER BY f.pinned DESC, sum(hit.weight) DESC, f.id DESC LIMIT 64"
         ))?;
         let mut queue = VecDeque::new();
         let args = std::iter::once(&self.project).chain(terms.iter());
@@ -148,7 +152,7 @@ impl Store {
         }
         let mut adjacent = tx.prepare(&format!(
             "{SELECT} WHERE f.project=?1
-            AND (f.source=?2 COLLATE NOCASE OR f.target=?2 COLLATE NOCASE)
+            AND f.pending=0 AND f.excluded=0 AND (f.source=?2 COLLATE NOCASE OR f.target=?2 COLLATE NOCASE)
             AND (f.goal IS NULL OR ?3 IS NULL OR f.goal=?3)
             AND coalesce(g.state,'')!='rejected' ORDER BY f.id DESC LIMIT 16"
         ))?;

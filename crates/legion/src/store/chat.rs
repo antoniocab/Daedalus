@@ -3,7 +3,9 @@ use super::{Connection, Store, TransactionBehavior, params};
 use anyhow::{Context, Result, ensure};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
+mod decisions;
 mod locks;
+pub use decisions::{Decision, Notebook};
 pub use locks::Writer;
 use uuid::Uuid;
 
@@ -578,6 +580,7 @@ impl Store {
         )?;
         if let Some(source) = from {
             fork_history(&tx, &self.project, source, id)?;
+            tx.execute("INSERT INTO fact_threads SELECT project,fact,? FROM fact_threads WHERE project=? AND thread=?",params![id.to_string(),self.project,source.to_string()])?;
         }
         tx.commit()?;
         Ok(id)
@@ -601,15 +604,14 @@ impl Store {
         Ok(Some(revision))
     }
     pub fn delete_thread(&self, id: Uuid) -> Result<()> {
-        self.cycle_root()?;
-        ensure!(
-            self.db.execute(
-                "DELETE FROM chat_sessions WHERE project=? AND id=?",
-                params![self.project, id.to_string()]
-            )? == 1,
-            "Hilo ausente"
-        );
-        Ok(())
+        let review = self.notebook(Some(id))?;
+        let keep = review
+            .decisions
+            .iter()
+            .filter(|d| !d.shared && !d.pending)
+            .map(|d| d.id)
+            .collect::<Vec<_>>();
+        self.delete_reviewed(id, &review.confirmation, &keep)
     }
     // A crashed CLI releases this advisory lock. Never replay an unfinished request.
     pub fn writer(&mut self, id: Uuid) -> Result<Option<Writer>> {
@@ -628,7 +630,16 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         append(&tx, &self.project, id, body)?;
-        if let Body::User { message, .. } = body {
+        if let Body::User {
+            message, provider, ..
+        } = body
+        {
+            if provider != "cabra" {
+                tx.execute(
+                    "UPDATE facts SET excluded=0 WHERE project=? AND excluded=1",
+                    [&self.project],
+                )?;
+            }
             let current = read_draft(&tx, &self.project, id)?;
             if current.content == *message {
                 write_draft(&tx, &self.project, id, &Draft::default())?;

@@ -26,6 +26,11 @@ impl Command {
         matches!(
             self,
             Self::Usage { .. }
+                | Self::Memory {
+                    operation: crate::project::MemoryOp::Notebook { .. }
+                        | crate::project::MemoryOp::DeleteThread { .. },
+                    ..
+                }
                 | Self::Files { .. }
                 | Self::GitChange {
                     change: crate::git::Mutation::Discard { .. },

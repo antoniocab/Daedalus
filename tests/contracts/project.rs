@@ -214,3 +214,88 @@ fn cli_and_protocol_share_project_contract() {
         2
     );
 }
+
+#[test]
+#[ignore = "Unix sockets and temporary profile"]
+fn conversation_memory_requires_both_capabilities_and_a_fresh_review() {
+    let h = host();
+    let other = tempfile::tempdir().unwrap();
+    let mut c = client(&h, &["workspace", "chat", "memory"]);
+    let p = open(&mut c, h.dir.path());
+    let q = open(&mut c, other.path());
+    let t=c.call(json!({"op":"chat","project":p,"operation":{"action":"create","title":"review"}}))["thread"].clone();
+    assert!(t.is_string());
+    let notebook = json!({"action":"notebook","thread":t});
+    let view = c.call(memory(p, notebook.clone()));
+    assert_eq!(view["type"], "notebook", "{view}");
+    for cap in ["chat", "memory"] {
+        assert_eq!(
+            client(&h, &[cap]).call(memory(p, notebook.clone()))["code"],
+            "permission_denied"
+        );
+    }
+    assert_eq!(
+        c.call(memory(q, notebook.clone()))["code"],
+        "unknown_thread"
+    );
+    let add = json!({"action":"decide","thread":t,"source":"Editor","relation":"uses","target":"Rust","pending":false});
+    assert_eq!(c.call(memory(q, add.clone()))["code"], "unknown_thread");
+    let id = c.call(memory(p, add))["id"].clone();
+    let delete = |proof: &Value| json!({"action":"delete_thread","thread":t,"confirmation":proof,"keep":[id]});
+    assert_eq!(
+        c.call(memory(p, delete(&view["confirmation"])))["code"],
+        "task_conflict"
+    );
+    let now = c.call(memory(p, notebook.clone()));
+    assert_eq!(now["decisions"][0]["id"], id);
+    assert_eq!(
+        c.call(memory(q, delete(&now["confirmation"])))["code"],
+        "unknown_thread"
+    );
+    assert_eq!(
+        c.call(memory(p, delete(&now["confirmation"])))["type"],
+        "saved"
+    );
+    assert_eq!(c.call(memory(p, notebook))["code"], "unknown_thread");
+    let all = json!({"action":"notebook"});
+    assert_eq!(c.call(memory(p, all.clone()))["decisions"][0]["id"], id);
+    assert_eq!(c.call(memory(q, all))["decisions"], json!([]));
+}
+
+#[test]
+#[ignore = "Unix sockets and delayed local echo"]
+fn thread_deletion_waits_for_cancelled_worker() {
+    let h = paced_host(300);
+    let mut c = client(&h, &["workspace", "chat", "memory"]);
+    let p = open(&mut c, h.dir.path());
+    let t=c.call(json!({"op":"chat","project":p,"operation":{"action":"create","title":"active"}}))["thread"].clone();
+    let key = Uuid::new_v4();
+    let chat = |op: Value| json!({"op":"chat","project":p,"operation":op});
+    let notebook = memory(p, json!({"action":"notebook","thread":t}));
+    let delete = |view: &Value| {
+        memory(
+            p,
+            json!({"action":"delete_thread","thread":t,"confirmation":view["confirmation"],"keep":[]}),
+        )
+    };
+    let ack = c.call(chat(
+        json!({"action":"send_local","thread":t,"key":key,"text":"working"}),
+    ));
+    assert_eq!(ack["type"], "chat_accepted");
+    let start = c.call(notebook.clone());
+    assert_eq!(start["request_key"], json!(key));
+    assert_eq!(c.call(delete(&start))["code"], "invalid_transition");
+    assert_eq!(
+        c.call(chat(json!({"action":"cancel","thread":t,"key":key})))["type"],
+        "saved"
+    );
+    for _ in 0..100 {
+        let view = c.call(notebook.clone());
+        if view["active"] == false {
+            assert_eq!(c.call(delete(&view))["type"], "saved");
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("cancelled worker still active");
+}

@@ -28,6 +28,7 @@ pub struct Workspace {
     workers: Arc<slots::Slots>,
     refreshing: Mutex<()>,
     writes: Arc<slots::Slots>,
+    chat_workers: chat::ChatWorkers,
     chat_changed: std::sync::Condvar,
     cabra_delay: std::time::Duration,
 }
@@ -42,6 +43,7 @@ impl Workspace {
             workers: Arc::default(),
             refreshing: Mutex::default(),
             writes: Arc::default(),
+            chat_workers: Default::default(),
             chat_changed: std::sync::Condvar::new(),
             cabra_delay,
         }
@@ -75,8 +77,31 @@ impl Workspace {
         files::Root::open(&path, profile, &self.path)
     }
     pub fn handle(&self, command: Command) -> Reply {
-        self.with_store(|store| dispatch(store, command))
-            .unwrap_or_else(failure)
+        self.with_store(|store| {
+            use legion_protocol::project::MemoryOp;
+            if let Command::Memory {
+                project,
+                operation: MemoryOp::DeleteThread { thread, .. },
+            } = &command
+            {
+                anyhow::ensure!(
+                    !self.chat_busy(*project, *thread)?,
+                    ErrorCode::InvalidTransition
+                );
+            }
+            let mut answer = dispatch(store, command)?;
+            if let Reply::Notebook {
+                project,
+                active,
+                thread: Some(thread),
+                ..
+            } = &mut answer
+            {
+                *active |= self.chat_busy(*project, *thread)?;
+            }
+            Ok(answer)
+        })
+        .unwrap_or_else(failure)
     }
 }
 

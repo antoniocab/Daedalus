@@ -136,6 +136,8 @@ final class Bridge {
                 if next.active == id { next.active = next.tabs.last?.project }
             } else if op == "focus" {
                 next.active = id
+            } else if action == "clear" {
+                next.tabs[index].thread = nil
             } else {
                 guard let thread = args["thread"] as? String, UUID(uuidString:thread) != nil else { throw Failure("Hilo inválido") }
                 next.tabs[index].thread = thread
@@ -166,6 +168,9 @@ final class Bridge {
         case ("files", "save"): permission = "file_write"
         case ("desktop", "open_external"), ("desktop", "reveal"): permission = action
         case ("git", "status"), ("git", "diff"): permission = "git"
+        case ("memory", let a) where ["notebook","decide","revise","forget","delete_thread"].contains(a):
+            permission = nil
+        case ("chat", "archive"): permission = nil
         case ("chat", "strict"):
             if let value = args["enabled"] as? Bool {
                 var next = layout

@@ -22,6 +22,8 @@ Type `/` in desktop chat for local commands or `/goal Fix the failing test` to c
 
 [Build the first macOS desktop client](apps/desktop/README.md) to open projects in tabs, browse files and Git diffs, and try persistent chat. Cabra echoes messages locally by default. On restart, Daedalus restores tabs and the selected conversation in each project. Edit UTF-8 files up to 128 KiB in Files and save with ⌘S. Right-click a file to choose another app or reveal it in Finder. In Git, review diffs, stage or unstage individual files, discard unstaged edits to a tracked text file after reviewing them, commit staged changes and separately confirm a push to the same branch on `origin`. Open Terminal to choose a local shell for the active project. Hiding the panel keeps it running. The shell has your account’s permissions. Enter sends only your message to the selected model. Shift+Enter adds a line. Open **Contexto** to include earlier turns, project files or graph memories. Daedalus asks you to review this extra context before sending. You can also require confirmation for every external message per project.
 
+Use the conversation menu to archive a thread, restore it from **Archivadas**, or delete it after reviewing which decisions to keep. **Memoria del proyecto** lets you add and edit decisions, pin them or exclude them from the next external chat message. Shared sources survive deletion. Earlier backups and provider histories are unaffected. [Conversation and memory controls](apps/desktop/README.md#conversaciones-y-memoria).
+
 Legion `0.1.0-dev` is the [alpha candidate](piloto/d024/RESULTADOS.md#d-02424) after 344 tests and 50 rounds on macOS arm64 with simulated providers. No alpha has been published.
 
 ### One interface across three desktops

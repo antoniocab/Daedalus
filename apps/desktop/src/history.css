@@ -1,0 +1,135 @@
+.threadRow,
+.threadActions,
+.memoryHead,
+.memoryFoot,
+.memoryTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.threadRow button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.threadRow button.threadMenu {
+  width: 26px;
+  padding: 4px;
+  color: var(--muted);
+}
+.threadActions {
+  padding: 2px 4px 7px;
+}
+.threadActions button {
+  font-size: 12px;
+  padding: 5px;
+}
+.threadActions .removeThread,
+.memoryDialog .danger {
+  color: #ffac9e;
+}
+.label button.archiveFilter {
+  flex: 1;
+  font-size: 12px;
+  color: #c6cbda;
+}
+.archivedNote {
+  margin: 12px 6%;
+  padding: 14px;
+  color: #bcd3ec;
+  background: #ffffff08;
+  border-radius: 12px;
+}
+.archivedNote p {
+  max-height: 80px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.memoryDialog {
+  width: min(580px, 90vw);
+  max-height: 82vh;
+  padding: 22px;
+  border: 1px solid #ffffff24;
+  background: #1e2128;
+  color: #f1f3f8;
+  border-radius: 18px;
+  box-shadow: 0 18px 62px #0007;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.memoryDialog::backdrop {
+  background: #07091099;
+}
+.memoryDialog button {
+  width: auto;
+  padding: 6px 10px;
+  background: #ffffff09;
+  font-size: 12px;
+}
+.memoryDialog button:hover {
+  background: #ffffff17;
+}
+.memoryHead {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.memoryHead h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.memoryDialog p,
+.memoryDialog small {
+  color: #b5becd;
+}
+.memoryDialog [role="alert"] {
+  color: #ffac9e;
+}
+.memoryDialog .confirmDelete {
+  background: #a7342b;
+  color: white;
+}
+.memoryDialog input:not([type="checkbox"]) {
+  background: #15171c;
+  border: 1px solid #ffffff1e;
+  border-radius: 8px;
+  padding: 9px;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+}
+.memoryDialog input[type="checkbox"] {
+  accent-color: #8cccff;
+  flex-shrink: 0;
+}
+.memoryDialog label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.decisionForm {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.memoryTools {
+  flex-wrap: wrap;
+}
+.decision {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.decision small {
+  display: block;
+  margin: 4px 0;
+}
+.decisionList {
+  margin-top: 14px;
+  max-height: 37vh;
+  overflow: auto;
+}
+.memoryFoot {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  justify-content: flex-end;
+}

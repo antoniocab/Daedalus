@@ -19,6 +19,43 @@ pub(super) fn memory(
     }
 
     match op {
+        MemoryOp::Notebook { thread } => {
+            let view = store.notebook(thread)?;
+            Ok(Reply::Notebook {
+                request_key: thread
+                    .map(|t| store.active_request(t))
+                    .transpose()?
+                    .flatten(),
+                thread,
+                project,
+                decisions: convert(view.decisions)?,
+                active: view.active,
+                confirmation: view.confirmation,
+                title: view.title,
+            })
+        }
+        MemoryOp::Decide {
+            thread,
+            source,
+            relation,
+            target,
+            pending,
+        } => {
+            let id = store.decide(thread, &source, &relation, &target, pending)?;
+            Ok(Reply::Remembered { project, id })
+        }
+        MemoryOp::Revise { decision } => {
+            store.revise_decision(&convert(decision)?)?;
+            Ok(Reply::Saved { project })
+        }
+        MemoryOp::DeleteThread {
+            thread,
+            confirmation,
+            keep,
+        } => {
+            store.delete_reviewed(thread, &confirmation, &keep)?;
+            Ok(Reply::Saved { project })
+        }
         MemoryOp::Remember {
             source,
             relation,

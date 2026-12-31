@@ -738,6 +738,74 @@ void (async () => {
           "Conversación 2" && $(".chat textarea:enabled"),
       "second",
     );
+    const hit = async (sel) => {
+      await wait(() => active(sel + ":enabled"), sel);
+      active(sel).click();
+    };
+    const options = () =>
+      hit(".threadMenu[title='Opciones de Conversación 2']");
+    type("Borrador archivado");
+    await window.flushDrafts();
+    await options();
+    await hit(".archiveThread");
+    await wait(
+      () => active(".archivedNote")?.textContent.includes("Borrador archivado"),
+      "archive read-only",
+    );
+    await hit(".archiveFilter");
+    await wait(
+      () => !active(".threadMenu[title='Opciones de Conversación 2']"),
+      "hidden from recent",
+    );
+    await hit(".archiveFilter");
+    await options();
+    await hit(".archiveThread");
+    await wait(
+      () =>
+        active(".composer textarea:enabled")?.value === "Borrador archivado",
+      "restore draft",
+    );
+    await hit("button[title='Memoria del proyecto']");
+    await hit(".addDecision");
+    for (const [name, value] of [
+      ["source", "Daedalus"],
+      ["relation", "usa"],
+      ["target", "Legion"],
+    ]) {
+      const input = active(".decisionForm input[name=" + name + "]");
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await hit(".decisionForm .primary");
+    await wait(
+      () => active(".decision")?.textContent.includes("Legion"),
+      "decision",
+    );
+    await hit(".memoryFoot button");
+    await options();
+    await hit(".removeThread");
+    await wait(() => active(".decision input:checked"), "keep confirmed");
+    await hit(".memoryFoot button");
+    if (active(".composer textarea")?.value !== "Borrador archivado")
+      throw Error("cancel deletion");
+    await options();
+    await hit(".removeThread");
+    await hit(".confirmDelete");
+    await wait(
+      () =>
+        !active(".memoryDialog") &&
+        !active(".threadMenu[title='Opciones de Conversación 2']"),
+      "delete",
+    );
+    await hit("button[title='Memoria del proyecto']");
+    await wait(
+      () => active(".decision")?.textContent.includes("Legion"),
+      "retained decision",
+    );
+    await hit(".memoryFoot button");
     $(".history button[title='Conversación 1']").click();
     await wait(() => $(".chat textarea")?.value === "Borrador de A", "first");
     $(".tab button").click();

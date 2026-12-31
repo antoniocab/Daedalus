@@ -301,8 +301,14 @@ fn serve(
                 );
             }
             if scope.is_none() && granted.engine.contains(&EngineCapability::Memory) {
+                if granted.engine.contains(&EngineCapability::Chat) {
+                    capabilities
+                        .extend(["memory.decide", "memory.delete_thread"].map(String::from));
+                }
                 capabilities.extend(
                     [
+                        "memory.notebook",
+                        "memory.revise",
                         "memory.remember",
                         "memory.recall",
                         "memory.forget",
@@ -408,6 +414,20 @@ fn serve(
             && let Some((project, needed)) = Permission::required(&req.command)
         {
             reply(control.execute(req.command, &workspace, project, needed))?;
+            continue;
+        }
+        use legion_protocol::project::MemoryOp;
+        if matches!(
+            &req.command,
+            Command::Memory {
+                operation: MemoryOp::Decide { .. }
+                    | MemoryOp::DeleteThread { .. }
+                    | MemoryOp::Notebook { thread: Some(_) },
+                ..
+            }
+        ) && !granted.engine.contains(&EngineCapability::Chat)
+        {
+            reply(Reply::error(ErrorCode::PermissionDenied))?;
             continue;
         }
         if scope.is_some() && matches!(req.command, Command::Memory { .. }) {

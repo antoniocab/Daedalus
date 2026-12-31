@@ -349,6 +349,15 @@ pub enum Reply {
         detail: String,
         truncated: bool,
     },
+    Notebook {
+        request_key: Option<Uuid>,
+        thread: Option<Uuid>,
+        project: Uuid,
+        decisions: Vec<project::Decision>,
+        confirmation: String,
+        active: bool,
+        title: String,
+    },
     Remembered {
         project: Uuid,
         id: i64,

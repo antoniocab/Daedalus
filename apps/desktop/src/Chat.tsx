@@ -426,6 +426,41 @@ export function Chat({
       setBusy(false);
     }
   }
+  const conversation = (
+    <div className="conversation">
+      {!rows.length && !picker.open && (
+        <div className="welcome">
+          <img src="mark-inline.png" alt="" />
+          <h1>¿Qué tienes en mente?</h1>
+          <p>
+            {external
+              ? strict
+                ? "Revisa cada envío antes de compartirlo."
+                : "Solo se envía tu mensaje. Añade contexto si lo necesitas."
+              : "Elige un modelo o configura un equipo para /goal."}
+          </p>
+        </div>
+      )}
+      {rows.map((r, i) => (
+        <div key={i} className={"row " + r.who}>
+          {r.text}
+        </div>
+      ))}
+      {key && <small>Respondiendo…</small>}
+      <div ref={end} />
+    </div>
+  );
+  if (thread.archived)
+    return (
+      <>
+        {conversation}
+        <div className="archivedNote">
+          Conversación archivada · Solo lectura. Restáurala para continuar.
+          {text && <p>Borrador · {text}</p>}
+          {notice && <p role="alert">{notice}</p>}
+        </div>
+      </>
+    );
   return (
     <>
       {ready && (
@@ -438,28 +473,7 @@ export function Chat({
           request={request}
         />
       )}
-      <div className="conversation">
-        {!rows.length && !picker.open && (
-          <div className="welcome">
-            <img src="mark-inline.png" alt="" />
-            <h1>¿Qué tienes en mente?</h1>
-            <p>
-              {external
-                ? strict
-                  ? "Revisa cada envío antes de compartirlo."
-                  : "Solo se envía tu mensaje. Añade contexto si lo necesitas."
-                : "Elige un modelo o configura un equipo para /goal."}
-            </p>
-          </div>
-        )}
-        {rows.map((r, i) => (
-          <div key={i} className={"row " + r.who}>
-            {r.text}
-          </div>
-        ))}
-        {key && <small>Respondiendo…</small>}
-        <div ref={end} />
-      </div>
+      {conversation}
       <div className="bottom">
         {notice && (
           <div role="alert">

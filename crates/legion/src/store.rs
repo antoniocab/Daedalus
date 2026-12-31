@@ -134,10 +134,10 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?;
         ensure!(
-            (0..=11).contains(&version),
+            (0..=12).contains(&version),
             "Versión de esquema no compatible: {version}"
         );
-        if (1..11).contains(&version) && path != Path::new(":memory:") {
+        if (1..12).contains(&version) && path != Path::new(":memory:") {
             portable::safety_copy(path, version)?;
         }
         if version == 0 {
@@ -229,6 +229,20 @@ impl Store {
                 !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
                 "Referencias rotas al migrar objetivos"
             );
+        }
+        if version < 12 {
+            if !tx
+                .prepare("SELECT 1 FROM pragma_table_info('facts') WHERE name='independent'")?
+                .exists([])?
+            {
+                tx.execute_batch(
+                    "ALTER TABLE facts ADD COLUMN independent INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE facts ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE facts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE facts ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0;",
+                )?;
+            }
+            tx.execute_batch(include_str!("../migrations/012.sql"))?;
         }
         // Keep the migration even when the checkout still needs confirmation.
         tx.commit()?;

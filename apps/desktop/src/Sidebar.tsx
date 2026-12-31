@@ -16,8 +16,6 @@ import {
   GitBranch,
   Files,
   RefreshCw,
-  MessageSquare,
-  SquarePen,
 } from "lucide-react";
 
 import {
@@ -30,6 +28,7 @@ import {
   reason,
 } from "./platform";
 
+import { History } from "./History";
 import { External, revealTitle } from "./Editor";
 type Preview = (title: string, side?: string) => void;
 type Menu = { path: string; directory: boolean; x: number; y: number };
@@ -136,6 +135,7 @@ export function Sidebar({
   project,
   api,
   threads,
+  changed,
   current,
   select,
   create,
@@ -151,6 +151,7 @@ export function Sidebar({
   project: Project;
   api: Client;
   threads: Thread[];
+  changed: (item: Thread, removed: boolean) => void;
   current?: string;
   select: (t: Thread) => void;
   create: () => void;
@@ -482,25 +483,16 @@ export function Sidebar({
           </button>
         </div>
       )}
-      <div className="label split">
-        Conversaciones
-        <button title="Nueva conversación" onClick={create}>
-          <SquarePen />
-        </button>
-      </div>
-      <div ref={history} className="scroll history">
-        {threads.map((t) => (
-          <button
-            title={t.title}
-            key={t.thread}
-            aria-current={current === t.thread}
-            onClick={() => select(t)}
-          >
-            <MessageSquare />
-            <span>{t.title}</span>
-          </button>
-        ))}
-      </div>
+      <History
+        history={history}
+        api={api}
+        project={project.project}
+        threads={threads}
+        current={current}
+        select={select}
+        create={create}
+        changed={changed}
+      />
     </>
   );
 }

@@ -155,6 +155,8 @@ final class Session {
         guard let handle = connection else { throw Failure("Sin conexión.") }
         let id = UUID()
         let paged = pages && (["files","usage"].contains(command["op"] as? String ?? "") ||
+            (command["op"] as? String == "memory" &&
+             ["notebook","delete_thread"].contains((command["operation"] as? Frame)?["action"] as? String ?? "")) ||
             (command["op"] as? String == "git_change" && command["confirm"] == nil &&
              (command["change"] as? Frame)?["action"] as? String == "discard") ||
             (command["operation"] as? Frame)?["action"] as? String == "send_provider")

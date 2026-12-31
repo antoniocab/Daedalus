@@ -3,6 +3,24 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MemoryOp {
+    Notebook {
+        thread: Option<uuid::Uuid>,
+    },
+    Decide {
+        thread: uuid::Uuid,
+        source: String,
+        relation: String,
+        target: String,
+        pending: bool,
+    },
+    Revise {
+        decision: Decision,
+    },
+    DeleteThread {
+        thread: uuid::Uuid,
+        confirmation: String,
+        keep: Vec<i64>,
+    },
     Remember {
         source: String,
         relation: String,
@@ -125,4 +143,19 @@ pub struct Edge {
     pub source: String,
     pub relation: String,
     pub target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    pub id: i64,
+    pub source: String,
+    pub relation: String,
+    pub target: String,
+    pub pending: bool,
+    pub pinned: bool,
+    pub excluded: bool,
+    pub shared: bool,
+    pub goal: Option<i64>,
+    pub state: String,
 }

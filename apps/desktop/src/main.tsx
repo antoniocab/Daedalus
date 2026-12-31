@@ -137,11 +137,14 @@ function Workspace({
     try {
       if (!(await close())) return;
       await savers.get(p.project)?.();
+      const names = new Set(threads.map((t) => t.title));
+      let number = threads.length + 1;
+      while (names.has("Conversación " + number)) number++;
       const next =
         t ??
         (await api.chat<Thread>({
           action: "create",
-          title: "Conversación " + (threads.length + 1),
+          title: "Conversación " + number,
         }));
       if (!t) list((items) => [next, ...items]);
       await native("thread", {
@@ -160,17 +163,24 @@ function Workspace({
     setLoading(true);
     try {
       const items: Thread[] = [];
-      for (;;) {
-        const r = await api.chat<Thread & { type: string }>({
-          action: "next",
-          after: items.at(-1)?.thread,
-          archived: false,
-        });
-        if (r.type === "end") break;
-        items.push(r);
+      for (const archived of [false, true]) {
+        let after: string | undefined;
+        for (;;) {
+          const r = await api.chat<Thread & { type: string }>({
+            action: "next",
+            after,
+            archived,
+          });
+          if (r.type === "end") break;
+          items.push({ ...r, archived });
+          after = r.thread;
+        }
       }
       list(items);
-      select(items.find((t) => t.thread === p.thread) ?? items[0]);
+      select(
+        items.find((t) => t.thread === p.thread) ??
+          items.find((t) => !t.archived),
+      );
       warn("");
     } catch (e) {
       warn(reason(e));
@@ -238,6 +248,24 @@ function Workspace({
           project={p}
           api={api}
           threads={threads}
+          changed={(item, removed) => {
+            const next = removed
+              ? threads.filter((t) => t.thread !== item.thread)
+              : threads.map((t) => (t.thread === item.thread ? item : t));
+            list(next);
+            if (current?.thread === item.thread) {
+              const replacement = removed
+                ? next.find((t) => !t.archived)
+                : item;
+              select(replacement);
+              void native("thread", {
+                project: p.project,
+                operation: replacement
+                  ? { action: "remember", thread: replacement.thread }
+                  : { action: "clear" },
+              }).catch((e) => warn(reason(e)));
+            }
+          }}
           current={current?.thread}
           select={change}
           create={() => change()}
@@ -347,7 +375,7 @@ function Workspace({
                       ? setTerminal("shown")
                       : navigate({ name })
               }
-              key={current.thread}
+              key={current.thread + String(!!current.archived)}
               project={p}
               thread={current}
               visible={visible && !doc}
