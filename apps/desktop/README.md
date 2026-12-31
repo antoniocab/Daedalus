@@ -104,3 +104,19 @@ python3 piloto/aceptacion_d017.py
 ```
 
 La primera prueba ejecuta la interfaz empaquetada. Crea dos repositorios y un perfil temporales, lee un archivo y su diferencia de Git, envía un turno a Cabra y comprueba el historial y el borrador tras cerrar y reabrir la pestaña. Comprueba guardado, conflictos, cambios pendientes al alternar proyectos, marcador UTF-8 y finales de línea mixtos. Valida los destinos de las acciones de macOS sin abrir aplicaciones externas. También modifica y relee un archivo de 128 KiB, verifica Enter, Mayús+Enter, el modo estricto y la cancelación con historial y archivo. En modo de prueba intercepta el envío directo antes de llamar al proveedor. Dos nuevos arranques comprueban los borradores de ambos proyectos y la ausencia de una carpeta. El script prepara y retira un archivo, cancela un commit, crea otro y lo publica contra un remoto bare temporal. Las confirmaciones de prueba se simulan para datos concretos dentro de ese entorno. Se compara el hash, el mensaje y el único archivo publicado. Dos sesiones de `/bin/sh` verifican rutas, tamaño, interrupción, procesos, aislamiento y cierre. El diagnóstico comprueba por separado la reconexión del cliente Swift compartido.
+
+### Aceptación M3.9.5
+
+Desde la raíz del repositorio, con las dependencias de escritorio instaladas, ejecuta ambas órdenes con la misma ruta de aplicación.
+
+```sh
+export DAEDALUS_APP=target/M395/Daedalus.app
+sh apps/macos/Daedalus/build.sh
+sh apps/macos/Daedalus/test.sh
+```
+
+El ensayo arranca la aplicación empaquetada y copias temporales firmadas localmente. Las copias instrumentadas usan perfiles desechables, controles nativos simulados y ejecutables de prueba. No necesitas cuentas de modelos.
+
+- **Modelos y cuotas.** `test-goals.sh` verifica que un nombre con dos conexiones requiere una elección, el esfuerzo fijo y los niveles por función. Un Enter llega una sola vez al simulador con el mensaje sin contexto. El registro contiene ese envío, la planificación, la ejecución y la revisión. El objetivo en espera por reserva no añade llamadas. Al cambiar de proyecto se comprueban los contadores de chat y la autorización del planificador.
+- **Adjuntos y Git.** `test-lifecycle.sh` usa [acceptance.js](acceptance.js) en una copia de la app. Cambia un adjunto durante la revisión y comprueba que no se registra el envío. Contrasta el contenido en disco, el índice y el commit tras cancelar, provocar una edición concurrente y descartar solo la parte sin preparar.
+- **Recuperación.** En cuatro arranques se archiva y restaura un hilo, se cancela la revisión y se interrumpe la transacción con un disparador SQLite temporal. El ensayo instala y retira el disparador con el auxiliar cerrado. Tras reintentar el borrado se verifican las decisiones, sus fuentes, las claves foráneas, la búsqueda y el adjunto del otro hilo. Esta prueba simula un error transaccional, sin cortar la alimentación del equipo.

@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/../../.."
 app=${DAEDALUS_APP:-target/Daedalus.app}
 sh apps/macos/Daedalus/test-goals.sh
+sh apps/macos/Daedalus/test-lifecycle.sh
 DAEDALUS_TEST_DIR=$(mktemp -d /tmp/dd-m35.XXXXXXXX)
 export DAEDALUS_TEST_DIR
 trap 'rm -rf "$DAEDALUS_TEST_DIR"' EXIT
@@ -29,7 +30,7 @@ cat "$DAEDALUS_TEST_DIR/first.log"
 for action in open choose reveal; do
     grep -q "destino autorizado · $action README.md" "$DAEDALUS_TEST_DIR/first.log"
 done
-grep -q 'envío directo sin ventana' "$DAEDALUS_TEST_DIR/first.log"
+test "$(grep -c 'envío directo sin ventana' "$DAEDALUS_TEST_DIR/first.log")" = 1
 grep -q 'revisión completa de descarte paginada' "$DAEDALUS_TEST_DIR/first.log"
 grep -q 'modo estricto' "$DAEDALUS_TEST_DIR/first.log"
 grep -q 'vista previa con historial' "$DAEDALUS_TEST_DIR/first.log"

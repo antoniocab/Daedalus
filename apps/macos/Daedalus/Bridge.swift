@@ -191,13 +191,15 @@ final class Bridge {
             if extra || layout.strictChat?.contains(id) == true {
                 var context:Frame = ["selected":ids]
                 if !recall.isEmpty { context["recall"] = recall }
+                var revisions = [(String,String)]()
                 if !paths.isEmpty {
                     var files = [[String:String]]()
                     for path in paths {
                         let file = try authorized(id,"files",["op":"files","project":id,"operation":["action":"read","path":path]])
-                        guard let text = file["text"] as? String, text.utf8.count <= 8192 else {
+                        guard let text = file["text"] as? String, text.utf8.count <= 8192, let revision = file["revision"] as? String else {
                             throw Failure("Cada adjunto debe ser texto de hasta 8 KiB.")
                         }
+                        revisions.append((path,revision))
                         files.append(["path":path,"text":text])
                     }
                     context["attachments"] = paths
@@ -211,6 +213,14 @@ final class Bridge {
                       let prompt = result["prompt"] as? String, let proof = result["confirmation"] as? String
                       else { throw Failure("No se pudo preparar el envío") }
                 guard confirm(prompt) else { return ["cancelled":true] }
+                // The host binds the authorized snapshot. Check that the selected
+                // project files still match it after the native review closes.
+                for (path, revision) in revisions {
+                    let current = try authorized(id,"files",["op":"files","project":id,"operation":["action":"read","path":path]])
+                    guard current["revision"] as? String == revision else {
+                        throw Failure("El adjunto cambió durante la revisión. Revisa el contexto y vuelve a enviar.")
+                    }
+                }
                 if extra {
                     context["confirmation"] = proof
                     operation["context"] = context
@@ -218,6 +228,19 @@ final class Bridge {
             }
             // Smoke runs never dispatch a message to an installed provider.
             if CommandLine.arguments.contains("--smoke") {
+                #if GOAL_FIXTURE
+                // Only the isolated acceptance build can reach the mock CLI.
+                if CommandLine.arguments.contains("--goal-test"), !extra,
+                   let target = args["target"] as? Frame,
+                   target["provider"] as? String == "opencode",
+                   target["model"] as? String == "opencode/test-free",
+                   args["text"] as? String == "Eco de aceptación",
+                   let dir = ProcessInfo.processInfo.environment["DAEDALUS_TEST_DIR"],
+                   ProcessInfo.processInfo.environment["PATH"]?.hasPrefix(dir + "/bin:") == true,
+                   FileManager.default.isExecutableFile(atPath:dir + "/bin/opencode") {
+                    return try authorized(id,"external_chat",["op":"chat","project":id,"operation":operation])
+                }
+                #endif
                 print("OK · envío directo sin ventana")
                 return ["cancelled":true]
             }

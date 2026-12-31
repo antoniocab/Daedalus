@@ -169,6 +169,34 @@ void (async () => {
           pref('[aria-label="Quitar Uno"]'),
         "quitar alias",
       );
+      pref('[aria-label="Cerrar ajustes"]').click();
+      const native = (data) =>
+        window.webkit.messageHandlers.desktop.postMessage(data);
+      const usage = (project) =>
+        native({ op: "usage", project, operation: { action: "read" } });
+      const a = (await native({ op: "restore" })).active;
+      const first = await usage(a);
+      if (
+        !first.enabled ||
+        !first.report.scheduler_enabled ||
+        first.report.project_chat_turns.opencode !== 1
+      )
+        throw Error("cuota o envíos de A");
+      $("#open").dataset.test = "B";
+      $("#open").click();
+      await wait(
+        () => $("section:not([hidden]) .start:enabled"),
+        "abrir B con planificador de A",
+      );
+      const b = (await native({ op: "restore" })).active;
+      const second = await usage(b);
+      if (
+        a === b ||
+        second.enabled ||
+        second.report.scheduler_enabled ||
+        Object.keys(second.report.project_chat_turns).length
+      )
+        throw Error("autorización o envíos de A heredados en B");
       return finish(null);
     }
     $("#open").click();
@@ -264,10 +292,49 @@ void (async () => {
       await wait(() => $("[data-model=direct]"), "selector directo");
       if (document.querySelectorAll("[data-model=direct] option").length !== 7)
         throw Error("catálogo duplicado");
+      const names = Array.from(
+        $("[data-model=direct]").options,
+        (o) => o.value,
+      );
+      if (new Set(names).size !== names.length || !names.includes("sonnet"))
+        throw Error("modelos duplicados");
+      selectRole("model", "direct", "test-free");
+      await wait(() => $("[data-level=direct]"), "esfuerzo del eco");
+      selectRole("level", "direct", "low");
+      $(".pickerDone").click();
+      type("Eco de aceptación");
+      await wait(
+        () =>
+          $(".send:enabled") &&
+          $(".pickSummary").textContent.includes("test-free"),
+        "destino del eco",
+      );
+      $(".composer textarea").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await wait(
+        () =>
+          $(".answer")?.textContent.includes("Eco verificado") &&
+          $(".send:disabled") &&
+          $(".composer textarea").value === "",
+        "eco de una sola llamada",
+      );
+      $(".pickSummary").click();
+      await wait(() => $("[data-model=direct]"), "volver al selector");
       selectRole("model", "direct", "sonnet");
       await wait(
         () => $("[data-route=direct]")?.value === "-1",
         "resolver conexión",
+      );
+      type("Conexión sin resolver");
+      await wait(
+        () =>
+          $(".send:disabled") && $("[data-route=direct]").options.length === 3,
+        "bloqueo de conexión ambigua",
       );
       const route = $("[data-route=direct]");
       selectRole(

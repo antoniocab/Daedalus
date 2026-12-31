@@ -150,7 +150,7 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 ### M3.9 · Compositor, Git y memoria de las conversaciones
 
-**Diseño aprobado. Implementación parcial.** Mantener la interfaz común con el chat en el centro. La barra lateral reúne Archivos, Git, conversaciones y Memoria del proyecto. La cabecera da acceso a cuotas y terminal. El compositor muestra quién recibirá el siguiente mensaje, con qué contexto y qué cuota comparte.
+**Aceptación local superada en macOS con proveedores simulados.** Mantener la interfaz común con el chat en el centro. La barra lateral reúne Archivos, Git, conversaciones y Memoria del proyecto. La cabecera da acceso a cuotas y terminal. El compositor muestra quién recibirá el siguiente mensaje, con qué contexto y qué cuota comparte.
 
 #### M3.9.1 · Modelos, equipos y cuotas
 
@@ -193,10 +193,12 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 #### M3.9.5 · Aceptación desde la aplicación
 
-- [ ] Probar un modelo con dos conexiones, uno sin esfuerzo configurable y dos funciones con el mismo modelo a niveles distintos. Verificar que el selector muestra cada modelo una sola vez, que el esfuerzo llega a la función correcta y que no se cambia de destino sin autorización.
-- [ ] Con proveedores simulados, cambiar de Directo a Equipo y de proyecto sin mezclar borradores, permisos ni cuotas. Verificar un solo envío por Enter, modo estricto, rechazo de contexto cambiado y espera por reserva sin consumir cuota.
-- [ ] En un repositorio temporal, descartar solo la parte sin preparar de un archivo parcialmente preparado. Verificar que cancelar o cambiar el archivo durante la revisión impide la escritura.
-- [ ] Archivar, reiniciar y restaurar. Borrar un hilo con una decisión confirmada, una sugerida y una compartida. Probar selección parcial, cancelación y recuperación tras interrupción. Tras reiniciar, comprobar el grafo, las fuentes y la búsqueda, los adjuntos compartidos y el aislamiento de un segundo proyecto.
+- [x] Probar un modelo con dos conexiones, uno sin esfuerzo configurable y dos funciones con el mismo modelo a niveles distintos. Verificar que el selector muestra cada modelo una sola vez, que el esfuerzo llega a la función correcta y que no se cambia de destino sin autorización.
+- [x] Con proveedores simulados, cambiar de Directo a Equipo y de proyecto sin mezclar borradores, permisos ni cuotas. Verificar un solo envío por Enter, modo estricto, rechazo de contexto cambiado y espera por reserva sin consumir cuota.
+- [x] En un repositorio temporal, descartar solo la parte sin preparar de un archivo parcialmente preparado. Verificar que cancelar o cambiar el archivo durante la revisión impide la escritura.
+- [x] Archivar, reiniciar y restaurar. Borrar un hilo con una decisión confirmada, una sugerida y una compartida. Probar selección parcial, cancelación y recuperación tras interrupción. Tras reiniciar, comprobar el grafo, las fuentes y la búsqueda, los adjuntos compartidos y el aislamiento de un segundo proyecto.
+
+**Resultado local.** La [batería de macOS](apps/desktop/README.md#aceptación-m395) verificó el envío único por Enter, la reserva sin llamadas extra, la revisión de adjuntos y el índice parcial. Tras abortar una transacción de borrado en SQLite, la prueba reinició la aplicación, repitió la selección y comprobó los vínculos, el índice de búsqueda y el archivo compartido. Se probaron dos proyectos temporales. Quedan fuera las cuentas reales y la validación en Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

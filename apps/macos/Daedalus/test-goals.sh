@@ -20,6 +20,13 @@ exe=pathlib.Path(__file__)
 msg=sys.stdin.read()
 with (exe.parent/'calls').open('a') as f:print(exe.name,file=f)
 if exe.name=='opencode':
+ if msg.startswith('Responde al mensaje actual.'):
+  assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#low',sys.argv
+  payload=json.loads(msg.splitlines()[-1])
+  assert payload==dict(message='Eco de aceptación',history=[],files=[],sources=[]),payload
+  print(json.dumps(dict(type='text',part=dict(text='Eco verificado'))))
+  print(json.dumps(dict(type='step_finish',part=dict(reason='stop'))))
+  sys.exit(0)
  if 'Planifica sin herramientas' in msg:
   assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#low',sys.argv
   reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
@@ -56,6 +63,7 @@ cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
 sleep 2
 touch -t 202501010000 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal --restart
-test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\ncodex\nopencode')"
+test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\nopencode\ncodex\nopencode')"
+echo "OK · un Enter, una llamada sin contexto, modelo y esfuerzo verificados"
 echo "OK · cuotas por perfil, 5 horas, 7 días, caducidad y autorización del planificador"
 echo "OK · /goal, revisión, aprobación, aplicación y recuperación sin repetir llamadas"

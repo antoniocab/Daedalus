@@ -201,6 +201,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                 let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell, review: self.reviewPatch) { prompt in
                     if self.smoke {
                         #if GOAL_FIXTURE
+                        if op == "chat", CommandLine.arguments.contains("--git-test"), let fixture = self.fixture,
+                           prompt.contains("M395 adjunto"), prompt.contains("sample.rs") {
+                            do {
+                                try "modificado".write(to:fixture.appendingPathComponent("A/sample.rs"),atomically:true,encoding:.utf8)
+                                return true
+                            } catch { return false }
+                        }
                         if op == "goal", CommandLine.arguments.contains("--goal-test") { return true }
                         if op == "usage", CommandLine.arguments.contains("--goal-test") {
                             return !prompt.contains("Codex") && !prompt.contains("OpenCode")
@@ -297,6 +304,15 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                   branch == "main" else { return false }
             if action == "discard" {
                 guard let diff = review["diff"] as? String else { return false }
+                #if GOAL_FIXTURE
+                if paths == ["README.md"], diff.contains("+cambio concurrente") {
+                    // Simulate an editor writing between review and confirmation.
+                    do {
+                        try "versión posterior".write(to:root.appendingPathComponent("README.md"),atomically:true,encoding:.utf8)
+                        return true
+                    } catch { return false }
+                }
+                #endif
                 if diff.utf8.count > 16384 && diff.contains("+fin del diff") {
                     print("OK · revisión completa de descarte paginada")
                 }
