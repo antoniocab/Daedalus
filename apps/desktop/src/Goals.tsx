@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Client, reason } from "./platform";
 import "./goals.css";
 
-type Team = { coordinator: string; workers: string[] };
+import { eligible, names, Models, Settings, Team } from "./Preferences";
 type Status = {
   state: string;
   view: {
@@ -51,11 +51,15 @@ const phases: Record<string, string> = {
 };
 const providers = ["opencode", "codex", "claude", "api"];
 export function Goals({
+  defaults,
+  preferences,
   api,
   thread,
   initial,
   request,
 }: {
+  defaults: Models;
+  preferences?: Settings;
   api: Client;
   thread: string;
   initial?: number;
@@ -68,6 +72,30 @@ export function Goals({
   const [form, edit] = useState(false);
   const [open, expand] = useState(true);
   const [team, setTeam] = useState<Team>();
+  const [roles, setRoles] = useState(providers.slice(0, 2));
+  function loadTeam(value?: Team) {
+    setTeam(value);
+    setRoles(
+      value
+        ? [
+            value.coordinator,
+            value.default_worker ??
+              (eligible(value).length === 1 ? eligible(value)[0] : ""),
+          ]
+        : providers.slice(0, 2),
+    );
+  }
+  useEffect(() => {
+    if (!form || !preferences) return;
+    if (preferences.mode?.mode === "direct") {
+      report(
+        "El proyecto está en modo directo. Selecciona Equipo para iniciar un objetivo.",
+      );
+    } else {
+      report("");
+      loadTeam(preferences.mode?.team);
+    }
+  }, [preferences]);
   const [task, setTask] = useState("");
   const [key, newKey] = useState("");
   const view = status?.view;
@@ -83,9 +111,9 @@ export function Goals({
       });
       if (mode && !mode.team)
         throw Error(
-          "Este proyecto utiliza modo directo. Configura un equipo con Legion para usar /goal.",
+          "Este proyecto utiliza modo directo. Configura un equipo con /agents para usar /goal.",
         );
-      setTeam(mode?.team);
+      loadTeam(mode?.team);
       setTask(text);
       newKey(crypto.randomUUID());
       edit(true);
@@ -254,24 +282,36 @@ export function Goals({
                     <span>
                       <select
                         name={name}
-                        defaultValue={
-                          team
-                            ? i
-                              ? team.workers[0]
-                              : team.coordinator
-                            : providers[i]
+                        required
+                        value={roles[i]}
+                        onChange={(e) =>
+                          setRoles(
+                            roles.map((old, j) =>
+                              j === i ? e.target.value : old,
+                            ),
+                          )
                         }
                       >
+                        {i === 1 &&
+                          team &&
+                          !team.default_worker &&
+                          eligible(team).length > 1 && (
+                            <option value="">Elige ejecutor</option>
+                          )}
                         {(team
                           ? i
-                            ? team.workers
+                            ? eligible(team)
                             : [team.coordinator]
                           : providers
                         ).map((p) => (
-                          <option key={p}>{p}</option>
+                          <option value={p} key={p}>
+                            {names[p] ?? p}
+                          </option>
                         ))}
                       </select>
                       <input
+                        key={roles[i] + ":" + (defaults[roles[i]] ?? "")}
+                        defaultValue={defaults[roles[i]] ?? ""}
                         name={i ? "model" : "planner"}
                         required
                         placeholder="ID del modelo"

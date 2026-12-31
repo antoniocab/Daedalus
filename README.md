@@ -14,6 +14,8 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
+Open **Equipo** or type `/agents` to configure the project’s coordinator, participation and executors. Use `/providers` to inspect local adapters and set model IDs, and `/effort` for manual or automatic effort. Local detection does not check sign-in or quota.
+
 Type `/` in desktop chat for local commands or `/goal Fix the failing test` to configure an autonomous team cycle. Review the files, models and call budget before starting. The latest goal stays linked to its thread. Approval and application are separate steps. See [desktop commands](apps/desktop/README.md#comandos-y-objetivos).
 
 [Build the first macOS desktop client](apps/desktop/README.md) to open projects in tabs, browse files and Git diffs, and try persistent chat. Cabra echoes messages locally by default. On restart, Daedalus restores tabs and the selected conversation in each project. Edit UTF-8 files up to 128 KiB in Files and save with ⌘S. Right-click a file to choose another app or reveal it in Finder. In Git, review diffs, stage or unstage individual files, commit staged changes and separately confirm a push to the same branch on `origin`. Open Terminal to choose a local shell for the active project. Hiding the panel keeps it running. The shell has your account’s permissions. Select previous turns explicitly and review the prompt before confirming an external send.

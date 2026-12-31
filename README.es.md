@@ -14,6 +14,8 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
+Abre **Equipo** o escribe `/agents` para configurar el coordinador, su participación y los ejecutores del proyecto. Usa `/providers` para consultar los adaptadores y guardar identificadores de modelo y `/effort` para ajustar el esfuerzo manual o automático. La detección local no comprueba sesiones ni cuotas.
+
 Escribe `/` en el chat de escritorio para ver los comandos locales o `/goal Corrige la prueba que falla` para configurar un ciclo autónomo en equipo. Revisa archivos, modelos y presupuesto antes de empezar. El último objetivo queda vinculado al hilo. Aprobar y aplicar son pasos separados. Consulta los [comandos de escritorio](apps/desktop/README.md#comandos-y-objetivos).
 
 [Compila la primera aplicación de macOS](apps/desktop/README.md) para abrir proyectos en pestañas, consultar archivos y diferencias de Git y probar el chat persistente. Cabra repite mensajes en local por defecto. Al reiniciar, Daedalus recupera las pestañas y el hilo elegido en cada proyecto. En Archivos puedes editar texto UTF-8 de hasta 128 KiB y guardar con ⌘S. Haz clic derecho para elegir otra aplicación o mostrar el archivo en Finder. En Git puedes revisar diferencias, preparar o retirar archivos, hacer commit del índice y confirmar por separado la publicación en la misma rama de `origin`. En Terminal puedes elegir una shell local por proyecto. Sigue activa al ocultar el panel y dispone de los permisos de tu cuenta. Puedes elegir qué turnos compartir antes de confirmar el envío a un proveedor externo.

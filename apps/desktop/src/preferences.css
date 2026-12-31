@@ -1,0 +1,176 @@
+.preferences {
+  width: min(610px, 92vw);
+  max-height: 88vh;
+  padding: 0;
+  color: inherit;
+  border: 1px solid #ffffff25;
+  border-radius: 20px;
+  background: linear-gradient(130deg, #262d37, #1a1c22 60%);
+  box-shadow: 0 24px 80px #0009;
+}
+.preferences::backdrop {
+  background: #080b105e;
+  backdrop-filter: blur(4px);
+}
+.preferences[open],
+.preferences form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.preferences
+  :is(
+    .prefHead,
+    .prefTabs,
+    .prefModes,
+    .prefActions,
+    .prefProvider,
+    label,
+    .prefWorkers
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.prefHead {
+  padding: 16px 21px 10px;
+}
+.prefHead strong {
+  font-size: 16px;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prefHead span,
+.preferences p,
+.preferences small,
+.prefActions span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.prefHead button,
+.prefProvider input {
+  margin-left: auto;
+}
+.prefTabs {
+  padding: 4px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.prefTabs button {
+  flex: 1;
+  justify-content: center;
+}
+.prefTabs [aria-pressed="true"] {
+  color: var(--accent);
+  background: #78bbff1c;
+}
+.preferences fieldset {
+  margin: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 14px 24px 20px;
+  border: 0;
+}
+.preferences h3 {
+  font-size: 13px;
+  margin: 17px 0 6px;
+}
+.preferences label {
+  min-height: 39px;
+}
+.preferences label :is(select, input:not([type="checkbox"], [type="radio"])),
+.prefProvider input {
+  padding: 7px 10px;
+  background: #0003;
+  border: 1px solid #ffffff20;
+  border-radius: 8px;
+  width: 48%;
+  min-width: 0;
+  margin-left: auto;
+}
+.preferences select {
+  cursor: pointer;
+}
+.preferences :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.prefModes label {
+  flex: 1;
+  background: #ffffff06;
+  padding: 0 12px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+.prefModes label:has(:checked) {
+  background: #78bbff16;
+  color: var(--accent);
+}
+.preferences .prefWorkers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 7px;
+  margin-bottom: 12px;
+}
+.preferences .prefWorkers label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 9px;
+  border: 1px solid var(--border);
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.prefWorkers small {
+  grid-column: 2;
+}
+.prefWorkers input {
+  grid-row: span 2;
+}
+.preferences .prefWorkers label:has(:checked) small {
+  color: #b4cde4;
+}
+.preferences select {
+  height: 32px;
+}
+header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prefWorkers label:has(:checked) {
+  border-color: #8cccff85;
+  background: #8cccff0a;
+}
+.prefProvider {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+.prefProvider p {
+  margin: 3px 0 0;
+}
+.prefProvider small {
+  margin-left: 4px;
+}
+.prefProvider div {
+  flex: 1;
+}
+.prefActions {
+  border-top: 1px solid var(--border);
+  padding: 13px 20px;
+}
+.prefActions span {
+  flex: 1;
+  text-align: center;
+}
+.preferences [role="alert"] {
+  color: #ffb6a1;
+}
+.prefActions button[type="submit"] {
+  background: var(--accent);
+  color: #142038;
+  font-weight: 600;
+  padding: 8px 18px;
+}

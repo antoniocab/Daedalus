@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Users,
   SquareTerminal,
   Plus,
   PanelLeft,
@@ -24,6 +25,7 @@ import {
 } from "./platform";
 import { TerminalPanel } from "./TerminalPanel";
 import { Chat, savers } from "./Chat";
+import { Preferences, Pane, Models, Settings } from "./Preferences";
 import { Sidebar } from "./Sidebar";
 import "./main.css";
 import { guards, useDocument } from "./documents";
@@ -94,6 +96,9 @@ function Workspace({
   visible: boolean;
   mark: (id: string, dirty: boolean) => void;
 }) {
+  const [pane, configure] = useState<Pane>();
+  const [defaults, setDefaults] = useState<Models>({});
+  const [preferences, updated] = useState<Settings>();
   const [sidebarCommand, navigate] = useState<{ name: string }>();
   const [terminal, setTerminal] = useState<"closed" | "shown" | "hidden">(
     "closed",
@@ -101,6 +106,20 @@ function Workspace({
   const toggleTerminal = () =>
     setTerminal((t) => (t === "shown" ? "hidden" : "shown"));
   const api = useMemo(() => client(p.project), [p.project]);
+  useEffect(() => {
+    let live = true;
+    api
+      .preferences<{ models: Models }>({ action: "models" })
+      .then((s) => {
+        if (live) setDefaults(s.models);
+      })
+      .catch((e) => {
+        if (live) warn(reason(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [api]);
   const [threads, list] = useState<Thread[]>([]);
   const [current, select] = useState<Thread>();
   const [error, warn] = useState("");
@@ -193,6 +212,18 @@ function Workspace({
   });
   return (
     <section hidden={!visible}>
+      {pane && (
+        <Preferences
+          api={api}
+          project={p.name}
+          start={pane}
+          close={() => configure(undefined)}
+          changed={(s) => {
+            updated(s);
+            setDefaults(s.models);
+          }}
+        />
+      )}
       <button
         className={"terminalToggle " + (terminal !== "closed" ? "running" : "")}
         aria-pressed={terminal === "shown"}
@@ -224,6 +255,14 @@ function Workspace({
           <header>
             <strong>{doc ? doc.title : (current?.title ?? p.name)}</strong>
             <div className="grow" />
+            <button
+              className="configure"
+              onClick={() => configure("agents")}
+              title="Equipo y proveedores"
+            >
+              <Users />
+              Equipo
+            </button>
             {doc ? (
               <button className="back" onClick={close}>
                 <ChevronLeft />
@@ -287,12 +326,16 @@ function Workspace({
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
+              defaults={defaults}
+              preferences={preferences}
               command={(name) =>
-                name === "new"
-                  ? change()
-                  : name === "terminal"
-                    ? setTerminal("shown")
-                    : navigate({ name })
+                name === "agents" || name === "providers" || name === "effort"
+                  ? configure(name)
+                  : name === "new"
+                    ? change()
+                    : name === "terminal"
+                      ? setTerminal("shown")
+                      : navigate({ name })
               }
               key={current.thread}
               project={p}

@@ -38,7 +38,8 @@ extension Bridge {
       else { throw Failure("Comprueba los modelos, archivos y presupuesto") }
       if let mode {
         guard let team = mode["team"] as? Frame, team["coordinator"] as? String == coordinator,
-          let workers = team["workers"] as? [String], workers.contains(worker)
+          let workers = team["workers"] as? [String],
+          worker == coordinator ? team["role"] as? String == "participate" : workers.contains(worker)
         else { throw Failure("El equipo no coincide con la configuración del proyecto") }
       }
       let info = try send("chat", ["operation": ["action": "info", "thread": thread]])

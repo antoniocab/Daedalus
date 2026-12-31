@@ -2,7 +2,7 @@ import Foundation
 
 // All access to Session and the set of user-selected roots is serial.
 final class Bridge {
-    private let session = Session()
+    let session = Session()
     private var roots: [String: URL] = [:]
     private var terminals: [String:String] = [:]
     let profile: URL
@@ -147,6 +147,8 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
+        case ("preferences", _):
+            return try preferences(id, args)
         case ("goal", _):
             guard let confirm, let review, let root = roots[id] else { throw Failure("permission_denied") }
             return try goal(id,args,root,review,confirm)

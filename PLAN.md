@@ -133,7 +133,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Revisar archivos, equipo, modelos y presupuesto antes de iniciar un ciclo autónomo. Recuperar el último ciclo del hilo por IPC. Mostrar fase, progreso y acciones de Legion. Separar aprobación, rechazo y aplicación con revisión nativa.
 - [x] Verificación en macOS con OpenCode y Codex simulados, un proyecto Rust temporal, ejecución de las pruebas tras aplicar y reinicio sin repetir llamadas.
 - [x] Revisión nativa de parches de /goal en macOS. Mostrar diferencias unificadas e informe por separado al consultar, aprobar y aplicar. Conservar el recibo de Legion en el puente.
-- [ ] Completar el catálogo previsto, equipo y memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+### M3.7 · Equipo y proveedores por proyecto
+
+- [x] Abrir la configuración desde la cabecera o con `/agents`, `/providers` y `/effort`. Consultar las capacidades de Legion y detectar las CLI sin iniciarlas.
+- [x] Configurar el modo directo, los roles nativos de Claude y los equipos con coordinador, participación, ejecutores y preferencia de ejecución. Usar la selección en `/goal`.
+- [x] Guardar identificadores de modelo por proveedor y proyecto en el perfil local. Mantener el proveedor del chat independiente y la confirmación de los envíos.
+- [x] Ajustar el esfuerzo manual o automático con tres niveles de complejidad y escala opcional del ejecutor.
+- [ ] Completar el catálogo previsto y la memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza
 

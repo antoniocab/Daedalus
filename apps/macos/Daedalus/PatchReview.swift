@@ -181,14 +181,21 @@ final class PatchDialog {
         precondition(code.contains("diff --git a/src/lib.rs") && code.contains("@@"))
         precondition(report.contains("verified") && report.contains("fix") && !report.contains("\"tasks\":"))
         precondition(alert.buttons.count == (decision == .show ? 1 : 2))
-        print("OK · revisión nativa · \(decision.rawValue)")
         tabs.selectTabViewItem(at: 0)
         let button = alert.buttons.last!
-        let timer = Timer(timeInterval: 0.15, repeats: false) { _ in
+        let timer = Timer(timeInterval: 0.2, repeats: true) { timer in
+            guard let window = button.window, window.isVisible,
+                  NSApp.modalWindow === window, button.isEnabled else { return }
+            timer.invalidate()
             button.performClick(nil)
         }
         RunLoop.main.add(timer, forMode: .modalPanel)
-        return present()
+        defer { timer.invalidate() }
+        let result = present()
+        precondition(result == (decision != .show))
+        print("OK · revisión nativa · \(decision.rawValue)")
+        fflush(stdout)
+        return result
     }
     #endif
 }

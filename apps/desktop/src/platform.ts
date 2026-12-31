@@ -57,6 +57,7 @@ export function client(project: string) {
   }
   return {
     terminal: <T>(operation: Operation) => call<T>("terminal", operation),
+    preferences: <T>(operation: Operation) => call<T>("preferences", operation),
     goal: <T>(operation: Operation) => call<T>("goal", operation),
     chat: <T>(operation: Operation) => call<T>("chat", operation),
     files: async (path: string) => {

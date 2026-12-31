@@ -240,7 +240,7 @@ final class Session {
             if let handle = try connectSocket(path) {
                 let proof = try controllerProof(handle,profile:profile,first:first)
                 connection = handle
-                var hello:Frame = ["op":"negotiate","requested":["engine":["workspace","chat","tasks","session_control","settings"]]]
+                var hello:Frame = ["op":"negotiate","requested":["engine":["workspace","chat","tasks","session_control","settings","providers"]]]
                 if let proof { hello["proof"] = proof }
                 let ready = try call(hello)
                 guard let pid = ready["pid"] as? Int, let caps = ready["capabilities"] as? [String],

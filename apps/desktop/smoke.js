@@ -50,11 +50,52 @@ void (async () => {
       await finish(null);
       return;
     }
+    const pref = (selector) => $(".preferences " + selector);
+    const panel = async (name) => {
+      pref('[data-pane="' + name + '"]:enabled').click();
+      await wait(
+        () => pref('[data-pane="' + name + '"][aria-pressed=true]'),
+        name,
+      );
+    };
+    const savePref = async () => {
+      await wait(() => pref("button[type=submit]:enabled"), "guardar ajustes");
+      pref("button[type=submit]").click();
+      await wait(
+        () =>
+          pref(".prefActions [role=status]")?.textContent.includes("Guardado"),
+        "persistir ajustes",
+      );
+    };
+    const put = (name, value) => {
+      const el = pref('[name="' + name + '"]');
+      Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(el),
+        "value",
+      ).set.call(el, value);
+      el.dispatchEvent(
+        new Event(el.tagName === "SELECT" ? "change" : "input", {
+          bubbles: true,
+        }),
+      );
+    };
     if (window.goalTest && window.testPhase === "restart") {
       await wait(
         () => $(".goals")?.textContent.includes("Aplicado"),
         "Recuperar objetivo",
       );
+      $(".configure").click();
+      await wait(
+        () =>
+          pref("[name=preferred]")?.value === "codex" &&
+          pref("[name=participate]")?.checked,
+        "equipo guardado",
+      );
+      await panel("providers");
+      if (pref("[name=model-opencode]").value !== "opencode/test-free")
+        throw Error("modelo perdido");
+      await panel("effort");
+      if (!pref("[name=automatic]").checked) throw Error("esfuerzo perdido");
       return finish(null);
     }
     $("#open").click();
@@ -62,6 +103,44 @@ void (async () => {
     if (window.goalTest) {
       $(".start").click();
       await wait(() => $(".composer textarea:enabled"), "chat");
+      type("/agents");
+      await wait(() => $(".send:enabled"), "abrir ajustes");
+      $(".send").click();
+      await wait(() => pref("[name=leader]"), "equipo");
+      pref("[name=mode][value=direct]").click();
+      put("directAgent", "claude");
+      put("primaryModel", "opus");
+      put("nativeWorker", "sonnet");
+      await savePref();
+      pref('[aria-label="Cerrar ajustes"]').click();
+      $(".configure").click();
+      await wait(
+        () =>
+          pref("[name=primaryModel]")?.value === "opus" &&
+          pref("[name=nativeWorker]")?.value === "sonnet",
+        "roles de Claude",
+      );
+      pref("[name=mode][value=team]").click();
+      pref("[value=codex][type=checkbox]").click();
+      if (!pref("[role=alert]") || pref("button[type=submit]:enabled"))
+        throw Error("equipo sin ejecutores");
+      pref("[value=codex][type=checkbox]").click();
+      pref("[name=participate]").click();
+      put("preferred", "codex");
+      await savePref();
+      await panel("providers");
+      if (!pref("[data-provider=codex]").innerText.includes("CLI detectada"))
+        throw Error("sin CLI");
+      put("model-opencode", "invalid");
+      pref("button[type=submit]").click();
+      await wait(() => pref(".prefActions [role=alert]"), "modelo inválido");
+      put("model-opencode", "opencode/test-free");
+      put("model-codex", "gpt-6-luna");
+      await savePref();
+      await panel("effort");
+      pref("[name=automatic]").click();
+      await savePref();
+      pref('[aria-label="Cerrar ajustes"]').click();
       type("/desconocido");
       await wait(() => $(".send:enabled"), "comando");
       $(".send").click();
@@ -73,12 +152,14 @@ void (async () => {
       await wait(() => $(".send:enabled"), "objetivo");
       $(".send").click();
       await wait(() => $(".goals form"), "formulario");
-      for (const [name, value] of Object.entries({
-        files: "src/lib.rs",
-        planner: "opencode/test-free",
-        model: "gpt-6-luna",
-      }))
-        $(".goals [name=" + name + "]").value = value;
+      if (
+        $(".goals [name=worker]").value !== "codex" ||
+        !$(".goals [name=worker] option[value=opencode]") ||
+        $(".goals [name=planner]").value !== "opencode/test-free" ||
+        $(".goals [name=model]").value !== "gpt-6-luna"
+      )
+        throw Error("equipo del objetivo");
+      $(".goals [name=files]").value = "src/lib.rs";
       $(".goals button[type=submit]").click();
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";
@@ -242,7 +323,7 @@ void (async () => {
     await wait(() => $(".gitRow button")?.title === "README.md", "git status");
     $(".gitRow button").click();
     await wait(() => $("pre")?.textContent.includes("+A"), "git diff");
-    $("header button").click();
+    $("header .back").click();
     if (window.gitTest) {
       const click = async (selector) => {
         await wait(() => $(selector + ":enabled"), selector);
@@ -293,10 +374,18 @@ void (async () => {
     );
     type("Borrador de A");
     await window.flushDrafts();
-    $("select").value = "opencode";
-    $("select").dispatchEvent(new Event("change", { bubbles: true }));
+    $(".configure").click();
+    await wait(() => pref("[name=leader]"), "equipo A");
+    await panel("providers");
+    put("model-opencode", "opencode-go/test");
+    await savePref();
+    pref('[aria-label="Cerrar ajustes"]').click();
+    $(".model select").value = "opencode";
+    $(".model select").dispatchEvent(new Event("change", { bubbles: true }));
     await wait(() => $(".chooseHistory"), "history");
     const model = $("input[aria-label=Modelo]");
+    if (model.value !== "opencode-go/test")
+      throw Error("modelo del proyecto A");
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",
@@ -409,6 +498,12 @@ void (async () => {
       () => $("section:not([hidden]) .chat textarea:enabled"),
       "B chat",
     );
+    active(".configure").click();
+    await wait(() => pref("[name=leader]"), "equipo B");
+    await panel("providers");
+    if (pref("[name=model-opencode]").value)
+      throw Error("modelo compartido entre proyectos");
+    pref('[aria-label="Cerrar ajustes"]').click();
     type("Borrador de B");
     await window.flushDrafts();
     await finish(null);

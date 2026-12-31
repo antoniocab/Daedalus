@@ -1,4 +1,4 @@
-# Daedalus · M3.6
+# Daedalus · M3.7
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -42,6 +42,14 @@ Pulsa el icono de terminal junto a las pestañas o **Ctrl + acento grave**. Elig
 - Ocultar el panel o cambiar de proyecto conserva la sesión. Puedes mantener una terminal por proyecto y hasta ocho en el controlador. El texto y los comandos del chat no se ejecutan automáticamente.
 - La papelera cierra la sesión. Cerrar la pestaña, desconectar el controlador o salir de la app también la termina. Las terminales no se restauran al reiniciar. La shell puede guardar su propio historial.
 
+## Equipo y proveedores
+
+Abre **Equipo** en la cabecera del chat. Cada pestaña de proyecto conserva sus ajustes. Guarda o restablece los cambios antes de pasar a otra sección.
+
+- **Equipo** (`/agents`). En modo equipo elige quién coordina y revisa, marca los ejecutores y decide si el coordinador también puede ejecutar. Si hay varios, puedes elegir uno predeterminado o decidir en cada objetivo. El modo directo configura el lanzador de Legion. Claude Code admite modelo principal y ejecutor nativo opcional. Para usar `/goal` necesitas el modo equipo.
+- **Proveedores** (`/providers`). Consulta las capacidades y la detección local. «CLI detectada» indica que el host encontró el ejecutable. No verifica sesión, modelo ni cuota. Configura la autenticación fuera de Daedalus. Introduce solo identificadores de modelo, nunca credenciales. Para OpenCode usa el prefijo `opencode/` u `opencode-go/`. Los valores opcionales se guardan en `models-<UUID>.json` en el perfil privado de este Mac y se proponen al elegir un proveedor en el chat o en un nuevo objetivo. Puedes sustituirlos para el encargo actual.
+- **Esfuerzo** (`/effort`). Configura niveles manuales o asigna niveles a tareas simples, estándar y complejas. El ejecutor puede tener su propia escala. Depende de la compatibilidad del modelo. El chat conserva su selector independiente.
+
 ## Comandos y objetivos
 
 Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab para completar, Enter para enviar y Escape para cerrar el menú. `/help` muestra el catálogo. Las entradas que empiezan por barra se procesan en local. Para comentar una ruta absoluta, escribe texto antes de la ruta.
@@ -49,7 +57,7 @@ Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab 
 - `/new`, `/resume`, `/clear` y `/stop` crean un chat, enfocan el historial, limpian la vista o detienen la respuesta. `/model` enfoca el selector y `/status` muestra proyecto, rama, proveedor y estado del chat.
 - `/git` y `/diff` abren Git para seleccionar un cambio. `/commit` enfoca el mensaje sin crear el commit. `/terminal` muestra el panel del proyecto.
 - Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y los identificadores de ambos modelos. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
-- Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar un equipo existente o salir del modo directo usa la CLI. El proveedor del chat se elige por separado.
+- Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar el equipo o salir del modo directo usa `/agents`. El proveedor del chat se elige por separado.
 - Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El coordinador revisa el resultado.
 - `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
 - **Ver propuesta** abre el parche en una ventana nativa de macOS. **Cambios** muestra los archivos, el recuento de líneas y el código con altas en verde y bajas en rojo. En **Informe** puedes consultar el objetivo, las verificaciones, la revisión del coordinador y el plan.

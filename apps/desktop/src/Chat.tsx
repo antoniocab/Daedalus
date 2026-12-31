@@ -10,10 +10,14 @@ import {
 } from "lucide-react";
 import { Body, Client, Project, Thread, reason } from "./platform";
 
+import type { Models, Settings } from "./Preferences";
 import { Goals } from "./Goals";
 const commands = [
   ["goal", "Configurar o consultar el objetivo autónomo"],
   ["new", "Abrir otro chat"],
+  ["agents", "Configurar equipo y participación"],
+  ["providers", "Ver proveedores y modelos"],
+  ["effort", "Configurar esfuerzo del proyecto"],
   ["model", "Elegir proveedor"],
   ["resume", "Ir al historial de conversaciones"],
   ["git", "Abrir control de versiones"],
@@ -49,6 +53,8 @@ const choices = {
 type Provider = keyof typeof choices;
 
 export function Chat({
+  defaults,
+  preferences,
   command,
   api,
   project,
@@ -56,6 +62,8 @@ export function Chat({
   branch,
   visible,
 }: {
+  defaults: Models;
+  preferences?: Settings;
   command: (name: string) => void;
   api: Client;
   project: Project;
@@ -80,6 +88,15 @@ export function Chat({
     expand(false);
   }
   const [model, setModel] = useState("");
+  const previousDefaults = useRef(defaults);
+  useEffect(() => {
+    const previous = previousDefaults.current[provider] ?? "";
+    previousDefaults.current = defaults;
+    if (model === previous && model !== (defaults[provider] ?? "")) {
+      setModel(defaults[provider] ?? "");
+      resetHistory();
+    }
+  }, [defaults]);
   const [notice, report] = useState("");
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -321,7 +338,19 @@ export function Chat({
           .filter(Boolean)
           .join(" · "),
       );
-    if (["new", "terminal", "resume", "git", "diff", "commit"].includes(name))
+    if (
+      [
+        "agents",
+        "providers",
+        "effort",
+        "new",
+        "terminal",
+        "resume",
+        "git",
+        "diff",
+        "commit",
+      ].includes(name)
+    )
       command(name);
   }
   const blocked =
@@ -381,6 +410,8 @@ export function Chat({
     <>
       {ready && (
         <Goals
+          defaults={defaults}
+          preferences={preferences}
           api={api}
           thread={thread.thread}
           initial={initialGoal}
@@ -541,7 +572,7 @@ export function Chat({
                 onChange={(e) => {
                   choose(e.target.value as Provider);
                   resetHistory();
-                  setModel("");
+                  setModel(defaults[e.target.value] ?? "");
                 }}
               >
                 {Object.entries(choices).map(([v, n]) => (
