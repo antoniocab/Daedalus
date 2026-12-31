@@ -24,6 +24,7 @@ final class Bridge {
     }
     private struct Layout: Codable {
         var tabs: [Tab] = []
+        var strictChat: Set<String>?
         var active: String?
     }
     private var layout = Layout()
@@ -42,7 +43,7 @@ final class Bridge {
             saved = try JSONDecoder().decode(Layout.self, from:Data(contentsOf:file))
         }
         var projects = [Frame]()
-        var valid = Layout()
+        var valid = Layout(strictChat:saved.strictChat)
         for tab in saved.tabs {
             let url = URL(fileURLWithPath:tab.path)
             var directory: ObjCBool = false
@@ -165,21 +166,56 @@ final class Bridge {
         case ("files", "save"): permission = "file_write"
         case ("desktop", "open_external"), ("desktop", "reveal"): permission = action
         case ("git", "status"), ("git", "diff"): permission = "git"
+        case ("chat", "strict"):
+            if let value = args["enabled"] as? Bool {
+                var next = layout
+                var strict = next.strictChat ?? []
+                if value { strict.insert(id) } else { strict.remove(id) }
+                next.strictChat = strict
+                try persist(next)
+            }
+            return ["enabled":layout.strictChat?.contains(id) == true]
         case ("chat", "send_provider"):
             guard let confirm, args["context"] == nil, args["history"] as? Bool == false,
                   args["text"] is String, let ids = operation.removeValue(forKey:"selected") as? [String],
-                  ids.count <= 20 else { throw Failure("Selección inválida") }
-            _ = try connect()
-            var preview = operation
-            preview["preview"] = true
-            if !ids.isEmpty { preview["context"] = ["selected":ids] }
-            let result = try session.call(["op":"chat","project":id,"operation":preview])
-            guard result["project"] as? String == id, result["type"] as? String == "chat_preview",
-                  let prompt = result["prompt"] as? String, let proof = result["confirmation"] as? String
-                  else { throw Failure("No se pudo preparar el envío") }
-            guard confirm(prompt) else { return ["cancelled":true] }
+                  let paths = operation.removeValue(forKey:"paths") as? [String],
+                  let recall = operation.removeValue(forKey:"recall") as? String,
+                  paths.count <= 8, ids.count <= 20 else { throw Failure("Selección inválida") }
             operation["preview"] = false
-            if !ids.isEmpty { operation["context"] = ["selected":ids,"confirmation":proof] }
+            let extra = !ids.isEmpty || !paths.isEmpty || !recall.isEmpty
+            if extra || layout.strictChat?.contains(id) == true {
+                var context:Frame = ["selected":ids]
+                if !recall.isEmpty { context["recall"] = recall }
+                if !paths.isEmpty {
+                    var files = [[String:String]]()
+                    for path in paths {
+                        let file = try authorized(id,"files",["op":"files","project":id,"operation":["action":"read","path":path]])
+                        guard let text = file["text"] as? String, text.utf8.count <= 8192 else {
+                            throw Failure("Cada adjunto debe ser texto de hasta 8 KiB.")
+                        }
+                        files.append(["path":path,"text":text])
+                    }
+                    context["attachments"] = paths
+                    context["files"] = files
+                }
+                var preview = operation
+                preview["preview"] = true
+                if extra { preview["context"] = context }
+                let result = try authorized(id,nil,["op":"chat","project":id,"operation":preview])
+                guard result["type"] as? String == "chat_preview",
+                      let prompt = result["prompt"] as? String, let proof = result["confirmation"] as? String
+                      else { throw Failure("No se pudo preparar el envío") }
+                guard confirm(prompt) else { return ["cancelled":true] }
+                if extra {
+                    context["confirmation"] = proof
+                    operation["context"] = context
+                }
+            }
+            // Smoke runs never dispatch a message to an installed provider.
+            if CommandLine.arguments.contains("--smoke") {
+                print("OK · envío directo sin ventana")
+                return ["cancelled":true]
+            }
             permission = "external_chat"
         case ("chat", let a) where ["info","event","next","create","draft","send_local","cancel","clear"].contains(a):
             permission = nil

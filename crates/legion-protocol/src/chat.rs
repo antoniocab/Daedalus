@@ -15,6 +15,9 @@ pub struct Attachment {
 pub struct TurnContext {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub selected: Vec<Uuid>,
+    /// Explicit, bounded project recall. Never inferred from the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recall: Option<String>,
     #[serde(default)]
     pub attachments: Vec<String>,
     #[serde(default)]

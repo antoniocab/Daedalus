@@ -29,6 +29,8 @@ cat "$DAEDALUS_TEST_DIR/first.log"
 for action in open choose reveal; do
     grep -q "destino autorizado · $action README.md" "$DAEDALUS_TEST_DIR/first.log"
 done
+grep -q 'envío directo sin ventana' "$DAEDALUS_TEST_DIR/first.log"
+grep -q 'modo estricto' "$DAEDALUS_TEST_DIR/first.log"
 grep -q 'vista previa con historial' "$DAEDALUS_TEST_DIR/first.log"
 test -s "$DAEDALUS_TEST_DIR/profile/tabs.json"
 if grep -q 'Borrador' "$DAEDALUS_TEST_DIR/profile/tabs.json"; then exit 1; fi

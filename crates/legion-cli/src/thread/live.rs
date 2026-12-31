@@ -151,6 +151,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                 let context = (!files.is_empty() || !job.attach.is_empty()).then_some(
                     legion_protocol::chat::TurnContext {
                         selected: vec![],
+                        recall: None,
                         attachments: job.attach,
                         files,
                         confirmation: job.confirm_context,

@@ -69,8 +69,18 @@ export function Chat({
 
   const [selected, pick] = useState<string[]>([]);
   const [picking, expand] = useState(false);
+  const [strict, setStrict] = useState(false);
+  const [paths, setPaths] = useState("");
+  const [recall, setRecall] = useState("");
+  const attachments = paths
+    .split("\n")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const extra = attachments.length + selected.length + Number(!!recall.trim());
   const turns = rows.filter((r) => r.complete && r.request);
   function resetHistory() {
+    setPaths("");
+    setRecall("");
     pick([]);
     expand(false);
   }
@@ -140,7 +150,9 @@ export function Chat({
     let live = true;
     async function load() {
       const info = await op<Info>("info");
+      const mode = await op<{ enabled: boolean }>("strict");
       if (!live) return;
+      setStrict(mode.enabled);
       draft.current = {
         value: info.text,
         saved: info.text,
@@ -351,7 +363,11 @@ export function Chat({
     !ready ||
     !text.trim() ||
     (!slash && !picker.valid) ||
-    draft.current.attachments.length > 0;
+    (draft.current.attachments.length > 0 &&
+      (!external ||
+        slash ||
+        draft.current.attachments.some((p) => !attachments.includes(p)))) ||
+    attachments.length > 8;
   async function submit() {
     if (blocked || (key && text.trim() !== "/stop")) return;
     setBusy(true);
@@ -382,6 +398,8 @@ export function Chat({
                 },
                 history: false,
                 selected,
+                paths: attachments,
+                recall: recall.trim(),
               }
             : {}),
         },
@@ -400,8 +418,8 @@ export function Chat({
       setSaving(false);
     } catch (e) {
       report(
-        selected.length && e instanceof Error && e.message === "invalid_request"
-          ? "Revisa el modelo y el mensaje. Elige menos turnos o usa turnos más recientes si el historial supera el límite."
+        extra && e instanceof Error && e.message === "invalid_request"
+          ? "Comprueba que haya recuerdos coincidentes, que las rutas sean únicas y que el historial quepa en 16 KiB."
           : reason(e),
       );
     } finally {
@@ -427,7 +445,9 @@ export function Chat({
             <h1>¿Qué tienes en mente?</h1>
             <p>
               {external
-                ? "Confirma cada envío al proveedor seleccionado."
+                ? strict
+                  ? "Revisa cada envío antes de compartirlo."
+                  : "Solo se envía tu mensaje. Añade contexto si lo necesitas."
                 : "Elige un modelo o configura un equipo para /goal."}
             </p>
           </div>
@@ -463,12 +483,67 @@ export function Chat({
         )}
         {draft.current.attachments.length > 0 && (
           <small>
-            Este borrador tiene adjuntos. Continúa desde la CLI para revisarlos.
+            Adjuntos del borrador · {draft.current.attachments.join(", ")}
+            {external && (
+              <button
+                disabled={busy || !!key}
+                onClick={() => {
+                  setPaths(draft.current.attachments.join("\n"));
+                  expand(true);
+                }}
+              >
+                Revisar adjuntos
+              </button>
+            )}
           </small>
         )}
         {external && picking && (
           <div className="turns">
-            <small>Elige hasta 20 turnos completos · 16 KiB en total</small>
+            <label>
+              <input
+                className="strictChat"
+                type="checkbox"
+                checked={strict}
+                disabled={!ready || busy || !!key}
+                onChange={async (e) => {
+                  setBusy(true);
+                  try {
+                    setStrict(
+                      (
+                        await op<{ enabled: boolean }>("strict", {
+                          enabled: e.target.checked,
+                        })
+                      ).enabled,
+                    );
+                  } catch (error) {
+                    report(reason(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+              Confirmar cada envío externo en este proyecto
+            </label>
+            <div className="contextFields">
+              <textarea
+                aria-label="Adjuntos"
+                placeholder="Rutas del proyecto, una por línea · hasta 8 de 8 KiB"
+                rows={2}
+                value={paths}
+                disabled={busy || !!key}
+                onChange={(e) => setPaths(e.target.value)}
+              />
+              <input
+                aria-label="Recuerdos"
+                placeholder="Buscar recuerdos del proyecto · hasta 5"
+                value={recall}
+                disabled={busy || !!key}
+                onChange={(e) => setRecall(e.target.value)}
+              />
+            </div>
+            {turns.length > 0 && (
+              <small>Historial · hasta 20 turnos completos y 16 KiB</small>
+            )}
             {turns.map((r) => (
               <label key={r.request}>
                 <input
@@ -569,14 +644,14 @@ export function Chat({
           />
           <div className="line">
             <Summary picker={picker} disabled={busy || !!key} />
-            {external && turns.length > 0 && (
+            {external && (
               <button
                 className="chooseHistory"
                 disabled={busy || !!key}
                 aria-expanded={picking}
                 onClick={() => expand(!picking)}
               >
-                Historial · {selected.length}
+                Contexto{extra ? " · " + extra : ""}
               </button>
             )}
             <div className="grow" />
@@ -587,7 +662,9 @@ export function Chat({
                   ? "Detener"
                   : picker.team && !slash
                     ? "Configurar objetivo"
-                    : "Enviar"
+                    : external && !slash && (strict || extra)
+                      ? "Revisar envío"
+                      : "Enviar"
               }
               disabled={key ? busy : blocked}
               onClick={() =>
@@ -617,7 +694,18 @@ export function Chat({
               : picker.team
                 ? "Revisar antes de iniciar /goal"
                 : external
-                  ? "Solo el mensaje actual"
+                  ? extra
+                    ? "Revisar · " +
+                      [
+                        selected.length && selected.length + " turnos",
+                        attachments.length && attachments.length + " adjuntos",
+                        recall.trim() && "recuerdos",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : strict
+                      ? "Solo mensaje · confirmar"
+                      : "Solo el mensaje actual"
                   : "Sin consumo de cuota"}
         </footer>
       </div>

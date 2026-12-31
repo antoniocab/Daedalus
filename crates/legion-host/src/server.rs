@@ -390,6 +390,19 @@ fn serve(
             reply(result)?;
             continue;
         }
+        if let Command::Chat {
+            operation:
+                legion_protocol::chat::ChatOp::SendProvider {
+                    context: Some(ctx), ..
+                },
+            ..
+        } = &req.command
+            && ctx.recall.is_some()
+            && (scope.is_some() || !granted.engine.contains(&EngineCapability::Memory))
+        {
+            reply(Reply::error(ErrorCode::PermissionDenied))?;
+            continue;
+        }
         if granted.engine.contains(&EngineCapability::SessionControl)
             && let Some((project, needed)) = Permission::required(&req.command)
         {

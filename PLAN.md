@@ -169,9 +169,9 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 #### M3.9.2 · Enviar desde el chat
 
-- [ ] **Enter** o **Enviar** manda el mensaje ordinario al destino visible sin ventana adicional. **Mayús+Enter** inserta una línea. Ofrecer un modo estricto opcional que pida confirmación en cada envío.
-- [ ] Mostrar el alcance junto al borrador, por defecto solo el mensaje. Permitir revisar y autorizar explícitamente historial, adjuntos y recuerdos antes de compartirlos. Si cambia el destinatario o el contenido autorizado, invalidar la autorización anterior y volver a revisar el contexto afectado.
-- [ ] Mantener la validación del contenido y los permisos en Legion. Cancelar conserva el borrador y evita el envío. El chat ordinario no concede permisos para ejecutar objetivos, aprobar o aplicar parches, modificar Git ni publicar.
+- [x] **Enter** o **Enviar** manda el mensaje ordinario al destino visible sin ventana adicional. **Mayús+Enter** inserta una línea. Ofrecer un modo estricto opcional que pida confirmación en cada envío.
+- [x] Mostrar el alcance junto al borrador, por defecto solo el mensaje. Permitir revisar y autorizar explícitamente historial, adjuntos y recuerdos antes de compartirlos. Si cambia el destinatario o el contenido autorizado, invalidar la autorización anterior y volver a revisar el contexto afectado.
+- [x] Mantener la validación del contenido y los permisos en Legion. Cancelar conserva el borrador y evita el envío. El chat ordinario no concede permisos para ejecutar objetivos, aprobar o aplicar parches, modificar Git ni publicar.
 
 #### M3.9.3 · Git por archivo
 

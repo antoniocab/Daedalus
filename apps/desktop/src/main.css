@@ -495,9 +495,25 @@ pre {
   font-size: 12px;
   color: #bcd3ec;
 }
+.contextFields {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+.contextFields :is(input, textarea) {
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: #16191f;
+  border: 1px solid #ffffff20;
+  padding: 7px 9px;
+  border-radius: 7px;
+  resize: vertical;
+  min-width: 0;
+}
 .turns {
   padding: 12px;
-  max-height: 150px;
+  max-height: min(29vh, 260px);
   overflow: auto;
   background: #20232b;
   border-radius: 12px;

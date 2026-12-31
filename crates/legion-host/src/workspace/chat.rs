@@ -198,8 +198,7 @@ impl Workspace {
                 ensure!(
                     !selective
                         || (!history
-                            && !shared
-                            && context.attachments.is_empty()
+                            && (shared || context.attachments.is_empty())
                             && text.is_some()
                             && context.selected.len() <= 20),
                     E::InvalidRequest
@@ -208,11 +207,16 @@ impl Workspace {
                     text.is_some() || context.attachments.is_empty(),
                     E::InvalidRequest
                 );
+                let disclosure = shared || selective || context.recall.is_some();
                 ensure!(
-                    context.confirmation.is_some() == ((shared || selective) && !preview),
+                    context.recall.is_none() || (text.is_some() && !history),
                     E::InvalidRequest
                 );
-                let context_digest = (shared || selective || !context.attachments.is_empty())
+                ensure!(
+                    context.confirmation.is_some() == (disclosure && !preview),
+                    E::InvalidRequest
+                );
+                let context_digest = (disclosure || !context.attachments.is_empty())
                     .then(|| digest(&(&context, &text)))
                     .transpose()?;
                 if !preview && let Some(e) = store.chat_request(thread, key)? {
@@ -272,9 +276,31 @@ impl Workspace {
                     } else {
                         vec![]
                     };
-                    let prompt = legion_runtime::chat::prompt(&answer, &past, &context.files, &[])
-                        .map_err(|_| E::InvalidRequest)?;
-                    if preview || shared || selective {
+                    // Resolve again on dispatch so changed or forgotten facts invalidate the proof.
+                    let mut sources = Vec::new();
+                    if let Some(query) = &context.recall {
+                        ensure!(
+                            !query.trim().is_empty() && query.len() <= 256,
+                            E::InvalidRequest
+                        );
+                        for f in store
+                            .recall(query, 0, 5, 4096)
+                            .map_err(|_| E::InvalidRequest)?
+                        {
+                            sources.push(legion::chat::Source {
+                                source: f.source,
+                                relation: f.relation,
+                                target: f.target,
+                                created: f.created,
+                                state: f.state,
+                            });
+                        }
+                        ensure!(!sources.is_empty(), E::InvalidRequest);
+                    }
+                    let prompt =
+                        legion_runtime::chat::prompt(&answer, &past, &context.files, &sources)
+                            .map_err(|_| E::InvalidRequest)?;
+                    if preview || disclosure {
                         let confirmation = digest(&(
                             project,
                             thread,

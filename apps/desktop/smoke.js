@@ -576,22 +576,52 @@ void (async () => {
     if ($(".composer textarea").value !== "Borrador de A")
       throw Error("borrador perdido");
     await wait(() => $(".send:enabled"), "model");
+    const press = (shiftKey) =>
+      $(".composer textarea").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          shiftKey,
+        }),
+      );
+    if (!press(true) || press(false)) throw Error("Enter / Mayús+Enter");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await wait(() => $(".send:enabled"), "direct");
     $(".chooseHistory").click();
-    await wait(() => $(".turns input"), "turn");
-    $(".turns input").click();
+    await wait(() => $(".strictChat"), "strict mode");
+    $(".strictChat").click();
+    await wait(
+      () => $(".strictChat:checked") && $(".send:enabled"),
+      "strict persisted",
+    );
+    $(".send").click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await wait(() => $(".strictChat:enabled"), "strict cancelled");
+    $(".strictChat").click();
+    await wait(() => $(".strictChat:enabled:not(:checked)"), "reset strict");
+    $(".turns input[type=checkbox]:not(.strictChat)").click();
     await wait(
       () => $(".chooseHistory").textContent.includes("1"),
       "selection",
     );
+    const contextFiles = $(".contextFields textarea");
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    ).set.call(contextFiles, "README.md");
+    contextFiles.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(() => $(".chooseHistory").textContent.includes("2"), "files");
     $(".send").click();
     await new Promise((resolve) => setTimeout(resolve, 300));
     await wait(
       () =>
         $(".send:enabled") &&
         !$(".bottom [role=alert]") &&
-        $(".chat textarea").value === "Borrador de A",
+        $(".composer textarea").value === "Borrador de A",
       "cancel preview",
     );
+    $(".chooseHistory").click();
     $(".tree button[title='sample.rs']").click();
     await wait(
       () => $(".fileStatus")?.textContent.includes("Mixto · Rust"),

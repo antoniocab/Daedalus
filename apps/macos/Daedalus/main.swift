@@ -206,7 +206,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                             return !prompt.contains("Codex") && !prompt.contains("OpenCode")
                         }
                         #endif
-                        if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
+                        if op == "chat" && prompt.contains("Borrador de A") && !prompt.contains("Prueba local") {
+                            print("OK · modo estricto")
+                        }
+                        if prompt.contains("Prueba local") && prompt.contains("Borrador de A") && prompt.contains("A externo") {
                             print("OK · vista previa con historial")
                         }
                         return false

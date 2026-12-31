@@ -1291,11 +1291,11 @@ fn incomplete_chat_preserves_deltas_but_only_complete_answers_enter_history() {
 #[test]
 #[ignore = "Unix sockets and simulated provider CLIs"]
 fn selected_turns_need_consent_and_exclude_unselected_messages() {
-    let (h, tickets) = fixture(4);
+    let (h, tickets) = fixture(6);
     let id = run(&h, &["new", "selection"], None, true);
     let other = run(&h, &["new", "other"], None, true);
     let mut c = h.raw();
-    c.call(json!({"op":"negotiate","proof":tickets[0],"requested":{"engine":["workspace","chat","external_chat"]}}));
+    c.call(json!({"op":"negotiate","proof":tickets[0],"requested":{"engine":["workspace","chat","external_chat","memory"]}}));
     let project = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
     let keys = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
     for (key, text) in keys.iter().zip(["first", "PRIVATE", "last"]) {
@@ -1309,8 +1309,23 @@ fn selected_turns_need_consent_and_exclude_unselected_messages() {
         "text":"now","key":Uuid::new_v4(),"thread":id,"history":false,"preview":true,
         "context":{"selected":[keys[2],keys[0]]}
     }});
+    let history_only = c.call(request.clone());
+    assert!(history_only["prompt"].as_str().unwrap().contains("first"));
+    let fact = c.call(json!({"op":"memory","project":project,"operation":{"action":"remember","source":"Daedalus","relation":"uses","target":"Legion"}}));
+    assert!(fact["id"].is_number(), "{fact}");
+    request["operation"]["context"]["recall"] = json!("Daedalus");
+    request["operation"]["context"]["attachments"] = json!(["note.md"]);
+    request["operation"]["context"]["files"] =
+        json!([{"path":"note.md","text":"approved snapshot"}]);
+    let mut restricted = h.raw();
+    restricted.call(json!({"op":"negotiate","requested":{"engine":["workspace","chat"]}}));
+    assert_eq!(
+        restricted.call(request.clone())["code"],
+        "permission_denied"
+    );
     let preview = c.call(request.clone());
     let prompt = preview["prompt"].as_str().expect("preview");
+    assert!(prompt.contains("approved snapshot") && prompt.contains("Daedalus"));
     assert!(!prompt.contains("PRIVATE"));
     assert!(prompt.find("first").unwrap() < prompt.find("last").unwrap());
     for (field, value) in [
@@ -1330,10 +1345,21 @@ fn selected_turns_need_consent_and_exclude_unselected_messages() {
     changed["operation"]["context"]["selected"] = json!([keys[1]]);
     let send = |i: usize, req: Value| {
         let mut client = h.raw();
-        client.call(json!({"op":"negotiate","proof":tickets[i],"requested":{"engine":["workspace","chat","external_chat"]}}));
+        client.call(json!({"op":"negotiate","proof":tickets[i],"requested":{"engine":["workspace","chat","external_chat","memory"]}}));
         client.call(req)
     };
     assert_eq!(send(1, changed)["code"], "task_conflict");
+    let mut changed = request.clone();
+    changed["operation"]["context"]["files"][0]["text"] = json!("changed");
+    assert_eq!(send(3, changed)["code"], "task_conflict");
+    let mut changed = request.clone();
+    changed["operation"]["target"]["model"] = json!("other");
+    assert_eq!(send(4, changed)["code"], "task_conflict");
+    let added = c.call(json!({"op":"memory","project":project,"operation":{"action":"remember","source":"Daedalus","relation":"uses","target":"SQLite"}}));
+    assert_eq!(send(5, request.clone())["code"], "task_conflict");
+    c.call(
+        json!({"op":"memory","project":project,"operation":{"action":"forget","id":added["id"]}}),
+    );
     let ack = send(2, request);
     assert_eq!(ack["duplicate"], false, "{ack}");
     c.call(json!({"op":"chat_watch","project":project,"thread":id,"after":ack["seq"]}));
