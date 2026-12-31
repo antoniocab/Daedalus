@@ -196,7 +196,7 @@ fn check_text(text: &str) -> Result<()> {
     );
     Ok(())
 }
-fn document(
+pub(super) fn document(
     root: &Root,
     project: Uuid,
     path: &str,

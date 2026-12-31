@@ -287,10 +287,21 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         let message = change["message"] as? String
         let target = review["target"] as? String
         let head = review["head"] as? String
+        if action == "discard" {
+            guard let path = change["path"] as? String, paths == [path],
+                  let diff = review["diff"] as? String, !diff.isEmpty else { return false }
+        }
         if smoke {
             guard CommandLine.arguments.contains("--git-test"), let fixture,
                   root.path == fixture.resolvingSymlinksInPath().appendingPathComponent("A").path,
                   branch == "main" else { return false }
+            if action == "discard" {
+                guard let diff = review["diff"] as? String else { return false }
+                if diff.utf8.count > 16384 && diff.contains("+fin del diff") {
+                    print("OK · revisión completa de descarte paginada")
+                }
+                return paths == ["README.md"] && diff.contains("-A externo") && diff.contains("+descartar prueba")
+            }
             if action == "publish" { return target == fixture.appendingPathComponent("remote.git").path }
             return paths == ["README.md"] && (action != "commit" || message == "Daedalus smoke")
         }
@@ -298,6 +309,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         var lines = [root.path, "Rama · " + branch]
         switch action {
         case "stage": label = "Preparar"
+        case "discard": label = "Descartar cambios"
         case "unstage": label = "Retirar"
         case "commit":
             guard let message else { return false }
@@ -310,10 +322,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         default: return false
         }
         if !paths.isEmpty { lines += ["", "Archivos"] + paths }
+        if action == "discard", let diff = review["diff"] as? String {
+            lines += ["", "Índice (−) y disco (+)", diff]
+        }
         let alert = NSAlert()
         alert.messageText = label + " · " + root.lastPathComponent
         alert.informativeText = [
             "stage":"Se preparará el contenido en disco. Los cambios sin guardar quedan fuera.",
+            "discard":"Se perderán los cambios sin preparar de este archivo. Se conservarán la versión preparada y los commits. Esta acción no se puede deshacer desde Git.",
             "unstage":"Se conservarán los cambios en disco.",
             "commit":"Solo se incluirán los cambios preparados. El commit será local.",
             "publish":"Se publicará el historial de esta rama hasta el commit indicado, sin forzar."
@@ -330,7 +346,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         scroll.documentView = text
         alert.accessoryView = scroll
         alert.addButton(withTitle:"Cancelar")
-        alert.addButton(withTitle:label)
+        let accept = alert.addButton(withTitle:label)
+        if action == "discard" { accept.hasDestructiveAction = true }
         return alert.runModal() == .alertSecondButtonReturn
     }
 

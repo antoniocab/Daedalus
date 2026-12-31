@@ -14,7 +14,7 @@ export function confirmTerminalEnd(project?: string, group?: number) {
 }
 export const pendingGit = new Set<string>();
 export type Mutation =
-  | { action: "stage" | "unstage"; path: string }
+  | { action: "stage" | "unstage" | "discard"; path: string }
   | { action: "commit"; message: string }
   | { action: "publish" };
 export type Change = { path: string; worktree?: string; staged?: string };

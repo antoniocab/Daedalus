@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from "react";
 import {
   Plus,
+  Undo2,
   Minus,
   GitCommitHorizontal,
   Upload,
@@ -158,7 +159,7 @@ export function Sidebar({
   external: External;
   command?: { name: string };
   gitVersion: number;
-  onChanged: () => void;
+  onChanged: (discarded?: string) => void;
   dirtyPath?: string;
   active?: string;
 }) {
@@ -232,12 +233,17 @@ export function Sidebar({
           publish: "Publicado en origin · " + hash,
           stage: "Cambio preparado",
           unstage: "Cambio retirado",
+          discard: "Cambios descartados",
         }[change.action],
       );
-      onChanged();
+      onChanged(change.action === "discard" ? change.path : undefined);
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
       const errors: Record<string, string> = {
+        invalid_request:
+          change.action === "discard"
+            ? "Solo se pueden restaurar archivos de texto modificados y bajo seguimiento. Actualiza Git y revisa el archivo."
+            : reason(error),
         patch_conflict:
           "El repositorio cambió durante la revisión. Comprueba los cambios de nuevo.",
         git_identity_missing:
@@ -385,6 +391,21 @@ export function Sidebar({
                             <span>{c.path}</span>
                             <b>{c[side]?.[0].toUpperCase()}</b>
                           </button>
+                          {side === "worktree" &&
+                            c.worktree === "modified" &&
+                            (!c.staged || c.staged === "modified") && (
+                              <button
+                                className="discard"
+                                title={"Descartar cambios de " + c.path}
+                                aria-label={"Descartar cambios de " + c.path}
+                                disabled={blocked || dirtyPath === c.path}
+                                onClick={() =>
+                                  mutate({ action: "discard", path: c.path })
+                                }
+                              >
+                                <Undo2 />
+                              </button>
+                            )}
                           {side === "worktree" ? (
                             <button
                               className="stage"

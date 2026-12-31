@@ -51,6 +51,7 @@ use crate::capabilities::{Capabilities, EngineCapability as Cap};
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Mutation {
     Stage { path: String },
+    Discard { path: String },
     Unstage { path: String },
     Commit { message: String },
     Publish,
@@ -58,6 +59,7 @@ pub enum Mutation {
 #[derive(Clone, Copy)]
 pub enum MutationKind {
     Stage,
+    Discard,
     Unstage,
     Commit,
     Publish,
@@ -67,6 +69,7 @@ impl Mutation {
     pub fn kind(&self) -> MutationKind {
         match self {
             Self::Stage { .. } => MutationKind::Stage,
+            Self::Discard { .. } => MutationKind::Discard,
             Self::Unstage { .. } => MutationKind::Unstage,
             Self::Commit { .. } => MutationKind::Commit,
             Self::Publish => MutationKind::Publish,
@@ -80,6 +83,9 @@ impl MutationKind {
             Self::Stage => {
                 c.engine.insert(Cap::GitStage);
             }
+            Self::Discard => {
+                c.engine.insert(Cap::GitDiscard);
+            }
             Self::Unstage => {
                 c.engine.insert(Cap::GitUnstage);
             }
@@ -90,6 +96,7 @@ impl MutationKind {
     pub fn allowed(self, c: &Capabilities) -> bool {
         match self {
             Self::Stage => c.engine.contains(&Cap::GitStage),
+            Self::Discard => c.engine.contains(&Cap::GitDiscard),
             Self::Unstage => c.engine.contains(&Cap::GitUnstage),
             Self::Commit => c.permissions.commit,
             Self::Publish => c.permissions.publish,
@@ -98,6 +105,7 @@ impl MutationKind {
     pub fn consume(self, c: &mut Capabilities) -> bool {
         match self {
             Self::Stage => c.engine.remove(&Cap::GitStage),
+            Self::Discard => c.engine.remove(&Cap::GitDiscard),
             Self::Unstage => c.engine.remove(&Cap::GitUnstage),
             Self::Commit => std::mem::take(&mut c.permissions.commit),
             Self::Publish => std::mem::take(&mut c.permissions.publish),
@@ -112,6 +120,8 @@ pub struct Review {
     pub head: Option<String>,
     pub target: Option<String>,
     pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
     pub index_digest: String,
     pub confirmation: String,
 }

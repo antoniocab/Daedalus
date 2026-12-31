@@ -12,6 +12,7 @@ pub enum EngineCapability {
     Git,
     GitStage,
     GitUnstage,
+    GitDiscard,
     Memory,
     Settings,
     Chat,

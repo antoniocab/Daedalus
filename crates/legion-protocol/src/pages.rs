@@ -27,6 +27,11 @@ impl Command {
             self,
             Self::Usage { .. }
                 | Self::Files { .. }
+                | Self::GitChange {
+                    change: crate::git::Mutation::Discard { .. },
+                    confirm: None,
+                    ..
+                }
                 | Self::Chat {
                     operation: crate::chat::ChatOp::SendProvider { .. },
                     ..

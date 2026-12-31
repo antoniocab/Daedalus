@@ -251,6 +251,7 @@ fn serve(
                 use legion_protocol::git::MutationKind::*;
                 for (kind, name) in [
                     (Stage, "git.stage"),
+                    (Discard, "git.discard"),
                     (Unstage, "git.unstage"),
                     (Commit, "git.commit"),
                     (Publish, "git.publish"),

@@ -175,8 +175,10 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 
 #### M3.9.3 · Git por archivo
 
-- [ ] **Git → Cambios → Descartar cambios**. Mostrar una flecha de retorno junto a Preparar en cada archivo modificado bajo seguimiento. Comparar el archivo con el índice y confirmar la ruta y el diff antes de restaurar únicamente los cambios sin preparar. Mantener intactos el índice y los commits. En Preparados, Retirar sigue conservando los cambios en disco.
-- [ ] Añadir permiso específico en Legion y vincular la confirmación al proyecto, la ruta y las versiones revisadas. Si cambia el índice o el archivo, pedir otra revisión. Bloquear archivos nuevos, conflictos, enlaces y ediciones sin guardar. Probar cancelación, cambio concurrente y archivo parcialmente preparado. Actualizar editor, estado y diff al terminar.
+- [x] **Git → Cambios → Descartar cambios**. Mostrar una flecha de retorno junto a Preparar en cada archivo modificado bajo seguimiento. Comparar el archivo con el índice y confirmar la ruta y el diff antes de restaurar únicamente los cambios sin preparar. Mantener intactos el índice y los commits. En Preparados, Retirar sigue conservando los cambios en disco.
+- [x] Añadir permiso específico en Legion y vincular la confirmación al proyecto, la ruta y las versiones revisadas. Si cambia el índice o el archivo, pedir otra revisión. Bloquear archivos nuevos, conflictos, enlaces y ediciones sin guardar. Probar cancelación, cambio concurrente y archivo parcialmente preparado. Actualizar editor, estado y diff al terminar.
+
+**Alcance de M3.9.3.** El permiso de un uso `discard` permite restaurar el contenido UTF-8 de un archivo regular de hasta 128 KiB por versión. La revisión paginada muestra la diferencia entre índice y disco. Se conservan los permisos del archivo. Los cambios exclusivos de modo quedan fuera. El editor recarga la versión restaurada si sigue limpio y se cierra la vista de diferencias obsoleta.
 
 #### M3.9.4 · Archivar, recuperar y borrar conversaciones
 

@@ -229,7 +229,7 @@ final class Bridge {
     func gitChange(_ input: Frame, approve: (URL, String, Frame) -> Bool) throws -> Frame {
         guard let id = input["project"] as? String, let root = roots[id],
               let change = input["operation"] as? Frame, let action = change["action"] as? String,
-              ["stage","unstage","commit","publish"].contains(action) else { throw Failure("Operación Git inválida.") }
+              ["stage","unstage","discard","commit","publish"].contains(action) else { throw Failure("Operación Git inválida.") }
         var command: Frame = ["op":"git_change","project":id,"change":change]
         let preview = try authorized(id,"git",command)
         guard preview["type"] as? String == "git_review", let review = preview["review"] as? Frame,

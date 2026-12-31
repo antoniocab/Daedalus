@@ -30,6 +30,7 @@ permissions! {
     FileWrite => ["files.save"],
     Git => ["git.status","git.diff","git.review"],
     Stage => ["git.review","git.stage"],
+    Discard => ["git.review","git.discard"],
     Unstage => ["git.review","git.unstage"],
     Commit => ["git.review","git.commit"],
     Publish => ["git.review","git.publish"],
@@ -132,6 +133,7 @@ impl Permission {
                 *project,
                 match change.kind() {
                     MutationKind::Stage => Self::Stage,
+                    MutationKind::Discard => Self::Discard,
                     MutationKind::Unstage => Self::Unstage,
                     MutationKind::Commit => Self::Commit,
                     MutationKind::Publish => Self::Publish,

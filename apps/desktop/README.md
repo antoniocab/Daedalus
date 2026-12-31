@@ -33,6 +33,10 @@ Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror
 2. Escribe el mensaje y pulsa **Commit**. Revisa la rama, el mensaje y la lista completa de archivos preparados en el diálogo de macOS. El commit es local. Cancelar mantiene el mensaje.
 3. **Publicar** envía el historial de la rama actual hasta el commit indicado a la misma rama de `origin`. Comprueba la URL y el hash antes de confirmar. Requiere un único destino compatible configurado en Git y credenciales que funcionen sin una terminal interactiva. No se fuerza la publicación.
 
+En **Git → Cambios**, pulsa la flecha de retorno junto a **+** para **Descartar cambios**. Revisa la ruta y el diff completo. Las líneas con **−** pertenecen al índice y las de **+** al archivo en disco. Cancelar deja el archivo intacto. Confirmar reemplaza el contenido en disco por la versión del índice, incluida cualquier parte que ya hayas preparado. Git no puede recuperar por sí solo las ediciones descartadas.
+
+El descarte admite archivos de texto UTF-8 bajo seguimiento de hasta 128 KiB por versión. Conserva los permisos del archivo. Quedan fuera los archivos nuevos, eliminados, renombrados, binarios, enlaces y conflictos. Si hay ediciones sin guardar, resuélvelas en el editor. Si cambian el índice o el archivo durante la revisión, actualiza Git y revisa otra vez.
+
 Legion valida otra vez la revisión antes de ejecutar cada acción con un permiso de un uso. Si el repositorio cambia, actualiza el estado y vuelve a revisar. Si se pierde la conexión durante la operación, comprueba el historial y el remoto antes de repetir. La aplicación respeta la identidad, la firma y los hooks de Git. Utiliza repositorios de confianza.
 
 ## Terminal

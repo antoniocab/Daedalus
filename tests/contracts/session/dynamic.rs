@@ -442,3 +442,77 @@ fn legacy_cycle_announcements_and_controller_permissions_match_dispatch() {
     assert!(!available.contains(&json!("external_chat")));
     denied(&mut c, request(&json!(Uuid::new_v4()), "external_chat"));
 }
+
+#[test]
+#[ignore = "Temporary Git repository and desktop permission channel"]
+fn discard_only_reviewed_worktree_changes() {
+    let (h, _pipe) = renewable();
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let repo = tempfile::tempdir().unwrap();
+    let dir = repo.path();
+    let file = dir.join("a file");
+    git::git(dir, &["init", "-b", "main"]);
+    fs::write(&file, "base").unwrap();
+    git::git(dir, &["add", "."]);
+    git::git(dir, &["commit", "-qm", "initial"]);
+    fs::write(&file, "prepared").unwrap();
+    git::git(dir, &["add", "a file"]);
+    fs::write(&file, "pending").unwrap();
+    let p = open(&mut c, dir);
+    let review = |c: &mut Client| {
+        authorize(c, &p, "git");
+        let mut cmd =
+            json!({"op":"git_change","project":p,"change":{"action":"discard","path":"a file"}});
+        let r = c.call(cmd.clone());
+        let diff = r["review"]["diff"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"));
+        assert!(diff.contains("-prepared") && diff.contains("+pending"));
+        cmd["confirm"] = r["review"]["confirmation"].clone();
+        cmd
+    };
+    let cmd = review(&mut c);
+    denied(&mut c, cmd.clone());
+    authorize(&mut c, &p, "unstage");
+    denied(&mut c, cmd.clone());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "pending");
+    fs::write(&file, "concurrent").unwrap();
+    authorize(&mut c, &p, "discard");
+    assert_eq!(c.call(cmd.clone())["code"], "patch_conflict");
+    denied(&mut c, cmd.clone());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "concurrent");
+    fs::write(&file, "pending").unwrap();
+    fs::write(dir.join("new"), "private").unwrap();
+    git::git(dir, &["add", "new"]);
+    authorize(&mut c, &p, "discard");
+    assert_eq!(c.call(cmd)["code"], "patch_conflict");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "pending");
+    let cmd = review(&mut c);
+    let index = fs::read(dir.join(".git/index")).unwrap();
+    let head = fs::read(dir.join(".git/refs/heads/main")).unwrap();
+    authorize(&mut c, &p, "discard");
+    let reply = c.call(cmd.clone());
+    assert_eq!(reply["type"], "git_changed", "{reply}");
+    denied(&mut c, cmd);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "prepared");
+    assert_eq!(fs::read(dir.join(".git/index")).unwrap(), index);
+    assert_eq!(fs::read(dir.join(".git/refs/heads/main")).unwrap(), head);
+    assert!(!dir.join(".git/index.lock").exists());
+    fs::write(dir.join("new"), "changed").unwrap();
+    fs::write(dir.join("untracked"), "private").unwrap();
+    fs::write(&file, "linked").unwrap();
+    fs::hard_link(&file, dir.join("alias")).unwrap();
+    authorize(&mut c, &p, "git");
+    let linked = c
+        .call(json!({"op":"git_change","project":p,"change":{"action":"discard","path":"a file"}}));
+    assert_eq!(linked["type"], "error");
+    fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink("untracked", &file).unwrap();
+    authorize(&mut c, &p, "git");
+    for path in ["new", "untracked", "a file"] {
+        let reply = c
+            .call(json!({"op":"git_change","project":p,"change":{"action":"discard","path":path}}));
+        assert_eq!(reply["type"], "error", "{reply}");
+    }
+}

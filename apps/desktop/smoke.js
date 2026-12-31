@@ -542,6 +542,41 @@ void (async () => {
       if (message.value) throw Error("commit message");
       await click(".publish");
       await done("Publicado en origin");
+      const changeReadme = async (text) => {
+        const file = await read("README.md");
+        await file.file({ action: "save", revision: file.revision, text });
+        $(".switch button:last-child").click();
+      };
+      await changeReadme("cancelar prueba\n".repeat(1500) + "fin del diff");
+      await click(".discard");
+      await done("Operación cancelada");
+      if (!(await read("README.md")).text.endsWith("fin del diff"))
+        throw Error("cancel discard");
+      await changeReadme("descartar prueba");
+      $(".switch button").click();
+      await click(".tree button[title='README.md']");
+      await wait(
+        () => $(".cm-content")?.textContent === "descartar prueba",
+        "modified file",
+      );
+      insert("edición ");
+      await wait(() => $(".saveFile:enabled"), "pending edit");
+      $(".switch button:last-child").click();
+      await wait(
+        () => $(".discard:disabled") && $(".stage:disabled"),
+        "dirty guard",
+      );
+      $("button[title='Deshacer']").click();
+      await wait(clean, "undo pending");
+      await click(".discard");
+      await done("Cambios descartados");
+      await wait(
+        () => !$(".discard") && $(".cm-content")?.textContent === "A externo",
+        "restored editor and git status",
+      );
+      if ((await read("README.md")).text !== "A externo")
+        throw Error("discard disk");
+      await closeEditor();
     }
     $(".switch button").click();
     $(".start").click();

@@ -30,6 +30,7 @@ for action in open choose reveal; do
     grep -q "destino autorizado · $action README.md" "$DAEDALUS_TEST_DIR/first.log"
 done
 grep -q 'envío directo sin ventana' "$DAEDALUS_TEST_DIR/first.log"
+grep -q 'revisión completa de descarte paginada' "$DAEDALUS_TEST_DIR/first.log"
 grep -q 'modo estricto' "$DAEDALUS_TEST_DIR/first.log"
 grep -q 'vista previa con historial' "$DAEDALUS_TEST_DIR/first.log"
 test -s "$DAEDALUS_TEST_DIR/profile/tabs.json"

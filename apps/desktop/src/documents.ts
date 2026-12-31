@@ -170,7 +170,17 @@ export function useDocument(
     notice,
     warn,
     gitVersion,
-    clearDiff: () => {
+    gitChanged: (discarded?: string) => {
+      const file = current.current;
+      if (
+        discarded &&
+        file?.kind === "file" &&
+        file.title === discarded &&
+        file.text === file.saved
+      ) {
+        void open(discarded, undefined, true);
+        return;
+      }
       if (current.current?.kind === "diff") {
         ++seq.current;
         show();

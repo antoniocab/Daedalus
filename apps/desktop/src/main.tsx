@@ -244,7 +244,7 @@ function Workspace({
           preview={preview}
           external={external}
           gitVersion={state.gitVersion}
-          onChanged={state.clearDiff}
+          onChanged={state.gitChanged}
           dirtyPath={state.dirty ? doc?.title : undefined}
           active={doc?.title}
           branch={setBranch}

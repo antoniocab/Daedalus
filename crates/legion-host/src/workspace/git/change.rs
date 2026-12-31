@@ -64,7 +64,89 @@ fn index_digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
+struct Restore {
+    text: String,
+    revision: String,
+}
+
+// Diff the exact bytes that will be replaced, independent of Git filters,
+// line-ending normalization and user-defined diff commands.
+fn discard_snapshot(
+    dir: &Path,
+    root: &Root,
+    project: Uuid,
+    path: &str,
+    index: &[u8],
+) -> Result<(Restore, String)> {
+    let Reply::Document { text, revision, .. } =
+        super::super::files::document(root, project, path, None).map_err(|_| InvalidRequest)?
+    else {
+        bail!(InvalidRequest)
+    };
+    // Take the blob ID from the same snapshot used for the index digest.
+    let meta = index
+        .split(|b| *b == 0)
+        .find_map(|row| {
+            let tab = row.iter().position(|b| *b == b'\t')?;
+            (&row[tab + 1..] == path.as_bytes()).then_some(&row[..tab])
+        })
+        .ok_or(InvalidRequest)?;
+    let meta = std::str::from_utf8(meta)?;
+    let mut fields = meta.split(' ');
+    ensure!(
+        matches!(fields.next(), Some("100644" | "100755")),
+        PermissionDenied
+    );
+    let oid = fields.next().ok_or(InvalidRequest)?;
+    ensure!(
+        fields.next() == Some("0") && oid.bytes().all(|b| b.is_ascii_hexdigit()),
+        InvalidRequest
+    );
+    let indexed = String::from_utf8(run(dir, &["cat-file", "blob", oid], false)?)
+        .map_err(|_| InvalidRequest)?;
+    ensure!(
+        !indexed.contains('\0')
+            && indexed != text
+            && indexed.len() <= legion_protocol::files::MAX_DOCUMENT,
+        InvalidRequest
+    );
+    let temp = legion::local::scratch()?;
+    std::fs::write(temp.path().join("indice"), &indexed)?;
+    std::fs::write(temp.path().join("disco"), &text)?;
+    let mut cmd = Command::new("/usr/bin/git");
+    cmd.env_clear()
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .current_dir(temp.path())
+        .args([
+            "diff",
+            "--no-index",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--text",
+            "--",
+            "indice",
+            "disco",
+        ]);
+    let diff = String::from_utf8(capture(cmd, true)?)?;
+    ensure!(!diff.is_empty(), InvalidRequest);
+    Ok((
+        Restore {
+            text: indexed,
+            revision,
+        },
+        diff,
+    ))
+}
+
+fn plan(
+    dir: &Path,
+    root: &Root,
+    project: Uuid,
+    change: Mutation,
+) -> Result<(Review, Option<Restore>)> {
+    let mut restore = None;
     check_repo(dir)?;
     match dir.join(".git/index.lock").symlink_metadata() {
         Ok(_) => bail!(GitIndexLocked),
@@ -89,19 +171,35 @@ fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
     ] {
         ensure!(!dir.join(".git").join(marker).try_exists()?, TaskConflict);
     }
+    let index = run(dir, &["ls-files", "--stage", "-z"], false)?;
     let mut review = Review {
         head: st.head,
         branch,
         change,
         target: None,
+        diff: None,
         paths: Vec::new(),
         confirmation: String::new(),
-        index_digest: index_digest(&run(dir, &["ls-files", "--stage", "-z"], false)?),
+        index_digest: index_digest(&index),
     };
     let mut hash = Sha256::new();
     hash.update(project.as_bytes());
 
     match &review.change {
+        Mutation::Discard { path } => {
+            ensure!(
+                st.changes.iter().any(|e| e.path == *path
+                    && e.worktree == Some(Kind::Modified)
+                    && matches!(e.staged, None | Some(Kind::Modified))),
+                InvalidRequest
+            );
+            let (snapshot, diff) = discard_snapshot(dir, root, project, path, &index)?;
+            hash.update(snapshot.revision.as_bytes());
+            hash.update(index_digest(snapshot.text.as_bytes()));
+            review.diff = Some(diff);
+            review.paths.push(path.clone());
+            restore = Some(snapshot);
+        }
         Mutation::Stage { path } => {
             let kind = st
                 .changes
@@ -155,10 +253,15 @@ fn plan(dir: &Path, project: Uuid, change: Mutation) -> Result<Review> {
         }
     }
     let body = serde_json::to_vec(&review)?;
-    ensure!(body.len() < MAX_FRAME - 512, GitLimit);
+    let limit = if review.diff.is_some() {
+        legion_protocol::pages::MAX_MESSAGE
+    } else {
+        MAX_FRAME
+    };
+    ensure!(body.len() < limit - 512, GitLimit);
     hash.update(body);
     review.confirmation = format!("{:x}", hash.finalize());
-    Ok(review)
+    Ok((review, restore))
 }
 
 fn execute(dir: &Path, r: &Review) -> Result<()> {
@@ -167,6 +270,7 @@ fn execute(dir: &Path, r: &Review) -> Result<()> {
     let snapshot;
     let mut cmd = trusted(dir);
     match &r.change {
+        Mutation::Discard { .. } => bail!(InvalidRequest),
         Mutation::Stage { path } => {
             cmd.args(["add", "-A", "--", path]);
         }
@@ -287,14 +391,34 @@ impl Workspace {
             let Some(token) = confirm else {
                 return Ok(Reply::GitReview {
                     project,
-                    review: Box::new(plan(&dir, project, change)?),
+                    review: Box::new(plan(&dir, root, project, change)?.0),
                 });
             };
             let _write = self.writes.write(project)?;
-            let review = plan(&dir, project, change)?;
+            let (review, restore) = plan(&dir, root, project, change)?;
             ensure!(review.confirmation == token, PatchConflict);
             self.authorized_root(root, project)?;
-            execute(&dir, &review)?;
+            if let Mutation::Discard { path } = &review.change {
+                let snapshot = restore.ok_or(InvalidRequest)?;
+                // Exclude cooperating Git writers from the last check through atomic replacement.
+                let lock = dir.join(".git/index.lock");
+                let handle = std::fs::File::create_new(&lock).map_err(|_| GitIndexLocked)?;
+                let _lock = tempfile::TempPath::try_from_path(lock)?;
+                let _handle = handle;
+                ensure!(
+                    index_digest(&run(&dir, &["ls-files", "--stage", "-z"], false)?)
+                        == review.index_digest,
+                    PatchConflict
+                );
+                super::super::files::document(
+                    root,
+                    project,
+                    path,
+                    Some((snapshot.text, snapshot.revision)),
+                )?;
+            } else {
+                execute(&dir, &review)?;
+            }
             let head = status(&dir).map_err(|_| OperationUncertain)?.head;
             Ok(Reply::GitChanged { project, head })
         })();

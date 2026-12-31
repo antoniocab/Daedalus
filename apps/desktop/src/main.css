@@ -595,7 +595,11 @@ pre {
 .gitRow button:first-child {
   flex: 1;
 }
-.gitRow button:last-child {
+.gitRow .discard:not(:disabled):hover {
+  color: #ff998b;
+  background: #d8514626;
+}
+.gitRow button:not(:first-child) {
   width: auto;
   padding: 5px;
   color: var(--accent);
