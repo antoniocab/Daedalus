@@ -423,7 +423,7 @@ export function Chat({
       <div className="conversation">
         {!rows.length && (
           <div className="welcome">
-            <img src="mark.png" />
+            <img src="mark-inline.png" alt="" />
             <h1>¿Qué tienes en mente?</h1>
             <p>
               {external

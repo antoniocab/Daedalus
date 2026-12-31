@@ -29,10 +29,10 @@ Los informes de fallos serán voluntarios. El usuario decide si abre una inciden
 | Zona | Comportamiento |
 |---|---|
 | Pestañas de proyecto | Una por raíz de trabajo, con nombre, estado del objetivo, cambios sin guardar y botón de cierre. El botón **+** abre otro proyecto. |
-| Barra lateral plegable | Selector de proyecto, pestañas **Archivos** y **Git**, conversaciones recientes por repositorio y estado de Legion. Se puede ajustar su anchura. Solo la pestaña **Git** contiene el comparador de cambios. |
-| Cabecera | Título del hilo, nueva conversación, terminal y acceso directo a la pestaña Git. Los controles de ventana y atajos siguen las convenciones del sistema. |
+| Barra lateral plegable | Selector de proyecto, pestañas **Archivos** y **Git**, conversaciones recientes y archivadas por repositorio, memoria y estado de Legion. Se puede ajustar su anchura. Solo la pestaña **Git** contiene el comparador de cambios. |
+| Cabecera | Título del hilo, nueva conversación, cuotas, terminal y acceso directo a la pestaña Git. Los controles de ventana y atajos siguen las convenciones del sistema. |
 | Conversación | Respuesta progresiva, bloques de código de solo lectura, enlaces a archivos, pasos desplegables, pruebas y botón **Revisar cambios** que selecciona el archivo en la pestaña Git. Cancelar una ejecución deja visible el trabajo realizado. |
-| Compositor | Texto multilínea, adjuntos por botón o arrastre, selector de equipo, coordinador, participación por encargo y nivel de autonomía. Enter envía y Mayús+Enter inserta una línea. Se muestran proyecto y rama. |
+| Compositor | Texto multilínea, adjuntos por botón o arrastre, modos Directo y Equipo, modelos por función, esfuerzo, cuotas, contexto y nivel de autonomía. Enter envía y Mayús+Enter inserta una línea. Se muestran proyecto y rama. |
 | Comandos | Escribir `/` en el compositor abre un menú filtrable. El progreso de `/goal` aparece encima del compositor del hilo propietario. |
 | Editor contextual | Se abre al elegir un archivo de texto en **Archivos**. Cerrar devuelve al chat conservando el borrador. Sin panel de edición permanente. |
 | Memoria del proyecto | Acceso secundario desde el hilo. **Ver fuentes** abre decisiones, archivos, pruebas y revisiones relacionadas. Se puede fijar, corregir, eliminar o excluir un recuerdo del siguiente envío. |
@@ -147,6 +147,48 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Probar dos alias, límites de cinco horas y siete días, caducidad y una espera cancelable sin llamar al modelo con una fuente de Claude simulada.
 - [ ] Validar con cuentas reales la aceptación de cuotas indicada en D-022. No agotar las cuentas para forzar una espera.
 - [ ] Completar el catálogo previsto y la memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
+
+### M3.9 · Compositor, Git y memoria de las conversaciones
+
+**Diseño aprobado. Implementación parcial.** Mantener la interfaz común con el chat en el centro. La barra lateral reúne Archivos, Git, conversaciones y Memoria del proyecto. La cabecera da acceso a cuotas y terminal. El compositor muestra quién recibirá el siguiente mensaje, con qué contexto y qué cuota comparte.
+
+#### M3.9.1 · Modelos, equipos y cuotas
+
+- [x] Usar la variante transparente de C4 en las vistas internas, con el ala y el arco azul de la D sin la base negra. Conservar el C4 original para el icono del sistema y el Dock.
+- [ ] **Selector plegable, cerrado por defecto.** En Directo, resumir modelo y esfuerzo en un botón. En Equipo, mostrar el coordinador y el número de funciones adicionales. Desplegar sobre el campo de texto y recoger con Listo, Escape o el mismo botón. Comprobar que en pantallas pequeñas no se pierde el borrador ni se oculta el botón de envío.
+- [ ] **El modelo es la elección principal.** Dentro del desplegable, elegir modelo y esfuerzo juntos desde un catálogo único. Evitar marcas de proveedor en el selector y en el resumen. Reservar los identificadores manuales para ajustes avanzados.
+- [ ] En Equipo, elegir modelo y esfuerzo de forma independiente para cada función activa. Mostrar quién coordina y revisa, quién ejecuta y si el coordinador participa. Permitir repetir un modelo con esfuerzos distintos. Alternar Directo y Equipo sin perder el borrador ni las elecciones de cada modo. Distinguir el próximo envío de los valores predeterminados del proyecto.
+- [ ] Ofrecer **Auto** y únicamente los niveles de esfuerzo que permita la combinación de modelo y conexión. Si el esfuerzo es fijo, indicarlo sin ofrecer un selector falso. Al cambiar de modelo, validar el nivel anterior y mostrar cualquier ajuste necesario antes de enviar.
+- [ ] Si el mismo modelo está disponible en varias conexiones, mostrarlo una sola vez. Usar la conexión elegida para el proyecto o pedir que se elija una vez si hay ambigüedad. Consultar o cambiar el proveedor y la cuenta en los detalles de conexión y en Cuotas. Identificar el destino al autorizar el envío de contexto. Nunca cambiar de cuenta, proveedor o modelo en silencio.
+- [ ] Mantener los medidores fuera de la barra plegada. En **Cuotas** y `/usage`, identificar juntos el modelo y su proveedor, por ejemplo Neon · Antigravity, con datos de demostración. Agrupar modelos y alias de la misma cuenta. Distinguir las ventanas de cinco horas y siete días cuando existan. Detallar reinicios en hora local, antigüedad y lecturas ausentes o caducadas. Leer la caché al abrir y conservar la confirmación de actualización de M3.8.
+- [ ] Conectar `/model` y `/agents` con los mismos selectores. Para objetivos, conservar las políticas manual, equilibrada, de ahorro y nocturna. Si se protege una reserva, explicar la espera y mostrar la próxima comprobación y la opción de cancelar.
+
+#### M3.9.2 · Enviar desde el chat
+
+- [ ] **Enter** o **Enviar** manda el mensaje ordinario al destino visible sin ventana adicional. **Mayús+Enter** inserta una línea. Ofrecer un modo estricto opcional que pida confirmación en cada envío.
+- [ ] Mostrar el alcance junto al borrador, por defecto solo el mensaje. Permitir revisar y autorizar explícitamente historial, adjuntos y recuerdos antes de compartirlos. Si cambia el destinatario o el contenido autorizado, invalidar la autorización anterior y volver a revisar el contexto afectado.
+- [ ] Mantener la validación del contenido y los permisos en Legion. Cancelar conserva el borrador y evita el envío. El chat ordinario no concede permisos para ejecutar objetivos, aprobar o aplicar parches, modificar Git ni publicar.
+
+#### M3.9.3 · Git por archivo
+
+- [ ] **Git → Cambios → Descartar cambios**. Mostrar una flecha de retorno junto a Preparar en cada archivo modificado bajo seguimiento. Comparar el archivo con el índice y confirmar la ruta y el diff antes de restaurar únicamente los cambios sin preparar. Mantener intactos el índice y los commits. En Preparados, Retirar sigue conservando los cambios en disco.
+- [ ] Añadir permiso específico en Legion y vincular la confirmación al proyecto, la ruta y las versiones revisadas. Si cambia el índice o el archivo, pedir otra revisión. Bloquear archivos nuevos, conflictos, enlaces y ediciones sin guardar. Probar cancelación, cambio concurrente y archivo parcialmente preparado. Actualizar editor, estado y diff al terminar.
+
+#### M3.9.4 · Archivar, recuperar y borrar conversaciones
+
+- [ ] Ofrecer **Archivar** y **Borrar** por conversación. Archivar oculta el hilo de recientes sin perder mensajes, borradores, adjuntos ni enlaces al grafo. Permitir abrirlo y restaurarlo desde **Archivadas** en el mismo proyecto.
+- [ ] Antes de borrar, identificar el hilo y mostrar qué se eliminará. Si hay una ejecución activa, permitir volver al hilo o detenerla y esperar su cierre antes de borrar. Cancelar la revisión deja todo intacto.
+- [ ] En **Conservar en el grafo**, listar las decisiones vinculadas con su estado y una casilla por decisión. Preseleccionar las confirmadas y dejar sin marcar las sugerencias pendientes. Permitir conservar todas, algunas o ninguna de las decisiones exclusivas del hilo. Identificar las compartidas y mantener sus otras fuentes.
+- [ ] Tras confirmar, eliminar mensajes, borradores, adjuntos exclusivos y vínculos al hilo. Eliminar los recuerdos exclusivos descartados y sus entradas de búsqueda. Conservar únicamente el resumen, la justificación y las evidencias independientes autorizadas de las decisiones elegidas. Evitar copias del texto borrado y enlaces rotos. Mantener archivos del proyecto, commits y recursos compartidos.
+- [ ] Desde **Memoria del proyecto**, consultar, corregir, fijar, excluir del próximo envío o eliminar recuerdos. Conservar una decisión no autoriza a enviarla automáticamente a un proveedor.
+- [ ] Ejecutar las operaciones en Legion mediante el protocolo, aisladas por proyecto. Hacer atómicos los cambios de historial y grafo, con limpieza recuperable de adjuntos exclusivos. Explicar el alcance del borrado local y el tratamiento de copias de seguridad previas.
+
+#### M3.9.5 · Aceptación desde la aplicación
+
+- [ ] Probar un modelo con dos conexiones, uno sin esfuerzo configurable y dos funciones con el mismo modelo a niveles distintos. Verificar que el selector muestra cada modelo una sola vez, que el esfuerzo llega a la función correcta y que no se cambia de destino sin autorización.
+- [ ] Con proveedores simulados, cambiar de Directo a Equipo y de proyecto sin mezclar borradores, permisos ni cuotas. Verificar un solo envío por Enter, modo estricto, rechazo de contexto cambiado y espera por reserva sin consumir cuota.
+- [ ] En un repositorio temporal, descartar solo la parte sin preparar de un archivo parcialmente preparado. Verificar que cancelar o cambiar el archivo durante la revisión impide la escritura.
+- [ ] Archivar, reiniciar y restaurar. Borrar un hilo con una decisión confirmada, una sugerida y una compartida. Probar selección parcial, cancelación y recuperación tras interrupción. Tras reiniciar, comprobar el grafo, las fuentes y la búsqueda, los adjuntos compartidos y el aislamiento de un segundo proyecto.
 
 ## 3. Qué hace cada pieza
 

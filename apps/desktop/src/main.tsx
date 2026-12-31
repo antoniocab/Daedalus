@@ -349,7 +349,7 @@ function Workspace({
             />
           ) : (
             <div className="welcome">
-              <img src="mark.png" />
+              <img src="mark-inline.png" alt="" />
               <h1>{p.name}</h1>
               <p>
                 {loading
@@ -474,7 +474,7 @@ function App() {
           <PanelLeft />
         </button>
         <div className="identity">
-          <img src="mark.png" />
+          <img src="mark-inline.png" alt="" />
           Daedalus
         </div>
       </div>
@@ -531,7 +531,7 @@ function App() {
           </aside>
           <main className="home">
             <div className="welcome">
-              <img src="mark.png" />
+              <img src="mark-inline.png" alt="" />
               <h1>Daedalus</h1>
               <p>Abre un proyecto para empezar a trabajar con Legion.</p>
               <button className="primary" onClick={() => open()}>
