@@ -150,6 +150,19 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
+        case ("computer", "observe_clock"):
+            guard let confirm, let root = roots[id], layout.active == id,
+                  let thread = args["thread"] as? String,
+                  layout.tabs.contains(where: { $0.project == id && $0.thread == thread })
+                  else { throw Failure("Selecciona el chat activo para la prueba.") }
+            guard confirm(root.path) else { return ["status":"denied"] }
+            let nonce = UUID().uuidString.lowercased()
+            let grant = try authorized(id, "observe_clock", [
+                "op":"desktop", "project":id, "operation":["action":"observe_clock","nonce":nonce]
+            ])
+            guard grant["type"] as? String == "clock_observation_granted",
+                  grant["nonce"] as? String == nonce else { throw Failure("Permiso inválido") }
+            return ["status":try ClockProbe.observe() ? "visible" : "unverified"]
         case ("usage", _):
             guard let confirm, let root = roots[id] else { throw Failure("permission_denied") }
             return try usage(id, root, args, confirm)

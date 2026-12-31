@@ -6,6 +6,7 @@ import type { Settings } from "./Preferences";
 import { ModelPicker, Summary, usePicker } from "./ModelPicker";
 import { Goals } from "./Goals";
 const commands = [
+  ["computer", "Comprobar la ventana de ensayo de Reloj en macOS"],
   ["goal", "Configurar o consultar el objetivo autónomo"],
   ["new", "Abrir otro chat"],
   ["agents", "Configurar equipo y participación"],
@@ -332,6 +333,16 @@ export function Chat({
     await save();
     if (name === "goal") openGoal({ task });
     if (name === "model" || name === "agents") picker.show(name === "agents");
+    if (name === "computer") {
+      const result = await api.observeClock(thread.thread);
+      hintAt(
+        result.status === "visible"
+          ? "Reloj · Ventana visible verificada en macOS. Sin capturas."
+          : result.status === "denied"
+            ? "Reloj · Permiso denegado. No se abrió la ventana."
+            : "Reloj · Sin verificar. No se pudo confirmar la ventana.",
+      );
+    }
     if (name === "status")
       hintAt(
         [

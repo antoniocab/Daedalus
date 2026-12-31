@@ -108,6 +108,13 @@ fn file_grants_are_separate_one_shot_and_confined() {
 #[ignore = "Sockets locales, sin GUI"]
 fn deny_does_nothing_and_chat_still_works() {
     let (h, mut c, p) = setup("--issue-simulation", "computer_use");
+    assert_eq!(
+        c.call(op(
+            &p,
+            json!({"action":"observe_clock","nonce":Uuid::new_v4()})
+        ))["code"],
+        "permission_denied"
+    );
     let req = request(&p, "clock", 20);
     assert_eq!(h.connect().call(req.clone())["code"], "permission_denied");
     let pending = c.call(req.clone());

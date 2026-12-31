@@ -14,6 +14,8 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
+En macOS, `/computer` pide permiso en cada ejecución para abrir el Reloj de ensayo y comprobar que su ventana aparece en pantalla. La prueba es local, sin capturas, pulsaciones ni llamadas a modelos.
+
 Consulta las ventanas de consumo y los reinicios con `/usage`. Registra alias y confirma la actualización de Codex, OpenCode Go o Claude Code. Para gestionar cuotas en `/goal`, autoriza el proyecto al iniciar Legion y selecciona una política en cada objetivo. Consulta la [guía de cuotas](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 
 Usa `/model` para elegir un modelo directo o `/agents` para elegir quién coordina, ejecuta y revisa, con esfuerzo por función. El selector se pliega sobre el mensaje. Abre **Equipo** en la cabecera para guardar los valores del proyecto. Usa `/providers` para consultar los adaptadores y guardar identificadores de modelo y `/effort` para ajustar el esfuerzo manual o automático. La detección local no comprueba sesiones ni cuotas.

@@ -204,6 +204,15 @@ void (async () => {
     if (window.goalTest) {
       $(".start").click();
       await wait(() => $(".composer textarea:enabled"), "chat");
+      for (const expected of ["Permiso denegado", "Ventana visible", "Permiso denegado"]) {
+        type("/computer");
+        await wait(() => $(".send:enabled"), "ensayo local");
+        $(".send").click();
+        await wait(
+          () => $(".bottom [role=status]")?.textContent.includes(expected),
+          "Reloj · " + expected,
+        );
+      }
       type("/agents");
       await wait(() => $(".send:enabled"), "abrir ajustes");
       $(".send").click();

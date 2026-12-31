@@ -8,6 +8,8 @@ app=${DAEDALUS_APP:-target/Daedalus.app}
 contents=$app/Contents
 res=$contents/Resources
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$res/ui"
+swiftc -module-cache-path "$PWD/target/swift-cache" apps/macos/Clock/main.swift -o "$contents/Helpers/Clock"
+codesign --force --sign - "$contents/Helpers/Clock"
 cp target/release/legion-host "$contents/Helpers/"
 sed "s/DAEDALUS_STYLE_NONCE/$(uuidgen)/g" apps/desktop/index.html > "$res/ui/index.html"
 cp apps/desktop/mark.png apps/desktop/mark-inline.png target/desktop/main.css target/desktop/main.js "$res/ui/"

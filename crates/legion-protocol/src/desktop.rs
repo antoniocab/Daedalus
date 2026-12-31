@@ -13,6 +13,9 @@ pub enum DesktopOp {
     Reveal {
         path: String,
     },
+    ObserveClock {
+        nonce: Uuid,
+    },
     Request {
         scenario: Scenario,
         limit: u8,

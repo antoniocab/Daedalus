@@ -100,6 +100,8 @@ impl Session {
                         inode: meta.st_ino,
                     })
                 }
+                // Static tickets (including simulation) never authorize a native probe.
+                ObserveClock { .. } => Ok(Reply::error(PermissionDenied)),
                 Request {
                     scenario,
                     limit,

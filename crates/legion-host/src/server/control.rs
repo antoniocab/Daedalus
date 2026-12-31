@@ -186,6 +186,12 @@ impl Control {
             Command::Chat { operation, .. } => ws.chat(project, operation),
             Command::Usage { refresh, .. } => ws.usage(root, project, refresh),
             Command::Instances { operation, .. } => ws.instances(root, project, operation),
+            Command::Desktop {
+                operation: legion_protocol::desktop::DesktopOp::ObserveClock { nonce },
+                ..
+            } if needed == Permission::ObserveClock && !nonce.is_nil() => {
+                Reply::ClockObservationGranted { project, nonce }
+            }
             Command::Desktop { operation, .. } => self.desktop.handle(ws, root, project, operation),
             Command::Terminal { operation, .. } => self.terminal(ws, root, project, operation),
             _ => return denied(),

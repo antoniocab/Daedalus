@@ -2,6 +2,9 @@ import AppKit
 import WebKit
 
 final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate {
+    #if GOAL_FIXTURE
+    private var clockRequests = 0
+    #endif
     private let queue = DispatchQueue(label: "Daedalus.Legion")
     private var bridge: Bridge!
     private var window: NSWindow!
@@ -201,6 +204,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                 let result = try folder.map { try self.bridge.select($0) } ?? self.bridge.perform(input, chooseShell: self.chooseShell, review: self.reviewPatch) { prompt in
                     if self.smoke {
                         #if GOAL_FIXTURE
+                        if op == "computer", CommandLine.arguments.contains("--goal-test") {
+                            self.clockRequests += 1
+                            return self.clockRequests == 2
+                        }
                         if op == "chat", CommandLine.arguments.contains("--git-test"), let fixture = self.fixture,
                            prompt.contains("M395 adjunto"), prompt.contains("sample.rs") {
                             do {
@@ -223,6 +230,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     }
                     return DispatchQueue.main.sync {
                         let alert = NSAlert()
+                        if op == "computer" {
+                            alert.messageText = "¿Abrir Reloj para una prueba local?"
+                            alert.informativeText = "Daedalus abrirá su ventana de ensayo una vez, comprobará si aparece en pantalla y la cerrará. Sin capturas, pulsaciones ni envío a modelos.\n\nProyecto · " + prompt
+                            alert.addButton(withTitle:"Denegar").keyEquivalent = "\u{1b}"
+                            alert.addButton(withTitle:"Permitir una vez")
+                            return alert.runModal() == .alertSecondButtonReturn
+                        }
                         if op == "goal" || op == "usage" {
                             alert.messageText = op == "usage" ? "Gestión de cuotas" : "Objetivo de Legion"
                             alert.informativeText = String(prompt.prefix(while: { !$0.isNewline }))

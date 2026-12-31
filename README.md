@@ -14,6 +14,8 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
+On macOS, `/computer` asks once per run before opening the bundled test clock and checking its window is on screen. This local probe takes no screenshots and sends no input or model requests.
+
 Use `/usage` to see cached account windows and reset times. Register aliases and confirm a refresh for Codex, OpenCode Go or Claude Code. Automatic quota management for `/goal` requires explicit project authorization at host startup and an opt-in policy for each goal. See [desktop quota settings](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 
 Use `/model` to pick a direct model or `/agents` to choose a coordinator, executor and reviewer with separate effort settings. The picker folds above the message. Open **Equipo** in the header to save project defaults. Use `/providers` to inspect local adapters and set model IDs, and `/effort` for manual or automatic effort. Local detection does not check sign-in or quota.

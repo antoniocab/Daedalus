@@ -243,6 +243,10 @@ pub enum Reply {
         project: Uuid,
         entries: Vec<instances::Entry>,
     },
+    ClockObservationGranted {
+        project: Uuid,
+        nonce: Uuid,
+    },
     DesktopTarget {
         project: Uuid,
         capability: capabilities::DesktopCapability,

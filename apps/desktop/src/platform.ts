@@ -56,6 +56,11 @@ export function client(project: string) {
     return native<T>(op, { project, operation });
   }
   return {
+    observeClock: (thread: string) =>
+      call<{ status: "visible" | "denied" | "unverified" }>("computer", {
+        action: "observe_clock",
+        thread,
+      }),
     terminal: <T>(operation: Operation) => call<T>("terminal", operation),
     usage: <T>(operation: Operation) => call<T>("usage", operation),
     preferences: <T>(operation: Operation) => call<T>("preferences", operation),

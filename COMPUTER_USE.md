@@ -2,7 +2,17 @@
 
 [Volver al plan](PLAN.md) · [Simular una sesión en la maqueta](Mapa.html)
 
-**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. D-021.5 implementa el simulador. El control de aplicaciones reales queda para M4. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. D-021.5 implementa el simulador. M4.1 observa la ventana de ensayo en macOS. La interacción sigue pendiente. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+
+## M4.1 · Ensayo desde el chat de macOS
+
+Escribe `/computer` sin argumentos. Daedalus comprueba el proyecto y el hilo seleccionados y muestra una confirmación nativa. Denegar deja el chat disponible. Si aceptas, el controlador pide a Legion `observe_clock` para ese proyecto. El host consume el permiso al tramitar la operación y devuelve el identificador aleatorio de la solicitud. El permiso de simulación no sirve para esta operación.
+
+El cliente inicia el auxiliar incluido en la app. Reloj comunica su número de ventana por una tubería privada. Daedalus consulta solo ese número y comprueba el proceso propietario, la capa y la presencia en pantalla. El auxiliar se cierra al terminar y tiene un temporizador propio de cuatro segundos. El resultado solo acredita la presencia de la ventana. No comprueba que esté libre de oclusiones ni que la conversión funcione. La etiqueta de esta primera versión es fija.
+
+El diálogo pertenece al cliente nativo de confianza. El host valida controlador, proyecto y permiso, sin verificar físicamente el gesto del usuario. El chat recibe un estado efímero. No se piden permisos de accesibilidad o grabación, ni se guardan imágenes o se comparte el resultado con modelos.
+
+**Diseño pendiente.** El perfil del proyecto limita lo que se puede solicitar. Un agente compatible podrá proponer acciones por un puente separado, sin acceso a las operaciones de aprobación. La autorización se vinculará al hilo, tarea, agente, proceso, ventana, acciones y presupuesto. En Prueba autónoma se podrá autorizar una secuencia acotada de una vez. Supervisado pedirá confirmación ante cada cambio. Un permiso de macOS nunca sustituirá la decisión del usuario en Daedalus.
 
 <a id="d-0215"></a>
 ## D-021.5 · Pruebas locales del motor

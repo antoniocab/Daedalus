@@ -516,3 +516,28 @@ fn discard_only_reviewed_worktree_changes() {
         assert_eq!(reply["type"], "error", "{reply}");
     }
 }
+
+#[test]
+#[ignore = "Unix sockets and launcher pipes"]
+fn observation_is_single_use_and_separate_from_simulation() {
+    let (h, _pipe) = renewable();
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let p = open(&mut c, a.path());
+    let q = open(&mut c, b.path());
+    let nonce = Uuid::new_v4();
+    let observe = |id: &Value| json!({"op":"desktop","project":id,"operation":{"action":"observe_clock","nonce":nonce}});
+    denied(&mut c, observe(&p));
+    authorize(&mut c, &p, "computer_use");
+    denied(&mut c, observe(&p));
+    c.call(json!({"op":"release_permission"}));
+    authorize(&mut c, &p, "observe_clock");
+    denied(&mut c, observe(&q));
+    let reply = c.call(observe(&p));
+    assert_eq!(reply["type"], "clock_observation_granted", "{reply}");
+    assert_eq!(reply["nonce"], json!(nonce));
+    assert_eq!(reply["project"], p);
+    denied(&mut c, observe(&p));
+}
