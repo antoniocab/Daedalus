@@ -5,6 +5,20 @@ void (async () => {
     const start = Date.now();
     for (let i = 0; i < (window.goalTest ? 650 : 150); i++) {
       if (test()) return;
+      if (
+        name.startsWith("D-002") &&
+        i > 10 &&
+        $(".clockMode:enabled") &&
+        $(".clockCard")
+      ) {
+        throw Error(
+          name +
+            " · " +
+            $(".clockCard").textContent +
+            " · " +
+            ($(".bottom [role=alert]")?.textContent ?? ""),
+        );
+      }
       if (Date.now() - start > 40000) break;
       if (window.goalTest && $(".usagePanel [role=alert]"))
         throw Error(name + " · " + $(".usagePanel [role=alert]").textContent);
@@ -373,6 +387,21 @@ void (async () => {
         "sin permiso",
       );
       await clockMode("auto");
+      for (const check of [
+        "Permiso denegado",
+        "Original 01:5 · Corrección 01:05 · Fallo reproducido y corrección verificada",
+      ]) {
+        type("/clock");
+        await wait(() => $(".send:enabled"), "prueba de interacción");
+        $(".send").click();
+        await wait(
+          () =>
+            $(".composer textarea").value === "" &&
+            $(".clockCard")?.textContent.includes(check) &&
+            $(".clockMode:enabled"),
+          "D-002 " + check,
+        );
+      }
       type("/computer comprobar Reloj");
       await wait(() => $(".send:enabled"), "prueba automática");
       $(".send").click();

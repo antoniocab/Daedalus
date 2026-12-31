@@ -18,9 +18,18 @@ git -C "$repo" add README.md
 git -C "$repo" -c user.name=Tester -c user.email=test@example.invalid -c core.hooksPath=/dev/null commit -qm base
 run_phase() {
     /usr/bin/timeout 60 "$app/Contents/MacOS/Daedalus" --smoke "$@"
-    sleep 2
     test -s "$db"
-    test ! -S "$dir/profile/host.sock"
+    # The host's idle timeout itself can take two seconds. Wait for the
+    # actual shutdown before inspecting SQLite, with a bounded deadline.
+    attempts=0
+    while test -S "$dir/profile/host.sock"; do
+        attempts=$((attempts + 1))
+        if test "$attempts" -gt 80; then
+            echo "Legion host still running after 8 s" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
 }
 run_phase --git-test
 test "$(git -C "$repo" show HEAD:README.md)" = base

@@ -217,6 +217,12 @@ impl Control {
             Command::Usage { refresh, .. } => ws.usage(root, project, refresh),
             Command::Instances { operation, .. } => ws.instances(root, project, operation),
             Command::Desktop {
+                operation: legion_protocol::desktop::DesktopOp::TestClock { nonce },
+                ..
+            } if needed == Permission::TestClock && !nonce.is_nil() => {
+                Reply::ClockTestGranted { project, nonce }
+            }
+            Command::Desktop {
                 operation: legion_protocol::desktop::DesktopOp::ObserveClock { nonce },
                 ..
             } if needed == Permission::ObserveClock && !nonce.is_nil() => {

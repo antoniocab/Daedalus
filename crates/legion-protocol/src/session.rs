@@ -45,6 +45,7 @@ permissions! {
     ReconcileInstance => ["instances.reconcile"],
     OpenExternal => ["desktop.open_external"],
     Reveal => ["desktop.reveal"],
+    TestClock => ["desktop.test_clock"],
     ObserveClock => ["desktop.observe_clock"],
     ComputerUse => ["desktop.simulate_clock"],
     Run => ["cycle.run"],
@@ -167,6 +168,7 @@ impl Permission {
                 match operation {
                     DesktopOp::OpenExternal { .. } => Self::OpenExternal,
                     DesktopOp::Reveal { .. } => Self::Reveal,
+                    DesktopOp::TestClock { .. } => Self::TestClock,
                     DesktopOp::AgentClock { .. } | DesktopOp::ObserveClock { .. } => {
                         Self::ObserveClock
                     }

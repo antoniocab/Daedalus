@@ -101,7 +101,9 @@ impl Session {
                     })
                 }
                 // Static tickets (including simulation) never authorize a native probe.
-                AgentClock { .. } | ObserveClock { .. } => Ok(Reply::error(PermissionDenied)),
+                TestClock { .. } | AgentClock { .. } | ObserveClock { .. } => {
+                    Ok(Reply::error(PermissionDenied))
+                }
                 Request {
                     scenario,
                     limit,

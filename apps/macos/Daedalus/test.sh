@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 app=${DAEDALUS_APP:-target/Daedalus.app}
+sh apps/macos/Daedalus/test-clock.sh
 sh apps/macos/Daedalus/test-goals.sh
 sh apps/macos/Daedalus/test-lifecycle.sh
 DAEDALUS_TEST_DIR=$(mktemp -d /tmp/dd-m35.XXXXXXXX)

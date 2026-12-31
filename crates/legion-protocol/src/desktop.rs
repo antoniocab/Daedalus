@@ -13,6 +13,9 @@ pub enum DesktopOp {
     Reveal {
         path: String,
     },
+    TestClock {
+        nonce: Uuid,
+    },
     AgentClock {
         thread: Uuid,
         key: Uuid,

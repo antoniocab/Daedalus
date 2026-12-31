@@ -546,3 +546,29 @@ fn observation_is_single_use_and_separate_from_simulation() {
     assert_eq!(reply["project"], p);
     denied(&mut c, observe(&p));
 }
+
+#[test]
+#[ignore = "Unix sockets and launcher pipes"]
+fn clock_interaction_requires_its_own_one_shot_grant() {
+    let (h, _pipe) = renewable();
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let p = open(&mut c, a.path());
+    let q = open(&mut c, b.path());
+    let nonce = Uuid::new_v4();
+    let test = |id: &Value| json!({"op":"desktop","project":id,"operation":{"action":"test_clock","nonce":nonce}});
+    for permission in ["computer_use", "observe_clock"] {
+        authorize(&mut c, &p, permission);
+        denied(&mut c, test(&p));
+        c.call(json!({"op":"release_permission"}));
+    }
+    authorize(&mut c, &p, "test_clock");
+    denied(&mut c, test(&q));
+    let granted = c.call(test(&p));
+    assert_eq!(granted["type"], "clock_test_granted");
+    assert_eq!(granted["project"], p);
+    assert_eq!(granted["nonce"], json!(nonce));
+    denied(&mut c, test(&p));
+}

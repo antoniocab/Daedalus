@@ -7,6 +7,10 @@ import type { Settings } from "./Preferences";
 import { ModelPicker, Summary, usePicker } from "./ModelPicker";
 import { Goals } from "./Goals";
 const commands = [
+  [
+    "clock",
+    "Probar la conversión de 65 segundos en las dos versiones de Reloj",
+  ],
   ["computer", "Reloj local · Añade una petición para consultar al modelo"],
   ["goal", "Configurar o consultar el objetivo autónomo"],
   ["new", "Abrir otro chat"],
@@ -377,6 +381,45 @@ export function Chat({
     await save();
     if (name === "goal") openGoal({ task });
     if (name === "model" || name === "agents") picker.show(name === "agents");
+    if (name === "clock") {
+      setProbe("Reloj · Esperando la prueba de 65 segundos…");
+      try {
+        const { status, original, corrected } = await api.testClock(
+          thread.thread,
+        );
+        if (status) {
+          setProbe(clockResult(status));
+          return;
+        }
+        const reason: Record<string, string> = {
+          focus: "pérdida de foco",
+          stopped: "prueba detenida",
+          expired: "tiempo agotado",
+          protected: "campo protegido",
+          changed: "controles modificados",
+        };
+        const result = (value?: string) =>
+          value === "01:05" || value === "01:5"
+            ? value
+            : value
+              ? (reason[value] ?? "sin verificar")
+              : "sin ejecutar";
+        const verified = original === "01:5" && corrected === "01:05";
+        setProbe(
+          [
+            "Reloj · 65 s · Esperado 01:05",
+            "Original " + result(original),
+            "Corrección " + result(corrected),
+            verified
+              ? "Fallo reproducido y corrección verificada"
+              : "Prueba no validada",
+          ].join(" · "),
+        );
+      } catch (e) {
+        setProbe("Reloj · Sin verificar");
+        throw e;
+      }
+    }
     if (name === "computer") {
       const result = await api.observeClock(thread.thread);
       hintAt(clockResult(result.status));

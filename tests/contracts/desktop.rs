@@ -111,6 +111,13 @@ fn deny_does_nothing_and_chat_still_works() {
     assert_eq!(
         c.call(op(
             &p,
+            json!({"action":"test_clock","nonce":Uuid::new_v4()})
+        ))["code"],
+        "permission_denied"
+    );
+    assert_eq!(
+        c.call(op(
+            &p,
             json!({"action":"observe_clock","nonce":Uuid::new_v4()})
         ))["code"],
         "permission_denied"

@@ -2,15 +2,27 @@
 
 [Volver al plan](PLAN.md) · [Simular una sesión en la maqueta](Mapa.html)
 
-**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. D-021.5 implementa el simulador. M4.1 observa la ventana de ensayo en macOS. La interacción sigue pendiente. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
+**Objetivo** · Probar aplicaciones reales y cambiar preferencias concretas desde la conversación. La capacidad pertenece a Legion y se comparte entre los clientes nativos. D-021.5 implementa el simulador. M4.1 observa la ventana de ensayo en macOS. M4.3 permite interactuar con las dos compilaciones de Reloj. Para ensayar el flujo en la maqueta, abre **Prueba en ventana** en la lista de conversaciones.
 
 ## M4.1 · Ensayo desde el chat de macOS
 
 Escribe `/computer` sin argumentos. Daedalus comprueba el proyecto y el hilo seleccionados y aplica el perfil descrito abajo. Con el perfil inicial muestra una confirmación nativa. Denegar deja el chat disponible. Si aceptas, el controlador pide a Legion `observe_clock` para ese proyecto. El host consume el permiso al tramitar la operación y devuelve el identificador aleatorio de la solicitud. El permiso de simulación no sirve para esta operación.
 
-El cliente inicia el auxiliar incluido en la app. Reloj comunica su número de ventana por una tubería privada. Daedalus consulta solo ese número y comprueba el proceso propietario, la capa y la presencia en pantalla. El auxiliar se cierra al terminar y tiene un temporizador propio de cuatro segundos. El resultado solo acredita la presencia de la ventana. No comprueba que esté libre de oclusiones ni que la conversión funcione. La etiqueta de esta primera versión es fija.
+El cliente inicia el auxiliar incluido en la app. Reloj comunica su número de ventana por una tubería privada. Daedalus consulta solo ese número y comprueba el proceso propietario, la capa y la presencia en pantalla. El auxiliar se cierra al terminar y tiene un temporizador propio de cuatro segundos. El resultado solo acredita la presencia de la ventana. No comprueba que esté libre de oclusiones ni que la conversión funcione. Desde M4.3 el resultado empieza vacío y se calcula al pulsar Convertir.
 
 El diálogo pertenece al cliente nativo de confianza. El host valida controlador, proyecto y permiso, sin verificar físicamente el gesto del usuario. El chat recibe un estado efímero. No se piden permisos de accesibilidad o grabación, ni se guardan imágenes o se comparte el resultado con modelos.
+
+## M4.3 · Probar la conversión en macOS
+
+Escribe `/clock` en un chat activo. Daedalus pide confirmación nativa para probar las dos versiones en primer plano, incluso si autorizaste la observación automática. Desactivado bloquea el ensayo. La autorización `test_clock` de Legion se consume una vez por pareja de pruebas. Los permisos de simulación y observación no sirven para escribir.
+
+1. El cliente abre `ClockOriginal`, comprueba el identificador de ventana y el proceso propietario y solicita tres operaciones en orden. Introducir 65 en Segundos, pulsar Convertir y leer Resultado.
+2. Solo si la etiqueta devuelve `01:5` abre `Clock` y repite la prueba. Para darla por válida exige `01:05` en la segunda versión. El chat muestra los valores observados y el esperado.
+3. Usa **Pausar**, **Reanudar** o **Detener** en la ventana de Reloj. Cambiar de ventana interrumpe el ensayo. Cada versión tiene 15 segundos para los pasos, incluida la pausa. El auxiliar se cierra por sí solo a los 18 segundos.
+
+**Alcance.** Son dos ejecutables AppKit compilados con la aplicación. La prueba usa un canal local y un adaptador cooperativo dentro de Reloj que actúa sobre los controles mediante NSAccessibility. El cliente solo puede pedir el paso siguiente. No hay automatización de aplicaciones ajenas, coordenadas globales, capturas, envío a modelos ni petición de privilegios del sistema. El resultado es local y efímero. Generar y compilar un parche en un ciclo de agentes sigue fuera de este ensayo.
+
+La batería de macOS incluye `test-clock.sh` para comprobar los límites con controles reales y `test-goals.sh` para recorrer el flujo desde el chat con decisiones simuladas.
 
 ## M4.2 · Permisos por proyecto y solicitudes del modelo
 
@@ -140,7 +152,7 @@ El módulo `legion-computer-use` publica capacidades al iniciar cada sesión. El
 
 ### D-002 · Una ventana real de ensayo
 
-Preparar una pequeña aplicación de prueba independiente de la función Node de D-001. Debe incluir un campo «Segundos», el botón «Convertir» y una etiqueta de resultado. Proporcionar una compilación con el defecto y otra corregida. La maqueta solo representa este recorrido.
+Preparar una pequeña aplicación de prueba independiente de la función Node de D-001. Debe incluir un campo «Segundos», el botón «Convertir» y una etiqueta de resultado. Proporcionar una compilación con el defecto y otra corregida. M4.3 cubre el recorrido con dos compilaciones conocidas. El paso 3 describe la futura conexión al ciclo de parches.
 
 1. Abrir la compilación defectuosa con un perfil temporal. Autorizar únicamente la ventana de Reloj.
 2. Introducir 65, pulsar «Convertir» y comparar el texto con `01:05`. Debe detectarse `01:5` y registrarse el fallo.

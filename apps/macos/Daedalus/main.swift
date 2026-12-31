@@ -4,6 +4,7 @@ import WebKit
 final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate {
     #if GOAL_FIXTURE
     private var clockRequests = 0
+    private var interactionRequests = 0
     #endif
     private let queue = DispatchQueue(label: "Daedalus.Legion")
     private var bridge: Bridge!
@@ -206,6 +207,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                         #if GOAL_FIXTURE
                         if op == "computer", CommandLine.arguments.contains("--goal-test") {
                             if (input["operation"] as? Frame)?["action"] as? String == "profile" { return true }
+                            if (input["operation"] as? Frame)?["action"] as? String == "test_clock" {
+                                self.interactionRequests += 1
+                                return self.interactionRequests == 2
+                            }
                             self.clockRequests += 1
                             return self.clockRequests == 2
                         }
@@ -237,6 +242,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                                 alert.informativeText = "En este proyecto, /computer podrá abrir y verificar Reloj sin volver a preguntar, incluso después de reiniciar. Solo afecta a esta prueba local.\n\nProyecto · " + prompt
                                 alert.addButton(withTitle:"Cancelar").keyEquivalent = "\u{1b}"
                                 alert.addButton(withTitle:"Activar automático")
+                                return alert.runModal() == .alertSecondButtonReturn
+                            }
+                            if (input["operation"] as? Frame)?["action"] as? String == "test_clock" {
+                                alert.messageText = "¿Probar las dos versiones de Reloj?"
+                                alert.informativeText = "Se abrirán en primer plano el original y la corrección. En cada ventana se escribirá 65 en Segundos, se pulsará Convertir y se leerá el resultado. Puedes pausar o detener desde Reloj. Cambiar de ventana interrumpe la prueba. Sin capturas ni modelos.\n\nProyecto · " + prompt
+                                alert.addButton(withTitle:"Denegar").keyEquivalent = "\u{1b}"
+                                alert.addButton(withTitle:"Probar una vez")
                                 return alert.runModal() == .alertSecondButtonReturn
                             }
                             alert.messageText = "¿Abrir Reloj para una prueba local?"

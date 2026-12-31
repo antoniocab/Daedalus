@@ -172,7 +172,7 @@ final class Bridge {
             next.clockModes = modes
             try persist(next)
             return ["mode":mode.rawValue]
-        case ("computer", "observe_clock"), ("computer", "agent_clock"):
+        case ("computer", "test_clock"), ("computer", "observe_clock"), ("computer", "agent_clock"):
             guard let confirm, let root = roots[id], layout.active == id,
                   let thread = args["thread"] as? String,
                   layout.tabs.contains(where: { $0.project == id && $0.thread == thread })
@@ -182,6 +182,16 @@ final class Bridge {
             var prompt = root.path
             let nonce = UUID().uuidString.lowercased()
             var probe:Frame = ["action":action,"nonce":nonce]
+            if action == "test_clock" {
+                // Automatic observation never authorizes input.
+                guard confirm(prompt) else { return ["status":"denied"] }
+                let grant = try authorized(id,"test_clock",[
+                    "op":"desktop","project":id,"operation":probe
+                ])
+                guard grant["type"] as? String == "clock_test_granted",
+                      grant["nonce"] as? String == nonce else { throw Failure("Permiso inválido") }
+                return try ClockProbe.testPair()
+            }
             if action == "agent_clock" {
                 guard let turn = clockTurn, turn.project == id, turn.thread == thread,
                       args["key"] as? String == turn.key else { throw Failure("Solicitud caducada") }

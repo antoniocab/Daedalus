@@ -243,6 +243,10 @@ pub enum Reply {
         project: Uuid,
         entries: Vec<instances::Entry>,
     },
+    ClockTestGranted {
+        project: Uuid,
+        nonce: Uuid,
+    },
     ClockObservationGranted {
         project: Uuid,
         nonce: Uuid,

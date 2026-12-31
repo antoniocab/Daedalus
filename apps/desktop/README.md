@@ -84,9 +84,11 @@ Escribe `/usage` o abre **Equipo → Cuotas**. El panel relaciona los modelos re
 
 ## Comandos y objetivos
 
-Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab para completar, Enter para enviar y Escape para cerrar el menú. `/help` muestra el catálogo. Las entradas que empiezan por barra se procesan en local. Para comentar una ruta absoluta, escribe texto antes de la ruta.
+Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab para completar, Enter para enviar y Escape para cerrar el menú. `/help` muestra el catálogo. Daedalus interpreta los comandos localmente. Algunos, como `/computer` con texto adicional, consultan al modelo. Para comentar una ruta absoluta, escribe texto antes de la ruta.
 
 - `/new`, `/resume`, `/clear` y `/stop` crean un chat, enfocan el historial, limpian la vista o detienen la respuesta. `/model` abre Directo y `/status` muestra el proyecto, la rama, la selección y el estado del chat.
+- `/computer` comprueba la presencia de Reloj en macOS. Con texto adicional, por ejemplo `/computer comprobar Reloj`, consulta al modelo directo y puede consumir cuota.
+- `/clock` solicita una prueba local de interacción. Permite poner en primer plano las dos ventanas de Reloj, escribir 65 y pulsar Convertir en cada una. La tarjeta debe mostrar `01:5` y luego `01:05`. Puedes pausar y detener desde la ventana de Reloj. Cambiar de aplicación interrumpe el ensayo. El perfil Automático solo cubre la observación. [Alcance de la prueba](../../COMPUTER_USE.md#m43--probar-la-conversión-en-macos)
 - `/git` y `/diff` abren Git para seleccionar un cambio. `/commit` enfoca el mensaje sin crear el commit. `/terminal` muestra el panel del proyecto.
 - Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y verifica los tres roles en el selector. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
 - Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar el equipo guardado o salir del modo directo del proyecto usa **Equipo del proyecto**. El proveedor del chat se elige por separado.
