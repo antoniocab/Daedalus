@@ -14,7 +14,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
-En macOS, `/computer` pide permiso en cada ejecución para abrir el Reloj de ensayo y comprobar que su ventana aparece en pantalla. La prueba es local, sin capturas, pulsaciones ni llamadas a modelos.
+En macOS, el candado o escudo junto al modelo permite desactivar Computer Use, pedir aprobación en cada prueba (opción inicial) o autorizar automáticamente la comprobación de Reloj en este proyecto. `/computer` es local. `/computer comprobar Reloj` consulta al modelo directo y puede consumir cuota. El permiso solo cubre la ventana de ensayo. [Alcance y permisos](COMPUTER_USE.md#m42--permisos-por-proyecto-y-solicitudes-del-modelo)
 
 Consulta las ventanas de consumo y los reinicios con `/usage`. Registra alias y confirma la actualización de Codex, OpenCode Go o Claude Code. Para gestionar cuotas en `/goal`, autoriza el proyecto al iniciar Legion y selecciona una política en cada objetivo. Consulta la [guía de cuotas](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 

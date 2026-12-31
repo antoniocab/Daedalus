@@ -22,6 +22,7 @@ pub(super) struct Control {
     pub background: Arc<AtomicBool>,
     snapshot: Option<git::Snapshot>,
     desktop: desktop::Session,
+    clock_turn: Option<(Uuid, Uuid, Uuid, Instant)>,
     terminals: std::collections::HashMap<Uuid, terminal::Session>,
 }
 impl Control {
@@ -183,7 +184,36 @@ impl Control {
             Command::Files { operation, .. } => {
                 ws.files(root, project, operation, needed == Permission::FileWrite)
             }
-            Command::Chat { operation, .. } => ws.chat(project, operation),
+            Command::Chat { operation, .. } => {
+                let clock = matches!(&operation, legion_protocol::chat::ChatOp::SendProvider { text:Some(text), .. } if text.starts_with("/computer "));
+                let reply = ws.chat(project, operation);
+                self.clock_turn = match &reply {
+                    Reply::ChatAccepted {
+                        thread,
+                        key,
+                        duplicate: false,
+                        ..
+                    } if clock => Some((project, *thread, *key, Instant::now() + TTL)),
+                    _ => None,
+                };
+                reply
+            }
+            Command::Desktop {
+                operation: legion_protocol::desktop::DesktopOp::AgentClock { thread, key, nonce },
+                ..
+            } => {
+                if let Some((p, t, k, until)) = self.clock_turn.take()
+                    && (p, t, k) == (project, thread, key)
+                    && !nonce.is_nil()
+                    && Instant::now() < until
+                    && ws.proposed_clock(project, thread, key).unwrap_or(false)
+                    && Instant::now() < until.min(lease.until)
+                {
+                    Reply::ClockObservationGranted { project, nonce }
+                } else {
+                    denied()
+                }
+            }
             Command::Usage { refresh, .. } => ws.usage(root, project, refresh),
             Command::Instances { operation, .. } => ws.instances(root, project, operation),
             Command::Desktop {

@@ -37,6 +37,30 @@ impl Drop for Running {
     }
 }
 impl Workspace {
+    // Re-read the authoritative turn. Never trust a WebView-supplied answer.
+    pub(crate) fn proposed_clock(&self, project: Uuid, thread: Uuid, key: Uuid) -> Result<bool> {
+        self.with_store(|store| {
+            select(store, project)?;
+            let Some((_, _, last, false)) = store.thread_info(thread)? else {return Ok(false)};
+            let Some(entry) = store.chat_request(thread,key)? else {return Ok(false)};
+            if !matches!(entry.body, Body::User{message,provider, ..} if message.text.starts_with("/computer ") && provider!="cabra") {
+                return Ok(false);
+            }
+            let mut answer = String::new();
+            let mut seq = entry.seq;
+            for _ in 0..64 {
+                let Some(event) = store.chat_next(thread,seq)? else {break};
+                seq = event.seq;
+                match event.body {
+                    Body::Delta{text} if answer.len()+text.len()<=128 => answer.push_str(&text),
+                    Body::Completed => return Ok(seq==last && answer.trim()==legion_protocol::desktop::CLOCK_PROPOSAL),
+                    _ => break,
+                }
+            }
+            Ok(false)
+        })
+    }
+
     pub(super) fn chat_busy(&self, project: Uuid, thread: Uuid) -> Result<bool> {
         Ok(self
             .chat_workers
@@ -568,14 +592,23 @@ mod tests {
         Ok((dir, host, p, t))
     }
     fn begin(host: &Workspace, t: Uuid, request: Uuid) -> Result<()> {
+        begin_as(host, t, request, "cabra", "a")
+    }
+    fn begin_as(
+        host: &Workspace,
+        t: Uuid,
+        request: Uuid,
+        provider: &str,
+        text: &str,
+    ) -> Result<()> {
         host.with_store(|s| {
             s.chat_append(
                 t,
                 &Body::User {
                     request,
-                    provider: "cabra".into(),
+                    provider: provider.into(),
                     message: legion::chat::Draft {
-                        text: "a".into(),
+                        text: text.into(),
                         attachments: vec![],
                     },
                     history: false,
@@ -585,6 +618,47 @@ mod tests {
                 },
             )
         })
+    }
+
+    #[test]
+    fn only_a_complete_current_opted_in_turn_can_propose_the_clock() -> Result<()> {
+        let (_dir, host, p, t) = setup()?;
+        let command = "/computer comprobar Reloj";
+        let marker = legion_protocol::desktop::CLOCK_PROPOSAL;
+        let mut previous = None;
+        for (provider, message, answer, terminal, allowed) in [
+            ("opencode/test", command, marker, Body::Completed, true),
+            ("opencode/test", "hola", marker, Body::Completed, false),
+            ("cabra", command, marker, Body::Completed, false),
+            (
+                "opencode/test",
+                command,
+                "LEGION_OBSERVE_CLOCK extra",
+                Body::Completed,
+                false,
+            ),
+            ("opencode/test", command, marker, Body::Cancelled, false),
+        ] {
+            let key = Uuid::new_v4();
+            begin_as(&host, t, key, provider, message)?;
+            if let Some(old) = previous {
+                assert!(!host.proposed_clock(p, t, old)?);
+            }
+            host.emit(
+                p,
+                t,
+                key,
+                Body::Delta {
+                    text: answer.into(),
+                },
+            )?;
+            assert!(!host.proposed_clock(p, t, key)?);
+            host.emit(p, t, key, terminal)?;
+            assert_eq!(host.proposed_clock(p, t, key)?, allowed);
+            assert!(!host.proposed_clock(p, Uuid::new_v4(), key)?);
+            previous = Some(key);
+        }
+        Ok(())
     }
 
     #[test]

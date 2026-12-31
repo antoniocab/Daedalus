@@ -14,7 +14,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
-On macOS, `/computer` asks once per run before opening the bundled test clock and checking its window is on screen. This local probe takes no screenshots and sends no input or model requests.
+On macOS, use the lock or shield next to the model to disable Computer Use, ask each time (default), or automatically allow the bundled clock check for this project. `/computer` runs locally. `/computer comprobar Reloj` asks the selected direct model to propose the check and can consume quota. Neither path grants general desktop access. [Scope and permissions](COMPUTER_USE.md#m42--permisos-por-proyecto-y-solicitudes-del-modelo)
 
 Use `/usage` to see cached account windows and reset times. Register aliases and confirm a refresh for Codex, OpenCode Go or Claude Code. Automatic quota management for `/goal` requires explicit project authorization at host startup and an opt-in policy for each goal. See [desktop quota settings](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 

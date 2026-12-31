@@ -9,7 +9,7 @@ final class Bridge {
     init(_ profile: URL) { self.profile = profile }
 
     func connect() throws -> Frame {
-        if !session.connected { terminals.removeAll(); _ = try session.open(profile: profile, quotaRoots: QuotaRoot.authorized(in:profile)) }
+        if !session.connected { clockTurn = nil; terminals.removeAll(); _ = try session.open(profile: profile, quotaRoots: QuotaRoot.authorized(in:profile)) }
         guard session.controls else {
             session.close()
             throw Failure("El perfil ya tiene un controlador. Cierra la otra ventana y reconecta.")
@@ -22,7 +22,10 @@ final class Bridge {
         let path: String
         var thread: String?
     }
+    private enum ClockMode: String, Codable { case off, review, auto }
+    private var clockTurn: (project:String, thread:String, key:String, model:String)?
     private struct Layout: Codable {
+        var clockModes: [String:ClockMode]?
         var tabs: [Tab] = []
         var strictChat: Set<String>?
         var active: String?
@@ -33,6 +36,10 @@ final class Bridge {
         let data = try JSONEncoder().encode(next)
         try data.write(to:file, options:.atomic)
         try FileManager.default.setAttributes([.posixPermissions:0o600], ofItemAtPath:file.path)
+        if let turn = clockTurn, next.active != turn.project ||
+           !next.tabs.contains(where: { $0.project == turn.project && $0.thread == turn.thread }) {
+            clockTurn = nil
+        }
         layout = next
     }
 
@@ -43,7 +50,7 @@ final class Bridge {
             saved = try JSONDecoder().decode(Layout.self, from:Data(contentsOf:file))
         }
         var projects = [Frame]()
-        var valid = Layout(strictChat:saved.strictChat)
+        var valid = Layout(clockModes:saved.clockModes, strictChat:saved.strictChat)
         for tab in saved.tabs {
             let url = URL(fileURLWithPath:tab.path)
             var directory: ObjCBool = false
@@ -150,15 +157,42 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
-        case ("computer", "observe_clock"):
+        case ("computer", "profile"):
+            let current = layout.clockModes?[id] ?? .review
+            guard let raw = args["mode"] as? String else { return ["mode":current.rawValue] }
+            guard layout.active == id, let mode = ClockMode(rawValue:raw), let root = roots[id],
+                  let confirm else { throw Failure("Perfil no disponible") }
+            if mode == .auto && current != .auto && !confirm(root.path) {
+                return ["mode":current.rawValue]
+            }
+            clockTurn = nil
+            var next = layout
+            var modes = layout.clockModes ?? [:]
+            modes[id] = mode
+            next.clockModes = modes
+            try persist(next)
+            return ["mode":mode.rawValue]
+        case ("computer", "observe_clock"), ("computer", "agent_clock"):
             guard let confirm, let root = roots[id], layout.active == id,
                   let thread = args["thread"] as? String,
                   layout.tabs.contains(where: { $0.project == id && $0.thread == thread })
                   else { throw Failure("Selecciona el chat activo para la prueba.") }
-            guard confirm(root.path) else { return ["status":"denied"] }
+            let mode = layout.clockModes?[id] ?? .review
+            guard mode != .off else { return ["status":"off"] }
+            var prompt = root.path
             let nonce = UUID().uuidString.lowercased()
+            var probe:Frame = ["action":action,"nonce":nonce]
+            if action == "agent_clock" {
+                guard let turn = clockTurn, turn.project == id, turn.thread == thread,
+                      args["key"] as? String == turn.key else { throw Failure("Solicitud caducada") }
+                clockTurn = nil
+                prompt += "\nModelo · " + turn.model
+                probe["thread"] = thread
+                probe["key"] = turn.key
+            }
+            guard mode == .auto || confirm(prompt) else { return ["status":"denied"] }
             let grant = try authorized(id, "observe_clock", [
-                "op":"desktop", "project":id, "operation":["action":"observe_clock","nonce":nonce]
+                "op":"desktop", "project":id, "operation":probe
             ])
             guard grant["type"] as? String == "clock_observation_granted",
                   grant["nonce"] as? String == nonce else { throw Failure("Permiso inválido") }
@@ -199,6 +233,15 @@ final class Bridge {
                   let paths = operation.removeValue(forKey:"paths") as? [String],
                   let recall = operation.removeValue(forKey:"recall") as? String,
                   paths.count <= 8, ids.count <= 20 else { throw Failure("Selección inválida") }
+            clockTurn = nil
+            if (args["text"] as? String)?.hasPrefix("/computer ") == true {
+                guard layout.clockModes?[id] != .off, layout.active == id,
+                      let thread = args["thread"] as? String,
+                      layout.tabs.contains(where: { $0.project == id && $0.thread == thread }),
+                      let key = args["key"] as? String, let target = args["target"] as? Frame,
+                      let model = target["model"] as? String else { throw Failure("Computer Use desactivado o chat inactivo") }
+                clockTurn = (id,thread,key,model)
+            }
             operation["preview"] = false
             let extra = !ids.isEmpty || !paths.isEmpty || !recall.isEmpty
             if extra || layout.strictChat?.contains(id) == true {
@@ -247,7 +290,7 @@ final class Bridge {
                    let target = args["target"] as? Frame,
                    target["provider"] as? String == "opencode",
                    target["model"] as? String == "opencode/test-free",
-                   args["text"] as? String == "Eco de aceptación",
+                   ["Eco de aceptación", "/computer comprobar Reloj"].contains(args["text"] as? String ?? ""),
                    let dir = ProcessInfo.processInfo.environment["DAEDALUS_TEST_DIR"],
                    ProcessInfo.processInfo.environment["PATH"]?.hasPrefix(dir + "/bin:") == true,
                    FileManager.default.isExecutableFile(atPath:dir + "/bin/opencode") {

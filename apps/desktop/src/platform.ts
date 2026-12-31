@@ -1,3 +1,4 @@
+export type ClockMode = "off" | "review" | "auto";
 export type Project = {
   project: string;
   name: string;
@@ -56,11 +57,17 @@ export function client(project: string) {
     return native<T>(op, { project, operation });
   }
   return {
-    observeClock: (thread: string) =>
-      call<{ status: "visible" | "denied" | "unverified" }>("computer", {
-        action: "observe_clock",
-        thread,
-      }),
+    clockProfile: (mode?: ClockMode) =>
+      call<{ mode: ClockMode }>("computer", { action: "profile", mode }),
+    observeClock: (thread: string, key?: string) =>
+      call<{ status: "visible" | "denied" | "unverified" | "off" }>(
+        "computer",
+        {
+          action: key ? "agent_clock" : "observe_clock",
+          key,
+          thread,
+        },
+      ),
     terminal: <T>(operation: Operation) => call<T>("terminal", operation),
     usage: <T>(operation: Operation) => call<T>("usage", operation),
     preferences: <T>(operation: Operation) => call<T>("preferences", operation),

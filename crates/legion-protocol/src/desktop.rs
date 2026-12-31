@@ -13,6 +13,11 @@ pub enum DesktopOp {
     Reveal {
         path: String,
     },
+    AgentClock {
+        thread: Uuid,
+        key: Uuid,
+        nonce: Uuid,
+    },
     ObserveClock {
         nonce: Uuid,
     },
@@ -100,3 +105,6 @@ pub struct Report {
     pub observed: Option<String>,
     pub restore_pending: bool,
 }
+
+/// Closed proposal. The response cannot carry arguments, permissions or code.
+pub const CLOCK_PROPOSAL: &str = "LEGION_OBSERVE_CLOCK";

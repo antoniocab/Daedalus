@@ -99,6 +99,10 @@ void (async () => {
         () => $(".goals")?.textContent.includes("Aplicado"),
         "Recuperar objetivo",
       );
+      await wait(
+        () => $('.clockMode[data-mode="auto"]'),
+        "perfil de Reloj persistente",
+      );
       $(".configure").click();
       await wait(
         () =>
@@ -179,7 +183,7 @@ void (async () => {
       if (
         !first.enabled ||
         !first.report.scheduler_enabled ||
-        first.report.project_chat_turns.opencode !== 1
+        first.report.project_chat_turns.opencode !== 3
       )
         throw Error("cuota o envíos de A");
       $("#open").dataset.test = "B";
@@ -190,6 +194,12 @@ void (async () => {
       );
       const b = (await native({ op: "restore" })).active;
       const second = await usage(b);
+      const profile = await native({
+        op: "computer",
+        project: b,
+        operation: { action: "profile" },
+      });
+      if (profile.mode !== "review") throw Error("B heredó Computer Use de A");
       if (
         a === b ||
         second.enabled ||
@@ -204,7 +214,11 @@ void (async () => {
     if (window.goalTest) {
       $(".start").click();
       await wait(() => $(".composer textarea:enabled"), "chat");
-      for (const expected of ["Permiso denegado", "Ventana visible", "Permiso denegado"]) {
+      for (const expected of [
+        "Permiso denegado",
+        "Ventana visible",
+        "Permiso denegado",
+      ]) {
         type("/computer");
         await wait(() => $(".send:enabled"), "ensayo local");
         $(".send").click();
@@ -332,6 +346,41 @@ void (async () => {
           $(".composer textarea").value === "",
         "eco de una sola llamada",
       );
+      async function clockMode(mode) {
+        await wait(() => $(".clockMode:enabled"), "selector de permisos");
+        $(".clockMode").click();
+        const option = '[data-clock="' + mode + '"]';
+        await wait(() => $(option), "opción " + mode);
+        $(option).click();
+        await wait(
+          () => $('.clockMode[data-mode="' + mode + '"]:enabled'),
+          "perfil " + mode,
+        );
+      }
+      type("/computer comprobar Reloj");
+      await wait(() => $(".send:enabled"), "propuesta supervisada");
+      $(".send").click();
+      await wait(
+        () => $(".clockCard")?.textContent.includes("Permiso denegado"),
+        "denegación al agente",
+      );
+      await clockMode("off");
+      type("/computer");
+      await wait(() => $(".send:enabled"), "prueba bloqueada");
+      $(".send").click();
+      await wait(
+        () => $(".bottom [role=status]")?.textContent.includes("desactivado"),
+        "sin permiso",
+      );
+      await clockMode("auto");
+      type("/computer comprobar Reloj");
+      await wait(() => $(".send:enabled"), "prueba automática");
+      $(".send").click();
+      await wait(
+        () => $(".clockCard")?.textContent.includes("Ventana visible"),
+        "solicitud del agente",
+      );
+      await wait(() => $(".pickSummary:enabled"), "fin del turno de Reloj");
       $(".pickSummary").click();
       await wait(() => $("[data-model=direct]"), "volver al selector");
       selectRole("model", "direct", "sonnet");

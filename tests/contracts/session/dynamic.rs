@@ -528,6 +528,11 @@ fn observation_is_single_use_and_separate_from_simulation() {
     let p = open(&mut c, a.path());
     let q = open(&mut c, b.path());
     let nonce = Uuid::new_v4();
+    authorize(&mut c, &p, "observe_clock");
+    denied(
+        &mut c,
+        json!({"op":"desktop","project":p,"operation":{"action":"agent_clock","thread":Uuid::new_v4(),"key":Uuid::new_v4(),"nonce":nonce}}),
+    );
     let observe = |id: &Value| json!({"op":"desktop","project":id,"operation":{"action":"observe_clock","nonce":nonce}});
     denied(&mut c, observe(&p));
     authorize(&mut c, &p, "computer_use");

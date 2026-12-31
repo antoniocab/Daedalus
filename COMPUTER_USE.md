@@ -6,13 +6,26 @@
 
 ## M4.1 · Ensayo desde el chat de macOS
 
-Escribe `/computer` sin argumentos. Daedalus comprueba el proyecto y el hilo seleccionados y muestra una confirmación nativa. Denegar deja el chat disponible. Si aceptas, el controlador pide a Legion `observe_clock` para ese proyecto. El host consume el permiso al tramitar la operación y devuelve el identificador aleatorio de la solicitud. El permiso de simulación no sirve para esta operación.
+Escribe `/computer` sin argumentos. Daedalus comprueba el proyecto y el hilo seleccionados y aplica el perfil descrito abajo. Con el perfil inicial muestra una confirmación nativa. Denegar deja el chat disponible. Si aceptas, el controlador pide a Legion `observe_clock` para ese proyecto. El host consume el permiso al tramitar la operación y devuelve el identificador aleatorio de la solicitud. El permiso de simulación no sirve para esta operación.
 
 El cliente inicia el auxiliar incluido en la app. Reloj comunica su número de ventana por una tubería privada. Daedalus consulta solo ese número y comprueba el proceso propietario, la capa y la presencia en pantalla. El auxiliar se cierra al terminar y tiene un temporizador propio de cuatro segundos. El resultado solo acredita la presencia de la ventana. No comprueba que esté libre de oclusiones ni que la conversión funcione. La etiqueta de esta primera versión es fija.
 
 El diálogo pertenece al cliente nativo de confianza. El host valida controlador, proyecto y permiso, sin verificar físicamente el gesto del usuario. El chat recibe un estado efímero. No se piden permisos de accesibilidad o grabación, ni se guardan imágenes o se comparte el resultado con modelos.
 
-**Diseño pendiente.** El perfil del proyecto limita lo que se puede solicitar. Un agente compatible podrá proponer acciones por un puente separado, sin acceso a las operaciones de aprobación. La autorización se vinculará al hilo, tarea, agente, proceso, ventana, acciones y presupuesto. En Prueba autónoma se podrá autorizar una secuencia acotada de una vez. Supervisado pedirá confirmación ante cada cambio. Un permiso de macOS nunca sustituirá la decisión del usuario en Daedalus.
+## M4.2 · Permisos por proyecto y solicitudes del modelo
+
+En el chat de macOS, abre el escudo o candado junto al selector de modelo. La elección se guarda localmente por identificador de proyecto.
+
+| Perfil | Comportamiento |
+|---|---|
+| Desactivado | Bloquea el ensayo y el envío de solicitudes de Computer Use desde el compositor. |
+| Pedir aprobación | Valor inicial. Confirma cada apertura en macOS. Una denegación consume la solicitud. |
+| Automático | Confirma una vez al activarlo. Se permite abrir y comprobar el Reloj incluido, también tras reiniciar. Vuelve a otro perfil para revocar esta preferencia. |
+
+- `/computer` ejecuta la comprobación local sin consultar a un proveedor.
+- `/computer comprobar Reloj` envía un turno al modelo directo seleccionado, sin contexto adicional. Puede consumir cuota aunque deniegues la apertura. El agente puede declinar o pedir la prueba con la respuesta exacta `LEGION_OBSERVE_CLOCK`. Los mensajes normales y el historial no activan esta ruta. El resultado se muestra en el chat y no se devuelve automáticamente al modelo.
+- El cliente nativo de confianza aplica el perfil. El agente no puede escogerlo mediante la respuesta ni proporcionar rutas, comandos o parámetros. El host consume un permiso y valida la solicitud contra el turno externo iniciado por ese controlador. Exige el mismo proyecto, hilo, clave de turno, una respuesta completa y un máximo de 60 segundos desde la aceptación del turno. Solo queda pendiente la última solicitud por conexión. Un cambio de proyecto o hilo activo invalida la solicitud en el cliente.
+- El perfil afecta exclusivamente a la observación de Reloj. No concede permisos de archivos, Git, terminal, capturas, entrada o envío externo. Las operaciones de los proveedores fuera de este flujo mantienen sus propias políticas. Las futuras acciones de escritura necesitarán una autorización nueva. El diseño de sesiones de varios pasos y herramientas para equipos que sigue en este documento queda pendiente.
 
 <a id="d-0215"></a>
 ## D-021.5 · Pruebas locales del motor

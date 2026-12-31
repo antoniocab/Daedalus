@@ -167,7 +167,9 @@ impl Permission {
                 match operation {
                     DesktopOp::OpenExternal { .. } => Self::OpenExternal,
                     DesktopOp::Reveal { .. } => Self::Reveal,
-                    DesktopOp::ObserveClock { .. } => Self::ObserveClock,
+                    DesktopOp::AgentClock { .. } | DesktopOp::ObserveClock { .. } => {
+                        Self::ObserveClock
+                    }
                     DesktopOp::Request { .. } | DesktopOp::Control { .. } => Self::ComputerUse,
                 },
             ),

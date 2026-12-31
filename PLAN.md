@@ -203,10 +203,10 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 ### M4 · Computer Use de Legion
 
 - [x] **M4.1 · Observación local en macOS.** El usuario inicia `/computer` en el hilo activo. Confirmación nativa, autorización de proyecto de un solo uso, ventana independiente de Reloj y comprobación de visibilidad por PID e identificador. Sin entrada, capturas ni modelos.
-- [ ] **M4.2 · Solicitudes y perfiles.** Separar la herramienta de solicitud para agentes de la decisión del usuario. Desactivado por defecto. Por proyecto, elegir Observación, Supervisado o Prueba autónoma. Mostrar agente, destino, acciones y límites en una tarjeta del hilo. Invalidar al detener, desconectar, perder el destino, caducar o cambiar de agente. Auditar permisos de M3 y M4, aislamiento y revocación antes de habilitar entrada.
+- [x] **M4.2 · Solicitudes y perfiles.** Selector compacto de Computer Use por proyecto. Desactivado, Pedir aprobación (predeterminado) y Automático con confirmación nativa inicial. El chat directo puede proponer una única comprobación de Reloj mediante `/computer comprobar Reloj`. Legion valida el turno, el proyecto, el hilo, la conexión, el plazo de 60 segundos y la respuesta completa. La tarjeta presenta el modelo y el resultado local. Sin permisos generales ni reanudación de solicitudes al reiniciar.
 - [ ] **M4.3 · D-002.** Probar las dos versiones de Reloj por accesibilidad. Verificar el fallo y la corrección. Probar pérdida de foco, campos protegidos, pausa y parada. Captura y envío externo requieren decisiones separadas.
 - [ ] **M4.4 · D-003.** Cambiar y restaurar la preferencia del perfil desechable. Respetar cambios posteriores del usuario.
-- [ ] **M4.5 · Aceptación y auditoría independiente.** Repetir las pruebas positivas y negativas de [Computer Use](COMPUTER_USE.md), comprobar evidencias y verificar que una denegación deja operativo el chat.
+- [ ] **M4.5 · Aceptación y auditoría independiente.** Concentrar aquí la auditoría conjunta de M3 y M4, incluidos permisos, aislamiento y revocación. Repetir las pruebas positivas y negativas de [Computer Use](COMPUTER_USE.md), comprobar evidencias y verificar que una denegación deja operativo el chat.
 
 ## 3. Qué hace cada pieza
 

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Square, GitBranch, Folder, CloudOff } from "lucide-react";
-import { Body, Client, Project, Thread, reason } from "./platform";
+import { ClockPermissions } from "./ClockPermissions";
+import { ClockMode, Body, Client, Project, Thread, reason } from "./platform";
 
 import type { Settings } from "./Preferences";
 import { ModelPicker, Summary, usePicker } from "./ModelPicker";
 import { Goals } from "./Goals";
 const commands = [
-  ["computer", "Comprobar la ventana de ensayo de Reloj en macOS"],
+  ["computer", "Reloj local · Añade una petición para consultar al modelo"],
   ["goal", "Configurar o consultar el objetivo autónomo"],
   ["new", "Abrir otro chat"],
   ["agents", "Configurar equipo y participación"],
@@ -103,6 +104,14 @@ export function Chat({
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [picker.open, visible]);
+  const [mode, setMode] = useState<ClockMode>("review");
+  const [probe, setProbe] = useState("");
+  const pending = useRef<{ key: string; model: string; answer: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!visible) pending.current = null;
+  }, [visible]);
   const [notice, report] = useState("");
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,6 +160,8 @@ export function Chat({
     let live = true;
     async function load() {
       const info = await op<Info>("info");
+      const profile = await api.clockProfile();
+      if (live) setMode(profile.mode);
       const mode = await op<{ enabled: boolean }>("strict");
       if (!live) return;
       setStrict(mode.enabled);
@@ -192,6 +203,30 @@ export function Chat({
     } while (events.length < 512);
     if (!events.length) return;
     for (const body of events) {
+      const turn = pending.current;
+      if (turn) {
+        if (body.kind === "delta")
+          turn.answer = (turn.answer + (body.text ?? "")).slice(0, 129);
+        if (body.kind === "completed") {
+          pending.current = null;
+          if (turn.answer.trim() === "LEGION_OBSERVE_CLOCK") {
+            setProbe(turn.model + " · Solicita comprobar Reloj una vez");
+            try {
+              const result = await api.observeClock(thread.thread, turn.key);
+              if (live())
+                setProbe(turn.model + " · " + clockResult(result.status));
+            } catch (e) {
+              if (live()) setProbe("Reloj · " + reason(e));
+            }
+          } else setProbe(turn.model + " · Sin solicitud de escritorio");
+        } else if (
+          !["user", "delta"].includes(body.kind) ||
+          (body.kind === "user" && body.request !== turn.key)
+        ) {
+          pending.current = null;
+          setProbe("");
+        }
+      }
       if (body.kind === "user") active = body.request;
       if (
         [
@@ -305,6 +340,15 @@ export function Chat({
     replace("/" + name + " ");
     box.current?.focus();
   }
+  function clockResult(status: string) {
+    return status === "visible"
+      ? "Reloj · Ventana visible verificada en macOS. Sin capturas."
+      : status === "denied"
+        ? "Reloj · Permiso denegado. No se abrió la ventana."
+        : status === "off"
+          ? "Computer Use desactivado"
+          : "Reloj · Sin verificar. No se pudo confirmar la ventana.";
+  }
   async function invoke() {
     const [name, ...parts] = text.trim().slice(1).split(/\s+/);
     if (!name || name === "help") {
@@ -335,13 +379,7 @@ export function Chat({
     if (name === "model" || name === "agents") picker.show(name === "agents");
     if (name === "computer") {
       const result = await api.observeClock(thread.thread);
-      hintAt(
-        result.status === "visible"
-          ? "Reloj · Ventana visible verificada en macOS. Sin capturas."
-          : result.status === "denied"
-            ? "Reloj · Permiso denegado. No se abrió la ventana."
-            : "Reloj · Sin verificar. No se pudo confirmar la ventana.",
-      );
+      hintAt(clockResult(result.status));
     }
     if (name === "status")
       hintAt(
@@ -385,7 +423,17 @@ export function Chat({
     report("");
     try {
       await save();
-      if (slash) {
+      const agentClock = text.trim().startsWith("/computer ");
+      if (
+        agentClock &&
+        (mode === "off" || !external || !picker.valid || extra)
+      ) {
+        hintAt(
+          "Activa Computer Use y selecciona un modelo directo sin contexto adicional.",
+        );
+        return;
+      }
+      if (slash && !agentClock) {
         await invoke();
         return;
       }
@@ -398,7 +446,7 @@ export function Chat({
       const result = await op<{ cancelled?: boolean }>(
         external ? "send_provider" : "send_local",
         {
-          text,
+          text: agentClock ? text.trim() : text,
           key: request,
           ...(external
             ? {
@@ -416,6 +464,8 @@ export function Chat({
         },
       );
       if (result.cancelled) return;
+      pending.current = agentClock ? { key: request, model, answer: "" } : null;
+      setProbe(agentClock ? model + " · Esperando propuesta para Reloj…" : "");
       resetHistory();
       setKey(request);
       const info = await op<Info>("info");
@@ -454,9 +504,18 @@ export function Chat({
       )}
       {rows.map((r, i) => (
         <div key={i} className={"row " + r.who}>
-          {r.text}
+          {r.who === "answer" &&
+          r.text.trim() === "LEGION_OBSERVE_CLOCK" &&
+          rows[i - 1]?.text.startsWith("/computer ")
+            ? "Solicitud · Comprobar la ventana de Reloj"
+            : r.text}
         </div>
       ))}
+      {probe && (
+        <div className="clockCard" role="status">
+          {probe}
+        </div>
+      )}
       {key && <small>Respondiendo…</small>}
       <div ref={end} />
     </div>
@@ -591,6 +650,12 @@ export function Chat({
             ))}
           </div>
         )}
+        {text.trim().startsWith("/computer ") && external && mode !== "off" && (
+          <p>
+            Se consultará a {model}. Puede consumir cuota. Usa /computer sin
+            texto para el ensayo local.
+          </p>
+        )}
         {hint && <p role="status">{hint}</p>}
         {menu.length > 0 && (
           <div className="slashes">
@@ -668,6 +733,20 @@ export function Chat({
             }}
           />
           <div className="line">
+            <ClockPermissions
+              mode={mode}
+              disabled={!ready || busy || !!key}
+              change={async (value) => {
+                setBusy(true);
+                try {
+                  setMode((await api.clockProfile(value)).mode);
+                } catch (e) {
+                  report(reason(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
             <Summary picker={picker} disabled={busy || !!key} />
             {external && (
               <button

@@ -205,6 +205,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     if self.smoke {
                         #if GOAL_FIXTURE
                         if op == "computer", CommandLine.arguments.contains("--goal-test") {
+                            if (input["operation"] as? Frame)?["action"] as? String == "profile" { return true }
                             self.clockRequests += 1
                             return self.clockRequests == 2
                         }
@@ -231,6 +232,13 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     return DispatchQueue.main.sync {
                         let alert = NSAlert()
                         if op == "computer" {
+                            if (input["operation"] as? Frame)?["action"] as? String == "profile" {
+                                alert.messageText = "¿Permitir pruebas automáticas de Reloj?"
+                                alert.informativeText = "En este proyecto, /computer podrá abrir y verificar Reloj sin volver a preguntar, incluso después de reiniciar. Solo afecta a esta prueba local.\n\nProyecto · " + prompt
+                                alert.addButton(withTitle:"Cancelar").keyEquivalent = "\u{1b}"
+                                alert.addButton(withTitle:"Activar automático")
+                                return alert.runModal() == .alertSecondButtonReturn
+                            }
                             alert.messageText = "¿Abrir Reloj para una prueba local?"
                             alert.informativeText = "Daedalus abrirá su ventana de ensayo una vez, comprobará si aparece en pantalla y la cerrará. Sin capturas, pulsaciones ni envío a modelos.\n\nProyecto · " + prompt
                             alert.addButton(withTitle:"Denegar").keyEquivalent = "\u{1b}"
