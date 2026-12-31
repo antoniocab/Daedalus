@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import { Client, reason } from "./platform";
 import "./goals.css";
 
-import { eligible, names, Models, Settings, Team } from "./Preferences";
+import type { Settings } from "./Preferences";
+import type { Picker } from "./ModelPicker";
 type Status = {
   state: string;
   retry_at?: number;
   view: {
     objective: string;
     phase: string;
+    reserve_protected?: boolean;
     actions: string[];
     progress: {
       events: number;
@@ -50,21 +52,21 @@ const phases: Record<string, string> = {
   reconcile: "Requiere reconciliación",
   resume_plan: "Plan pendiente",
 };
-const providers = ["opencode", "codex", "claude", "api"];
+
 export function Goals({
-  defaults,
+  picker,
   preferences,
   api,
   thread,
   initial,
   request,
 }: {
-  defaults: Models;
+  picker: Picker;
   preferences?: Settings;
   api: Client;
   thread: string;
   initial?: number;
-  request?: { task: string };
+  request?: { task: string; fromComposer?: boolean };
 }) {
   const [quota, setQuota] = useState("");
   const [goal, setGoal] = useState(initial);
@@ -73,31 +75,10 @@ export function Goals({
   const [error, report] = useState("");
   const [form, edit] = useState(false);
   const [open, expand] = useState(true);
-  const [team, setTeam] = useState<Team>();
-  const [roles, setRoles] = useState(providers.slice(0, 2));
-  function loadTeam(value?: Team) {
-    setTeam(value);
-    setRoles(
-      value
-        ? [
-            value.coordinator,
-            value.default_worker ??
-              (eligible(value).length === 1 ? eligible(value)[0] : ""),
-          ]
-        : providers.slice(0, 2),
-    );
-  }
-  useEffect(() => {
-    if (!form || !preferences) return;
-    if (preferences.mode?.mode === "direct") {
-      report(
-        "El proyecto está en modo directo. Selecciona Equipo para iniciar un objetivo.",
-      );
-    } else {
-      report("");
-      loadTeam(preferences.mode?.team);
-    }
-  }, [preferences]);
+  const { lead, worker, review } = picker.selection;
+  const selected = lead && worker && review;
+  const mode = preferences?.mode;
+  const valid = !!selected && mode?.mode !== "direct";
   const [task, setTask] = useState("");
   const [key, newKey] = useState("");
   const view = status?.view;
@@ -107,15 +88,15 @@ export function Goals({
     setBusy(true);
     report("");
     try {
-      const { mode } = await api.goal<{ mode?: { team?: Team } }>({
+      const { mode } = await api.goal<{ mode?: { team?: unknown } }>({
         action: "setup",
         thread,
       });
       if (mode && !mode.team)
         throw Error(
-          "Este proyecto utiliza modo directo. Configura un equipo con /agents para usar /goal.",
+          "Este proyecto utiliza modo directo. Configura un equipo en Equipo del proyecto para usar /goal.",
         );
-      loadTeam(mode?.team);
+      if (!valid) picker.show(true);
       setQuota("");
       setTask(text);
       newKey(crypto.randomUUID());
@@ -140,7 +121,7 @@ export function Goals({
       cancel: "cancel",
       status: "status",
     };
-    if (Object.hasOwn(control, request.task)) {
+    if (!request.fromComposer && Object.hasOwn(control, request.task)) {
       if (!goal || form) {
         report("No hay un objetivo en ejecución.");
         return;
@@ -148,7 +129,7 @@ export function Goals({
       void act(control[request.task]);
       return;
     }
-    if (request.task === "edit") {
+    if (!request.fromComposer && request.task === "edit") {
       if (!form) report("Solo se puede editar un objetivo antes de iniciarlo.");
       return;
     }
@@ -213,7 +194,7 @@ export function Goals({
         action === "run" &&
           quota &&
           ["unsupported_role", "provider_unavailable"].includes(code)
-          ? "Comprueba las instancias de ambos roles en /usage. La gestión automática admite Codex, Claude Code y modelos registrados de OpenCode Go."
+          ? "Comprueba las instancias de todas las funciones en /usage. La gestión automática admite Codex, Claude Code y modelos registrados de OpenCode Go."
           : reason(e),
       );
     } finally {
@@ -255,11 +236,20 @@ export function Goals({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!valid || !lead || !worker || !review) {
+                  picker.show(true);
+                  return;
+                }
                 const fields = Object.fromEntries(
                   new FormData(e.currentTarget),
                 );
                 void act("run", {
                   ...fields,
+                  coordinatorEffort: lead.effort,
+                  workerEffort: worker.effort,
+                  reviewAdapter: review.entry.adapter,
+                  reviewModel: review.entry.model,
+                  reviewEffort: review.effort,
                   task: task.trim(),
                   files: Array.from(
                     new Set(
@@ -289,49 +279,42 @@ export function Goals({
                   Archivos editables · una ruta relativa por línea
                   <textarea required name="files" placeholder="src/lib.rs" />
                 </label>
-                {["coordinator", "worker"].map((name, i) => (
-                  <label key={name}>
-                    {i ? "Ejecuta" : "Coordina y revisa"}
-                    <span>
-                      <select
-                        name={name}
-                        required
-                        value={roles[i]}
-                        onChange={(e) =>
-                          setRoles(
-                            roles.map((old, j) =>
-                              j === i ? e.target.value : old,
-                            ),
-                          )
-                        }
-                      >
-                        {i === 1 &&
-                          team &&
-                          !team.default_worker &&
-                          eligible(team).length > 1 && (
-                            <option value="">Elige ejecutor</option>
-                          )}
-                        {(team
-                          ? i
-                            ? eligible(team)
-                            : [team.coordinator]
-                          : providers
-                        ).map((p) => (
-                          <option value={p} key={p}>
-                            {names[p] ?? p}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        key={roles[i] + ":" + (defaults[roles[i]] ?? "")}
-                        defaultValue={defaults[roles[i]] ?? ""}
-                        name={i ? "model" : "planner"}
-                        required
-                        placeholder="ID del modelo"
-                      />
-                    </span>
-                  </label>
-                ))}
+                {valid && lead && worker && review ? (
+                  <>
+                    <input
+                      type="hidden"
+                      name="coordinator"
+                      value={lead.entry.adapter}
+                    />
+                    <input
+                      type="hidden"
+                      name="worker"
+                      value={worker.entry.adapter}
+                    />
+                    <input
+                      type="hidden"
+                      name="planner"
+                      value={lead.entry.model}
+                    />
+                    <input
+                      type="hidden"
+                      name="model"
+                      value={worker.entry.model}
+                    />
+                    <button
+                      type="button"
+                      className="goalTeam"
+                      onClick={() => picker.show(true)}
+                    >
+                      {lead.entry.name} → {worker.entry.name} →{" "}
+                      {review.entry.name}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => picker.show(true)}>
+                    Selecciona los tres modelos del equipo
+                  </button>
+                )}
                 <label>
                   Límite de llamadas · 10 min
                   <input
@@ -384,7 +367,7 @@ export function Goals({
                   </>
                 )}
                 <small>
-                  {team
+                  {picker.saved
                     ? "Equipo del proyecto"
                     : "Se guardará el equipo al confirmar"}{" "}
                   · Sin historial del chat
@@ -393,7 +376,9 @@ export function Goals({
                   <button type="button" onClick={() => edit(false)}>
                     Descartar
                   </button>
-                  <button type="submit">Revisar e iniciar</button>
+                  <button type="submit" disabled={!valid}>
+                    Revisar e iniciar
+                  </button>
                 </div>
               </fieldset>
             </form>
@@ -401,6 +386,12 @@ export function Goals({
             view && (
               <>
                 <p>{view.objective}</p>
+                {view.reserve_protected && (
+                  <small>
+                    Reserva protegida · La siguiente llamada superaría el saldo
+                    disponible para esta tarea.
+                  </small>
+                )}
                 {status?.retry_at && (
                   <small>
                     Próxima comprobación ·{" "}

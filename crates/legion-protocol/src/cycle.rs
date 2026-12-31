@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<RoleSelection>,
     /// Local origin only. The host strips this before preparing worker input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<uuid::Uuid>,
@@ -49,6 +51,18 @@ pub struct Job {
     pub record_versions: bool,
     #[serde(default)]
     pub options: Options,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleSelection {
+    pub coordinator: String,
+    pub coordinator_effort: String,
+    pub worker_effort: String,
+    pub review_adapter: String,
+    pub review_model: String,
+    pub review_effort: String,
+    pub share_review: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

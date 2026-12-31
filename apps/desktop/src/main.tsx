@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Users,
+  Gauge,
   SquareTerminal,
   Plus,
   PanelLeft,
@@ -25,7 +26,7 @@ import {
 } from "./platform";
 import { TerminalPanel } from "./TerminalPanel";
 import { Chat, savers } from "./Chat";
-import { Preferences, Pane, Models, Settings } from "./Preferences";
+import { Preferences, Pane, Settings } from "./Preferences";
 import { Sidebar } from "./Sidebar";
 import "./main.css";
 import { guards, useDocument } from "./documents";
@@ -97,7 +98,7 @@ function Workspace({
   mark: (id: string, dirty: boolean) => void;
 }) {
   const [pane, configure] = useState<Pane>();
-  const [defaults, setDefaults] = useState<Models>({});
+
   const [preferences, updated] = useState<Settings>();
   const [sidebarCommand, navigate] = useState<{ name: string }>();
   const [terminal, setTerminal] = useState<"closed" | "shown" | "hidden">(
@@ -109,9 +110,9 @@ function Workspace({
   useEffect(() => {
     let live = true;
     api
-      .preferences<{ models: Models }>({ action: "models" })
+      .preferences<Settings>({ action: "get" })
       .then((s) => {
-        if (live) setDefaults(s.models);
+        if (live) updated(s);
       })
       .catch((e) => {
         if (live) warn(reason(e));
@@ -220,7 +221,6 @@ function Workspace({
           close={() => configure(undefined)}
           changed={(s) => {
             updated(s);
-            setDefaults(s.models);
           }}
         />
       )}
@@ -255,6 +255,14 @@ function Workspace({
           <header>
             <strong>{doc ? doc.title : (current?.title ?? p.name)}</strong>
             <div className="grow" />
+            <button
+              className="quotas"
+              title="Cuotas"
+              aria-label="Cuotas"
+              onClick={() => configure("usage")}
+            >
+              <Gauge />
+            </button>
             <button
               className="configure"
               onClick={() => configure("agents")}
@@ -326,7 +334,6 @@ function Workspace({
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
-              defaults={defaults}
               preferences={preferences}
               command={(name) =>
                 name === "usage" ||

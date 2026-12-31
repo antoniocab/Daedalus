@@ -82,6 +82,9 @@ pub(super) fn preflight(store: &Store, job: &Job, mode: &Mode) -> Result<()> {
             .ok_or(ErrorCode::InvalidRequest)?,
         job,
     )?;
+    if let Some(s) = &job.selection {
+        resolve_binding(store, &s.review_adapter, &s.review_model, job)?;
+    }
     for slot in &job.agents {
         let (adapter, model) = slot.split_once('/').ok_or(ErrorCode::InvalidRequest)?;
         resolve_binding(store, adapter, model, job)?;

@@ -106,6 +106,8 @@ pub struct View {
     pub phase: Phase,
     pub pause_requested: bool,
     pub scheduled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reserve_protected: bool,
     pub progress: Progress,
     pub actions: Vec<Action>,
     pub authorized: Vec<Action>,

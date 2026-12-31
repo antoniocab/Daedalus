@@ -16,7 +16,7 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 Consulta las ventanas de consumo y los reinicios con `/usage`. Registra alias y confirma la actualización de Codex, OpenCode Go o Claude Code. Para gestionar cuotas en `/goal`, autoriza el proyecto al iniciar Legion y selecciona una política en cada objetivo. Consulta la [guía de cuotas](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 
-Abre **Equipo** o escribe `/agents` para configurar el coordinador, su participación y los ejecutores del proyecto. Usa `/providers` para consultar los adaptadores y guardar identificadores de modelo y `/effort` para ajustar el esfuerzo manual o automático. La detección local no comprueba sesiones ni cuotas.
+Usa `/model` para elegir un modelo directo o `/agents` para elegir quién coordina, ejecuta y revisa, con esfuerzo por función. El selector se pliega sobre el mensaje. Abre **Equipo** en la cabecera para guardar los valores del proyecto. Usa `/providers` para consultar los adaptadores y guardar identificadores de modelo y `/effort` para ajustar el esfuerzo manual o automático. La detección local no comprueba sesiones ni cuotas.
 
 Escribe `/` en el chat de escritorio para ver los comandos locales o `/goal Corrige la prueba que falla` para configurar un ciclo autónomo en equipo. Revisa archivos, modelos y presupuesto antes de empezar. El último objetivo queda vinculado al hilo. Aprobar y aplicar son pasos separados. Consulta los [comandos de escritorio](apps/desktop/README.md#comandos-y-objetivos).
 

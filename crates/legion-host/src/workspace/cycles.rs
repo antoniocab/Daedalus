@@ -15,16 +15,43 @@ fn team_job(store: &Store, id: i64, state: State) -> Result<(Job, Mode)> {
     );
     Ok((job, mode))
 }
+// Resolve the same per-goal snapshot at submission and on every resume.
+// Rotation must not grant execution to a coordinator excluded by project policy.
+fn goal_mode(mut mode: Mode, job: &Job) -> Result<Mode, ErrorCode> {
+    let Some(s) = &job.selection else {
+        return legion_runtime::routing::task_mode(mode, job.participate, job.worker.as_deref());
+    };
+    let Mode::Team { team } = &mut mode else {
+        return Err(ErrorCode::UnsupportedRole);
+    };
+    let worker = job.worker.as_ref().ok_or(ErrorCode::InvalidRequest)?;
+    if job.participate
+        || !team
+            .eligible()
+            .map_err(|_| ErrorCode::InvalidRequest)?
+            .contains(worker)
+    {
+        return Err(ErrorCode::PermissionDenied);
+    }
+    if team.coordinator != s.coordinator {
+        let slot = team
+            .workers
+            .iter_mut()
+            .find(|id| **id == s.coordinator)
+            .ok_or(ErrorCode::PermissionDenied)?;
+        std::mem::swap(slot, &mut team.coordinator);
+        if team.role == legion::Role::CoordinateOnly && worker == &team.coordinator {
+            return Err(ErrorCode::PermissionDenied);
+        }
+        team.default_worker = Some(worker.clone());
+    }
+    Ok(mode)
+}
 fn unchanged(store: &Store, job: &Job, mode: &Mode) -> Result<bool> {
     let Some(current) = store.mode()? else {
         return Ok(false);
     };
-    Ok(
-        legion_runtime::routing::task_mode(current, job.participate, job.worker.as_deref())
-            .as_ref()
-            .ok()
-            == Some(mode),
-    )
+    Ok(goal_mode(current, job).as_ref().ok() == Some(mode))
 }
 
 use legion_protocol::{
@@ -80,6 +107,7 @@ fn validate_split(job: &Job, mode: &Mode) -> Result<()> {
             && job.agents.len() <= 3,
         ErrorCode::InvalidRequest
     );
+    legion_runtime::relay::goal_review(mode, job)?;
     for entry in &job.agents {
         let (id, model) = entry.split_once('/').ok_or(ErrorCode::InvalidRequest)?;
         legion_runtime::adapters::cycle(
@@ -356,6 +384,11 @@ impl Workspace {
                 ),
             ErrorCode::InvalidRequest
         );
+        ensure!(
+            job.selection.is_none()
+                || (job.autonomous && job.delegation.as_deref() == Some("auto")),
+            ErrorCode::InvalidRequest
+        );
         let (mode, delegation, known) = self.project_store(project, |store| {
             self.managed(store, &job)?;
             Ok((
@@ -369,8 +402,7 @@ impl Workspace {
         } else {
             Some(self.workers.worker(project)?)
         };
-        let mode =
-            legion_runtime::routing::task_mode(mode, job.participate, job.worker.as_deref())?;
+        let mode = goal_mode(mode, &job)?;
         if job.delegation.is_none() && job.coordinator_model.is_some() && job.reviewer.is_none() {
             let policy = &delegation;
             if job.autonomous && policy == "manual" {
@@ -747,5 +779,44 @@ fn empty_recall_is_pinned_and_legacy_recall_fails_closed() -> Result<()> {
     store.remember("legiontest", "decision", "newfact")?;
     assert!(checked_facts(&store, query, Some(&empty)).is_err());
     assert!(checked_facts(&store, None, None)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn goal_rotation_stays_inside_project_permissions() -> Result<()> {
+    let saved = Mode::Team {
+        team: legion::Team {
+            coordinator: "opencode".into(),
+            workers: vec!["codex".into(), "claude".into()],
+            default_worker: Some("codex".into()),
+            role: legion::Role::CoordinateOnly,
+        },
+    };
+    let mut job: Job = serde_json::from_value(serde_json::json!({
+        "task":"test","key":"test","files":[],"context":[],"attempts":2,
+        "worker":"claude","worker_model":"sonnet","coordinator_model":"luna",
+        "autonomous":true,"delegation":"auto",
+        "selection":{"coordinator":"codex","coordinator_effort":"auto","worker_effort":"low",
+          "review_adapter":"opencode","review_model":"opencode/test","review_effort":"medium","share_review":true}
+    }))?;
+    let rotated = goal_mode(saved.clone(), &job)?;
+    assert!(matches!(&rotated,Mode::Team{team} if team.coordinator=="codex"));
+    assert!(matches!(&saved,Mode::Team{team} if team.coordinator=="opencode"));
+    for denied in ["codex", "opencode", "api"] {
+        job.worker = Some(denied.into());
+        assert_eq!(
+            goal_mode(saved.clone(), &job),
+            Err(ErrorCode::PermissionDenied)
+        );
+    }
+    job.worker = Some("claude".into());
+    job.selection.as_mut().unwrap().coordinator = "api".into();
+    assert_eq!(goal_mode(saved, &job), Err(ErrorCode::PermissionDenied));
+    job.selection.as_mut().unwrap().coordinator = "codex".into();
+    job.selection.as_mut().unwrap().share_review = false;
+    assert!(matches!(
+        legion_runtime::relay::goal_review(&rotated, &job),
+        Err(ErrorCode::PermissionDenied)
+    ));
     Ok(())
 }

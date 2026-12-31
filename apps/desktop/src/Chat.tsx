@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowUp,
-  ChevronDown,
-  Square,
-  MessageSquare,
-  GitBranch,
-  Folder,
-  CloudOff,
-} from "lucide-react";
+import { ArrowUp, Square, GitBranch, Folder, CloudOff } from "lucide-react";
 import { Body, Client, Project, Thread, reason } from "./platform";
 
-import type { Models, Settings } from "./Preferences";
+import type { Settings } from "./Preferences";
+import { ModelPicker, Summary, usePicker } from "./ModelPicker";
 import { Goals } from "./Goals";
 const commands = [
   ["goal", "Configurar o consultar el objetivo autónomo"],
@@ -19,7 +12,7 @@ const commands = [
   ["providers", "Ver proveedores y modelos"],
   ["usage", "Cuotas y ventanas de 5 horas"],
   ["effort", "Configurar esfuerzo del proyecto"],
-  ["model", "Elegir proveedor"],
+  ["model", "Elegir modelo y esfuerzo"],
   ["resume", "Ir al historial de conversaciones"],
   ["git", "Abrir control de versiones"],
   ["diff", "Elegir un cambio para ver su diferencia"],
@@ -44,17 +37,8 @@ type Info = {
 };
 type Row = { who: string; text: string; request?: string; complete?: boolean };
 type Page = { type: string; seq: number; body: Body; thread: string };
-const choices = {
-  cabra: "Cabra · local",
-  codex: "Codex",
-  opencode: "OpenCode",
-  claude: "Claude Code",
-  api: "API compatible",
-};
-type Provider = keyof typeof choices;
 
 export function Chat({
-  defaults,
   preferences,
   command,
   api,
@@ -63,7 +47,6 @@ export function Chat({
   branch,
   visible,
 }: {
-  defaults: Models;
   preferences?: Settings;
   command: (name: string) => void;
   api: Client;
@@ -73,14 +56,17 @@ export function Chat({
   visible: boolean;
 }) {
   const [initialGoal, restore] = useState<number>();
-  const [request, openGoal] = useState<{ task: string }>();
+  const [request, openGoal] = useState<{
+    task: string;
+    fromComposer?: boolean;
+  }>();
   const [index, highlight] = useState(0);
   const [dismissed, dismiss] = useState(false);
   const [hint, hintAt] = useState("");
-  const providerBox = useRef<HTMLSelectElement>(null);
+
   const [rows, render] = useState<Row[]>([]);
   const [text, setText] = useState("");
-  const [provider, choose] = useState<Provider>("cabra");
+
   const [selected, pick] = useState<string[]>([]);
   const [picking, expand] = useState(false);
   const turns = rows.filter((r) => r.complete && r.request);
@@ -88,16 +74,24 @@ export function Chat({
     pick([]);
     expand(false);
   }
-  const [model, setModel] = useState("");
-  const previousDefaults = useRef(defaults);
+  const picker = usePicker(preferences);
+  const direct = picker.selection.direct;
+  const provider = direct?.entry.adapter ?? "";
+  const model = direct?.entry.model ?? "";
   useEffect(() => {
-    const previous = previousDefaults.current[provider] ?? "";
-    previousDefaults.current = defaults;
-    if (model === previous && model !== (defaults[provider] ?? "")) {
-      setModel(defaults[provider] ?? "");
-      resetHistory();
+    resetHistory();
+  }, [provider, model, picker.team]);
+  useEffect(() => {
+    if (!picker.open || !visible) return;
+    function close(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        picker.expand(false);
+        box.current?.focus();
+      }
     }
-  }, [defaults]);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [picker.open, visible]);
   const [notice, report] = useState("");
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -267,7 +261,7 @@ export function Chat({
     );
     return () => clearTimeout(timer);
   }, [text, saving]);
-  const external = provider !== "cabra";
+  const external = !picker.team && !!provider && provider !== "cabra";
   const slash = text.trimStart().startsWith("/");
   const menu =
     slash && !dismissed
@@ -325,15 +319,13 @@ export function Chat({
     replace("");
     await save();
     if (name === "goal") openGoal({ task });
-    if (name === "model")
-      window.setTimeout(() => providerBox.current?.focus(), 0);
+    if (name === "model" || name === "agents") picker.show(name === "agents");
     if (name === "status")
       hintAt(
         [
           project.name,
           branch,
-          choices[provider],
-          model,
+          picker.team ? "Equipo" : direct?.entry.name,
           key ? "Respondiendo" : "En espera",
         ]
           .filter(Boolean)
@@ -341,7 +333,6 @@ export function Chat({
       );
     if (
       [
-        "agents",
         "providers",
         "usage",
         "effort",
@@ -359,7 +350,7 @@ export function Chat({
     busy ||
     !ready ||
     !text.trim() ||
-    (!slash && external && !model.trim()) ||
+    (!slash && !picker.valid) ||
     draft.current.attachments.length > 0;
   async function submit() {
     if (blocked || (key && text.trim() !== "/stop")) return;
@@ -371,6 +362,11 @@ export function Chat({
         await invoke();
         return;
       }
+      picker.expand(false);
+      if (picker.team) {
+        openGoal({ task: text.trim(), fromComposer: true });
+        return;
+      }
       const request = crypto.randomUUID();
       const result = await op<{ cancelled?: boolean }>(
         external ? "send_provider" : "send_local",
@@ -379,7 +375,11 @@ export function Chat({
           key: request,
           ...(external
             ? {
-                target: { provider, model: model.trim() },
+                target: {
+                  provider,
+                  model,
+                  effort: direct?.effort === "default" ? null : direct?.effort,
+                },
                 history: false,
                 selected,
               }
@@ -412,7 +412,7 @@ export function Chat({
     <>
       {ready && (
         <Goals
-          defaults={defaults}
+          picker={picker}
           preferences={preferences}
           api={api}
           thread={thread.thread}
@@ -421,14 +421,14 @@ export function Chat({
         />
       )}
       <div className="conversation">
-        {!rows.length && (
+        {!rows.length && !picker.open && (
           <div className="welcome">
             <img src="mark-inline.png" alt="" />
             <h1>¿Qué tienes en mente?</h1>
             <p>
               {external
                 ? "Confirma cada envío al proveedor seleccionado."
-                : "Prueba el chat con Cabra o elige un proveedor."}
+                : "Elige un modelo o configura un equipo para /goal."}
             </p>
           </div>
         )}
@@ -508,6 +508,12 @@ export function Chat({
           </div>
         )}
         <div className="composer">
+          <ModelPicker
+            picker={picker}
+            resetHistory={resetHistory}
+            command={command}
+            disabled={busy || !!key}
+          />
           <textarea
             ref={box}
             aria-label="Mensaje"
@@ -562,42 +568,7 @@ export function Chat({
             }}
           />
           <div className="line">
-            <label className="model">
-              <MessageSquare />
-              {choices[provider]}
-              <ChevronDown />
-              <select
-                ref={providerBox}
-                aria-label="Proveedor"
-                value={provider}
-                disabled={busy || !!key}
-                onChange={(e) => {
-                  choose(e.target.value as Provider);
-                  resetHistory();
-                  setModel(defaults[e.target.value] ?? "");
-                }}
-              >
-                {Object.entries(choices).map(([v, n]) => (
-                  <option key={v} value={v}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {external ? (
-              <input
-                placeholder="ID del modelo"
-                value={model}
-                aria-label="Modelo"
-                disabled={busy || !!key}
-                onChange={(e) => {
-                  resetHistory();
-                  setModel(e.target.value);
-                }}
-              />
-            ) : (
-              <small>Ensayo sin IA</small>
-            )}
+            <Summary picker={picker} disabled={busy || !!key} />
             {external && turns.length > 0 && (
               <button
                 className="chooseHistory"
@@ -611,7 +582,13 @@ export function Chat({
             <div className="grow" />
             <button
               className="send"
-              title={key ? "Detener" : "Enviar"}
+              title={
+                key
+                  ? "Detener"
+                  : picker.team && !slash
+                    ? "Configurar objetivo"
+                    : "Enviar"
+              }
               disabled={key ? busy : blocked}
               onClick={() =>
                 key
@@ -637,9 +614,11 @@ export function Chat({
             ? "Borrador pendiente"
             : slash
               ? "Comando local"
-              : external
-                ? "Solo el mensaje actual"
-                : "Sin consumo de cuota"}
+              : picker.team
+                ? "Revisar antes de iniciar /goal"
+                : external
+                  ? "Solo el mensaje actual"
+                  : "Sin consumo de cuota"}
         </footer>
       </div>
     </>

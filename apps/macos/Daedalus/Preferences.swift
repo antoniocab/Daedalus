@@ -47,7 +47,11 @@ extension Bridge {
         let expected = input["expected"] as? [String: String], expected == (try models())
       else { throw Failure("task_conflict") }
       for (id, value) in values {
-        do { _ = try probe(id, "chat", model: value) } catch let error as Failure
+        let ids = value.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !ids.contains(""), ids.count <= 16, Set(ids).count == ids.count else {
+          throw Failure("Comprueba los identificadores de " + id)
+        }
+        do { for model in ids { _ = try probe(id, "chat", model: model) } } catch let error as Failure
           where error.reason == "invalid_request"
         {
           throw Failure("ID de modelo no válido para " + id)

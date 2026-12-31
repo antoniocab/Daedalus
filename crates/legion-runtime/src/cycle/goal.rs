@@ -128,9 +128,13 @@ pub(super) fn verify(
                             return stall(rx);
                         }
                         if job.quota.is_some() {
+                            let (adapter, review_model) = engine
+                                .reviewer
+                                .as_ref()
+                                .map_or((brain_id, model), |r| (r.adapter(), r.model()));
                             admit(
-                                brain_id,
-                                model,
+                                adapter,
+                                review_model,
                                 &point.base,
                                 Some(point.clone()),
                                 job.recall.as_ref().map(|_| engine.memories.as_slice()),

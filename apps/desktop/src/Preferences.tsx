@@ -35,6 +35,7 @@ type Policy = {
   manual: { effort: Level; executor_effort: Level };
 };
 type Profile = {
+  chat_efforts: string[];
   direct: boolean;
   assign: boolean;
   review: boolean;
@@ -313,7 +314,7 @@ export function Preferences({
       </div>
       {pane === "usage" ? (
         saved || error ? (
-          <Usage api={api} defaultModel={models.opencode} lock={setBusy} />
+          <Usage api={api} models={models} lock={setBusy} />
         ) : (
           <p>Abriendo cuotas…</p>
         )
@@ -538,7 +539,9 @@ export function Preferences({
                     <p>
                       Detección local de Legion. No comprueba cuentas, cuotas ni
                       acceso al modelo. Los identificadores son opcionales y se
-                      guardan en este Mac por proyecto. No introduzcas claves.
+                      guardan en este Mac por proyecto. Separa varios modelos
+                      con comas, con el predeterminado primero. No introduzcas
+                      claves.
                     </p>
                     {ids.map((id) => {
                       const p = profiles[id],

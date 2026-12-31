@@ -33,13 +33,22 @@ extension Bridge {
         let coordinator = args["coordinator"] as? String, providers.contains(coordinator),
         let worker = args["worker"] as? String, providers.contains(worker),
         let planner = args["planner"] as? String, let model = args["model"] as? String,
-        [planner, model].allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
+        let reviewer = args["reviewAdapter"] as? String, providers.contains(reviewer),
+        let reviewModel = args["reviewModel"] as? String,
+        let coordinatorEffort = args["coordinatorEffort"] as? String,
+        let workerEffort = args["workerEffort"] as? String,
+        let reviewEffort = args["reviewEffort"] as? String,
+        [coordinatorEffort, workerEffort, reviewEffort].allSatisfy({ ["auto","low","medium","high","default"].contains($0) }),
+        [planner, model, reviewModel].allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
         let budget = args["budget"] as? Int, (3...10).contains(budget)
       else { throw Failure("Comprueba los modelos, archivos y presupuesto") }
       if let mode {
-        guard let team = mode["team"] as? Frame, team["coordinator"] as? String == coordinator,
+        guard let team = mode["team"] as? Frame, let leader = team["coordinator"] as? String,
           let workers = team["workers"] as? [String],
-          worker == coordinator ? team["role"] as? String == "participate" : workers.contains(worker)
+          coordinator == leader || workers.contains(coordinator),
+          reviewer == leader || workers.contains(reviewer),
+          worker == leader || workers.contains(worker),
+          (worker != coordinator && worker != leader) || team["role"] as? String == "participate"
         else { throw Failure("El equipo no coincide con la configuración del proyecto") }
       }
       let info = try send("chat", ["operation": ["action": "info", "thread": thread]])
@@ -66,8 +75,10 @@ extension Bridge {
         confirm(
           """
           Iniciar objetivo · \(project)
-          \(setup)Coordina y revisa · \(coordinator) / \(planner)
-          Ejecuta · \(worker) / \(model)
+          \(setup)Coordina · \(coordinator) / \(planner) · \(coordinatorEffort)
+          Ejecuta · \(worker) / \(model) · \(workerEffort)
+          Revisa · \(reviewer) / \(reviewModel) · \(reviewEffort)
+          El revisor recibirá el objetivo, las diferencias y las pruebas en cada revisión.
           Hasta \(budget) llamadas · 600 s · 2 intentos · delegación automática
           \(quotaNotice)
           Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
@@ -80,7 +91,7 @@ extension Bridge {
       else { return ["cancelled": true] }
       if mode == nil {
         let team: Frame = [
-          "coordinator": coordinator, "workers": [worker],
+          "coordinator": coordinator, "workers": Array(Set([worker, reviewer]).subtracting([coordinator])).sorted(),
           "role": coordinator == worker ? "participate" : "coordinate_only",
         ]
         _ = try send(
@@ -92,6 +103,11 @@ extension Bridge {
         "attempts": 2, "autonomous": true, "delegation": "auto", "call_budget": budget,
         "parallel": 1, "time_budget": 600, "coordinator_model": planner, "worker": worker,
         "worker_model": model,
+        "selection": [
+          "coordinator":coordinator, "coordinator_effort":coordinatorEffort, "worker_effort":workerEffort,
+          "review_adapter":reviewer, "review_model":reviewModel,
+          "review_effort":reviewEffort,"share_review":true
+        ] as Frame,
       ]
       if !quota.isEmpty {
         job["quota"] = quota

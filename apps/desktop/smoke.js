@@ -16,6 +16,13 @@ void (async () => {
     }
     throw Error(name + " · " + document.body.innerText.slice(0, 400));
   };
+  function selectRole(field, role, value) {
+    const select = $("[data-" + field + "=" + role + "]");
+    select.value = value;
+    if (select.value !== value)
+      throw Error("Opción ausente · " + role + " " + value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   const type = (text) => {
     const field = $("section:not([hidden]) .chat textarea");
     Object.getOwnPropertyDescriptor(
@@ -120,8 +127,8 @@ void (async () => {
       await wait(() => $(".send:enabled"), "objetivo con cuota");
       $(".send").click();
       await wait(() => $(".goals form"), "formulario de ahorro");
-      for (const field of ["planner", "model"])
-        $(".goals [name=" + field + "]").value = "sonnet";
+      if ($(".goals [name=model]").value !== "sonnet")
+        throw Error("modelo Claude");
       $(".goals [name=files]").value = "src/lib.rs";
       const policy = $(".goals [name=quota]");
       policy.value = "saving";
@@ -131,6 +138,7 @@ void (async () => {
       await wait(
         () =>
           $(".goals")?.textContent.includes("Esperando cuota") &&
+          $(".goals")?.textContent.includes("Reserva protegida") &&
           $(".goals")?.textContent.includes("Próxima comprobación"),
         "cuota protegida",
       );
@@ -171,6 +179,8 @@ void (async () => {
       type("/agents");
       await wait(() => $(".send:enabled"), "abrir ajustes");
       $(".send").click();
+      await wait(() => $(".picker"), "selector de equipo");
+      $(".projectTeam").click();
       await wait(() => pref("[name=leader]"), "equipo");
       pref("[name=mode][value=direct]").click();
       put("directAgent", "claude");
@@ -201,6 +211,8 @@ void (async () => {
       await wait(() => pref(".prefActions [role=alert]"), "modelo inválido");
       put("model-opencode", "opencode/test-free");
       put("model-codex", "gpt-6-luna");
+      put("model-claude", "sonnet,opus");
+      put("model-api", "sonnet,fixed");
       await savePref();
       await panel("effort");
       pref("[name=automatic]").click();
@@ -246,13 +258,86 @@ void (async () => {
       type("/go");
       await wait(() => $(".slashes button"), "sugerencias");
       $(".slashes button").click();
+      type("/model");
+      await wait(() => $(".send:enabled"), "selector");
+      $(".send").click();
+      await wait(() => $("[data-model=direct]"), "selector directo");
+      if (document.querySelectorAll("[data-model=direct] option").length !== 7)
+        throw Error("catálogo duplicado");
+      selectRole("model", "direct", "sonnet");
+      await wait(
+        () => $("[data-route=direct]")?.value === "-1",
+        "resolver conexión",
+      );
+      const route = $("[data-route=direct]");
+      selectRole(
+        "route",
+        "direct",
+        Array.from(route.options).find((o) =>
+          o.textContent.startsWith("Claude Code"),
+        ).value,
+      );
+      await wait(() => $("[data-level=direct]"), "nivel de Claude");
+      selectRole("level", "direct", "high");
+      selectRole("model", "direct", "fixed");
+      await wait(
+        () =>
+          !$("[data-level=direct]") &&
+          $(".picker").textContent.includes("Esfuerzo fijo"),
+        "esfuerzo fijo",
+      );
+      selectRole("model", "direct", "opus");
+      await wait(() => $("[data-level=direct]"), "nivel directo");
+      selectRole("level", "direct", "low");
+      $(".picker .pickBar button:nth-child(2)").click();
+      await wait(() => $("[data-level=review]"), "niveles del equipo");
+      if (
+        !$("[data-model=worker] option") ||
+        !Array.from($("[data-model=worker]").options).some(
+          (o) => o.value === "test-free",
+        )
+      )
+        throw Error("participación");
+      selectRole("model", "lead", "gpt-6-luna");
+      await wait(
+        () => $("[data-model=lead]").value === "gpt-6-luna",
+        "rotar coordinador",
+      );
+      selectRole("model", "lead", "test-free");
+      selectRole("level", "lead", "low");
+      selectRole("level", "worker", "medium");
+      selectRole("level", "review", "high");
+      $(".picker .pickBar button").click();
+      await wait(
+        () => $("[data-level=direct]")?.value === "low",
+        "conservar directo",
+      );
+      $(".picker .pickBar button:nth-child(2)").click();
+      await wait(
+        () => $("[data-level=review]")?.value === "high",
+        "conservar equipo",
+      );
+      type("Corrige el valor");
+      await wait(() => $(".send:enabled"), "equipo preparado");
+      const send = $(".send").getBoundingClientRect();
+      if (
+        send.bottom > innerHeight ||
+        send.right > innerWidth ||
+        $(".picker").getBoundingClientRect().top < 0
+      )
+        throw Error("selector fuera de ventana");
+      $(".pickerDone").click();
+      await wait(
+        () =>
+          !$(".picker") && $(".composer textarea").value === "Corrige el valor",
+        "plegar sin perder texto",
+      );
       type("/goal Corrige el valor");
       await wait(() => $(".send:enabled"), "objetivo");
       $(".send").click();
       await wait(() => $(".goals form"), "formulario");
       if (
         $(".goals [name=worker]").value !== "codex" ||
-        !$(".goals [name=worker] option[value=opencode]") ||
         $(".goals [name=planner]").value !== "opencode/test-free" ||
         $(".goals [name=model]").value !== "gpt-6-luna"
       )
@@ -478,17 +563,18 @@ void (async () => {
     put("model-opencode", "opencode-go/test");
     await savePref();
     pref('[aria-label="Cerrar ajustes"]').click();
-    $(".model select").value = "opencode";
-    $(".model select").dispatchEvent(new Event("change", { bubbles: true }));
+    $(".pickSummary").click();
+    await wait(() => $("[data-model=direct]"), "selector directo");
+    selectRole("model", "direct", "test");
     await wait(() => $(".chooseHistory"), "history");
-    const model = $("input[aria-label=Modelo]");
-    if (model.value !== "opencode-go/test")
-      throw Error("modelo del proyecto A");
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    ).set.call(model, "opencode-go/test");
-    model.dispatchEvent(new Event("input", { bubbles: true }));
+    selectRole("level", "direct", "auto");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await wait(
+      () => !$(".picker") && $(".pickSummary").textContent.includes("test"),
+      "plegado",
+    );
+    if ($(".composer textarea").value !== "Borrador de A")
+      throw Error("borrador perdido");
     await wait(() => $(".send:enabled"), "model");
     $(".chooseHistory").click();
     await wait(() => $(".turns input"), "turn");

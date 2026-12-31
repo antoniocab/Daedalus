@@ -248,6 +248,7 @@ pub struct Outcome {
 /// A single, preauthorized review of a verified production diff. Separate from
 /// the simulation catalog. No relay retries or feedback to a different account.
 pub struct ReviewRoute {
+    pub(crate) effort: Option<legion::Effort>,
     adapter: String,
     model: String,
 }
@@ -270,6 +271,50 @@ impl ReviewRoute {
         ensure!(body.len() <= 65536, "Relevo superior a 64 KiB");
         Ok(body)
     }
+}
+
+/// Autonomous reviews send only the task, verified diff and evidence.
+/// A selected reviewer can share a connection with another role.
+pub fn goal_review(
+    mode: &Mode,
+    job: &legion_protocol::cycle::Job,
+) -> Result<Option<ReviewRoute>, legion_protocol::ErrorCode> {
+    use legion_protocol::ErrorCode as E;
+    let Some(s) = &job.selection else {
+        return Ok(None);
+    };
+    let Mode::Team { team } = mode else {
+        return Err(E::UnsupportedRole);
+    };
+    if !job.autonomous
+        || job.delegation.as_deref() != Some("auto")
+        || job.reviewer.is_some()
+        || !job.agents.is_empty()
+        || job.share_diff
+    {
+        return Err(E::InvalidRequest);
+    }
+    let id = &s.review_adapter;
+    let leader = team.coordinator.trim().to_ascii_lowercase();
+    if leader != s.coordinator
+        || !s.share_review
+        || (*id != leader && !team.eligible().map_err(|_| E::InvalidRequest)?.contains(id))
+    {
+        return Err(E::PermissionDenied);
+    }
+    crate::effort::selected(&s.coordinator_effort, &job.task, &leader)?;
+    crate::effort::selected(
+        &s.worker_effort,
+        &job.task,
+        job.worker.as_deref().ok_or(E::InvalidRequest)?,
+    )?;
+    let effort = crate::effort::selected(&s.review_effort, &job.task, id)?;
+    crate::adapters::check(id, Capability::Reviewer, &s.review_model)?;
+    Ok(Some(ReviewRoute {
+        adapter: id.clone(),
+        model: s.review_model.clone(),
+        effort,
+    }))
 }
 
 /// A replacement needs both roles and a fresh disclosure grant.
@@ -328,6 +373,7 @@ pub fn review_route(
     }
     crate::adapters::check(id, Capability::Reviewer, model)?;
     Ok(Some(ReviewRoute {
+        effort: None,
         adapter: id.into(),
         model: model.into(),
     }))

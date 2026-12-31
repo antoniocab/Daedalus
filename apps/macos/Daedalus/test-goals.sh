@@ -21,11 +21,14 @@ msg=sys.stdin.read()
 with (exe.parent/'calls').open('a') as f:print(exe.name,file=f)
 if exe.name=='opencode':
  if 'Planifica sin herramientas' in msg:
+  assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#low',sys.argv
   reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
  else:
+  assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#high',sys.argv
   reply=dict(approved=True,review='verified')
  print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
 else:
+ assert 'model_reasoning_effort="medium"' in sys.argv,sys.argv
  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]))
 PY
 cp "$dir/bin/opencode" "$dir/bin/codex"
@@ -42,7 +45,7 @@ export LEGION_CLAUDE_USAGE_FILE="$dir/usage.json"
 printf '{"rate_limits":{"five_hour":{"used_percentage":83,"resets_at":%s},"seven_day":{"used_percentage":35,"resets_at":%s}}}' "$(($(date +%s)+18000))" "$(($(date +%s)+604800))" > "$LEGION_CLAUDE_USAGE_FILE"
 chmod 600 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal() {
-    /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test "$@"
+    /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test --compact-test "$@"
 }
 run_goal > "$dir/review.log"
 cat "$dir/review.log"

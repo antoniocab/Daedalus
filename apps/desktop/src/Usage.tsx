@@ -42,6 +42,30 @@ type Entry = {
   state: string;
   target?: { adapter: string; model?: string };
 };
+function displayName(m: string) {
+  return m.replace(/^opencode(-go)?\//, "");
+}
+function accountModels(
+  account: Account,
+  entries: Entry[],
+  models: Record<string, string>,
+) {
+  const bound = entries
+    .filter(
+      (e) =>
+        e.target?.adapter === account.adapter &&
+        account.aliases.includes(e.alias),
+    )
+    .flatMap((e) => (e.target?.model ? [e.target.model] : []));
+  if (bound.length) return [...new Set(bound)];
+  return (models[account.adapter] ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(
+      (m) =>
+        m && (account.adapter !== "opencode" || m.startsWith("opencode-go/")),
+    );
+}
 const providers: Record<string, string> = {
   codex: "Codex",
   opencode: "OpenCode Go",
@@ -92,7 +116,15 @@ function windowLabel(w: WindowReading) {
       ? "Límite de gasto"
       : w.name;
 }
-function Reading({ account: a, now }: { account: Account; now: number }) {
+function Reading({
+  account: a,
+  now,
+  models,
+}: {
+  account: Account;
+  now: number;
+  models: string[];
+}) {
   const s = a.snapshot;
   const stale =
     a.state !== "observed" ||
@@ -103,7 +135,10 @@ function Reading({ account: a, now }: { account: Account; now: number }) {
   return (
     <article className="quotaAccount" data-stale={stale}>
       <div className="quotaLine">
-        <strong>{providers[a.adapter] ?? a.adapter}</strong>
+        <strong>
+          {models.length > 0 && models.map(displayName).join(" / ") + " · "}
+          {providers[a.adapter] ?? a.adapter}
+        </strong>
         <span>{a.aliases.join(" · ")}</span>
       </div>
       {!s ? (
@@ -158,13 +193,14 @@ function Reading({ account: a, now }: { account: Account; now: number }) {
 }
 export function Usage({
   api,
-  defaultModel,
+  models,
   lock,
 }: {
   api: Client;
-  defaultModel?: string;
+  models: Record<string, string>;
   lock: (b: boolean) => void;
 }) {
+  const defaultModel = models.opencode?.split(",")[0].trim();
   const [data, setData] = useState<Reply>();
   const [entries, list] = useState<Entry[]>([]);
   const [now, tick] = useState(() => Date.now() / 1000);
@@ -256,7 +292,12 @@ export function Usage({
               </div>
             )}
             {r.accounts.map((a, i) => (
-              <Reading key={a.profile + i} account={a} now={now} />
+              <Reading
+                key={a.profile + i}
+                account={a}
+                now={now}
+                models={accountModels(a, entries, models)}
+              />
             ))}
             {!r.accounts.length && (
               <p>Registra una instancia para consultar sus ventanas.</p>

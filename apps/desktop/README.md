@@ -1,4 +1,4 @@
-# Daedalus · M3.8
+# Daedalus · M3.9.1
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -44,15 +44,21 @@ Pulsa el icono de terminal junto a las pestañas o **Ctrl + acento grave**. Elig
 
 ## Equipo y proveedores
 
+Abre el selector del compositor con el botón del modelo. **Listo**, Escape o el mismo botón lo pliegan sin perder el borrador. Las elecciones se mantienen al alternar modos mientras el hilo está abierto. **Restablecer** recupera los valores del proyecto.
+
+- **Directo** (`/model`) elige el modelo y el esfuerzo del mensaje. **Ensayo local** usa Cabra. Si un nombre tiene varias conexiones, comprueba el destino antes de enviar.
+- **Equipo** (`/agents`) elige por separado los modelos que coordinan, ejecutan y revisan. Puedes repetir un modelo con esfuerzos distintos. Enviar abre el formulario de `/goal`. Puedes rotar el coordinador entre miembros compatibles sin dar permiso de ejecución a quien carecía de él.
+- **Auto** usa la clasificación local del mensaje o tarea. **Predeterminado** omite el parámetro. El catálogo se construye con los modelos configurados y las capacidades declaradas por Legion. No consulta catálogos externos ni comprueba en vivo qué variantes admite una suscripción. Una conexión sin niveles declarados muestra esfuerzo fijo.
+
 Abre **Equipo** en la cabecera del chat. Cada pestaña de proyecto conserva sus ajustes. Guarda o restablece los cambios antes de pasar a otra sección.
 
-- **Equipo** (`/agents`). En modo equipo elige quién coordina y revisa, marca los ejecutores y decide si el coordinador también puede ejecutar. Si hay varios, puedes elegir uno predeterminado o decidir en cada objetivo. El modo directo configura el lanzador de Legion. Claude Code admite modelo principal y ejecutor nativo opcional. Para usar `/goal` necesitas el modo equipo.
-- **Proveedores** (`/providers`). Consulta las capacidades y la detección local. «CLI detectada» indica que el host encontró el ejecutable. No verifica sesión, modelo ni cuota. Configura la autenticación fuera de Daedalus. Introduce solo identificadores de modelo, nunca credenciales. Para OpenCode usa el prefijo `opencode/` u `opencode-go/`. Los valores opcionales se guardan en `models-<UUID>.json` en el perfil privado de este Mac y se proponen al elegir un proveedor en el chat o en un nuevo objetivo. Puedes sustituirlos para el encargo actual.
+- **Equipo del proyecto**. En modo equipo elige quién coordina y revisa, marca los ejecutores y decide si el coordinador también puede ejecutar. Si hay varios, puedes elegir uno predeterminado o decidir en cada objetivo. El modo directo configura el lanzador de Legion. Claude Code admite modelo principal y ejecutor nativo opcional. Para usar `/goal` necesitas el modo equipo.
+- **Proveedores** (`/providers`). Consulta las capacidades y la detección local. «CLI detectada» indica que el host encontró el ejecutable. No verifica sesión, modelo ni cuota. Configura la autenticación fuera de Daedalus. Introduce solo identificadores de modelo, nunca credenciales. Para OpenCode usa el prefijo `opencode/` u `opencode-go/`. Introduce varios identificadores separados por comas, con el predeterminado primero. Los valores opcionales se guardan en `models-<UUID>.json` en el perfil privado de este Mac y se proponen al elegir un modelo en el chat o en un nuevo objetivo. Puedes sustituirlos para el encargo actual.
 - **Esfuerzo** (`/effort`). Configura niveles manuales o asigna niveles a tareas simples, estándar y complejas. El ejecutor puede tener su propia escala. Depende de la compatibilidad del modelo. El chat conserva su selector independiente.
 
 ## Cuotas y ventanas de uso
 
-Escribe `/usage` o abre **Equipo → Cuotas**. El panel lee la caché de Legion. **Leer caché** vuelve a consultar el host local. **Actualizar** pide confirmación para consultar la fuente seleccionada una vez. Los turnos locales no miden tokens, facturación ni consumo de la cuenta.
+Escribe `/usage` o abre **Equipo → Cuotas**. El panel relaciona los modelos registrados o configurados con su proveedor y los alias de la cuenta. El panel lee la caché de Legion. **Leer caché** vuelve a consultar el host local. **Actualizar** pide confirmación para consultar la fuente seleccionada una vez. Los turnos locales no miden tokens, facturación ni consumo de la cuenta.
 
 1. En **Instancias del proyecto**, registra un alias para la sesión predeterminada. Varios alias del mismo perfil comparten saldo. Quitar un alias no cierra sesión. Para OpenCode Go indica el modelo exacto de `/goal`, con prefijo `opencode-go/`.
 2. Codex consulta la sesión activa de su App Server. OpenCode Go necesita `LEGION_GO_KEY_FILE` y Claude Code lee `LEGION_CLAUDE_USAGE_FILE`. Define esas variables en el entorno que inicia Legion y consulta [cómo preparar los archivos privados](../../piloto/CUOTAS.md#usage). No introduzcas credenciales en Daedalus. Actualiza la lectura si cambias de cuenta.
@@ -64,13 +70,13 @@ Escribe `/usage` o abre **Equipo → Cuotas**. El panel lee la caché de Legion.
 
 Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab para completar, Enter para enviar y Escape para cerrar el menú. `/help` muestra el catálogo. Las entradas que empiezan por barra se procesan en local. Para comentar una ruta absoluta, escribe texto antes de la ruta.
 
-- `/new`, `/resume`, `/clear` y `/stop` crean un chat, enfocan el historial, limpian la vista o detienen la respuesta. `/model` enfoca el selector y `/status` muestra proyecto, rama, proveedor y estado del chat.
+- `/new`, `/resume`, `/clear` y `/stop` crean un chat, enfocan el historial, limpian la vista o detienen la respuesta. `/model` abre Directo y `/status` muestra el proyecto, la rama, la selección y el estado del chat.
 - `/git` y `/diff` abren Git para seleccionar un cambio. `/commit` enfoca el mensaje sin crear el commit. `/terminal` muestra el panel del proyecto.
-- Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y los identificadores de ambos modelos. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
-- Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar el equipo o salir del modo directo usa `/agents`. El proveedor del chat se elige por separado.
-- Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El coordinador revisa el resultado.
+- Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y verifica los tres roles en el selector. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
+- Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar el equipo guardado o salir del modo directo del proyecto usa **Equipo del proyecto**. El proveedor del chat se elige por separado.
+- Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El modelo de revisión recibe el objetivo, el diff y las pruebas. Comprueba los destinos y esfuerzos en la confirmación nativa.
 - `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
-- **Ver propuesta** abre el parche en una ventana nativa de macOS. **Cambios** muestra los archivos, el recuento de líneas y el código con altas en verde y bajas en rojo. En **Informe** puedes consultar el objetivo, las verificaciones, la revisión del coordinador y el plan.
+- **Ver propuesta** abre el parche en una ventana nativa de macOS. **Cambios** muestra los archivos, el recuento de líneas y el código con altas en verde y bajas en rojo. En **Informe** puedes consultar el objetivo, las verificaciones, el dictamen del revisor y el plan.
 - Revisa la propuesta antes de **Aprobar** o **Rechazar**. **Aplicar** requiere otra confirmación y modifica los archivos. El commit y la publicación quedan en Git.
 
 ## Prueba aislada

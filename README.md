@@ -16,7 +16,7 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 Use `/usage` to see cached account windows and reset times. Register aliases and confirm a refresh for Codex, OpenCode Go or Claude Code. Automatic quota management for `/goal` requires explicit project authorization at host startup and an opt-in policy for each goal. See [desktop quota settings](apps/desktop/README.md#cuotas-y-ventanas-de-uso).
 
-Open **Equipo** or type `/agents` to configure the project’s coordinator, participation and executors. Use `/providers` to inspect local adapters and set model IDs, and `/effort` for manual or automatic effort. Local detection does not check sign-in or quota.
+Use `/model` to pick a direct model or `/agents` to choose a coordinator, executor and reviewer with separate effort settings. The picker folds above the message. Open **Equipo** in the header to save project defaults. Use `/providers` to inspect local adapters and set model IDs, and `/effort` for manual or automatic effort. Local detection does not check sign-in or quota.
 
 Type `/` in desktop chat for local commands or `/goal Fix the failing test` to configure an autonomous team cycle. Review the files, models and call budget before starting. The latest goal stays linked to its thread. Approval and application are separate steps. See [desktop commands](apps/desktop/README.md#comandos-y-objetivos).
 

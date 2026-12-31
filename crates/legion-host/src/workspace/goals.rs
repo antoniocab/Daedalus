@@ -190,6 +190,7 @@ impl Workspace {
                         .as_deref()
                         .is_some_and(|p| p == "requested" || p.ends_with("_requested")),
                 scheduled: retry_at.is_some(),
+                reserve_protected: s.reserve_protected,
                 progress: Progress {
                     events: s.events,
                     quota_calls: s.quota_calls,

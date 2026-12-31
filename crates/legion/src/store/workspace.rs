@@ -73,6 +73,7 @@ pub struct GoalStatus {
     pub completed: Option<u64>,
     pub total: Option<u64>,
     pub quota_calls: u64,
+    pub reserve_protected: bool,
     pub state: State,
     pub last_seq: i64,
     pub retry_at: Option<i64>,
@@ -219,7 +220,10 @@ impl Store {
             CASE WHEN json_valid(c.payload) THEN json_array_length(c.payload,'$.completed')
                  WHEN json_valid(q.payload) THEN json_array_length(q.payload,'$.stage.completed') END,
             CASE WHEN json_valid(c.payload) THEN json_array_length(c.payload,'$.plan.tasks')
-                 WHEN json_valid(q.payload) THEN json_array_length(q.payload,'$.stage.plan.tasks') END
+                 WHEN json_valid(q.payload) THEN json_array_length(q.payload,'$.stage.plan.tasks') END,
+            CASE WHEN g.state='paused' AND c.phase='quota' THEN
+              (SELECT detail GLOB 'Cuota · reserva protegida · *' FROM events WHERE goal=g.id ORDER BY seq DESC LIMIT 1)
+            END
             FROM goals g JOIN goal_links l ON l.goal=g.id LEFT JOIN quota_schedule q ON q.goal=g.id
             LEFT JOIN cycle_checkpoints c ON c.goal=g.id LEFT JOIN cycle_intents i ON i.goal=g.id
             WHERE g.project=? AND g.id=?";
@@ -237,6 +241,7 @@ impl Store {
                 Ok(GoalStatus {
                     state: State::from_db(row.get(0)?)?,
                     last_seq: row.get(1)?,
+                    reserve_protected: row.get::<_, Option<bool>>(15)?.unwrap_or(false),
                     retry_at: row.get(2)?,
                     phase: row.get(3)?,
                     approved: row.get(4)?,

@@ -27,7 +27,20 @@ fn select(store: &mut Store, project: Uuid) -> Result<()> {
 }
 
 impl Workspace {
-    pub fn chat(self: &Arc<Self>, project: Uuid, op: ChatOp) -> Reply {
+    pub fn chat(self: &Arc<Self>, project: Uuid, mut op: ChatOp) -> Reply {
+        // Resolve before both the disclosure preview and the actual dispatch.
+        if let ChatOp::SendProvider { target, text, .. } = &mut op
+            && target.effort.as_deref() == Some("auto")
+        {
+            match legion_runtime::effort::selected(
+                "auto",
+                text.as_deref().unwrap_or_default(),
+                target.provider.adapter_id(),
+            ) {
+                Ok(Some(level)) => target.effort = Some(level.name().into()),
+                _ => return Reply::error(E::InvalidRequest),
+            }
+        }
         // Preserve duplicate replay even if a tool disappeared since the original call.
         let check = match &op {
             ChatOp::SendProvider {

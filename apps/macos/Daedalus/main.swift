@@ -37,7 +37,12 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
-        let rect = NSRect(x:0,y:0,width:1160,height:760)
+        var rect = NSRect(x:0,y:0,width:1160,height:760)
+        #if GOAL_FIXTURE
+        if smoke && CommandLine.arguments.contains("--compact-test") {
+            rect.size = NSSize(width:840,height:550)
+        }
+        #endif
         window = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         NSApp.applicationIconImage = NSImage(contentsOf: Bundle.main.url(forResource:"mark",withExtension:"png",subdirectory:"ui")!)
         window.title = "Daedalus"
