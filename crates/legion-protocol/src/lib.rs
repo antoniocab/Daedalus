@@ -243,6 +243,11 @@ pub enum Reply {
         project: Uuid,
         entries: Vec<instances::Entry>,
     },
+    ClockFormatGranted {
+        project: Uuid,
+        nonce: Uuid,
+        mode: desktop::ClockAdjustment,
+    },
     ClockTestGranted {
         project: Uuid,
         nonce: Uuid,

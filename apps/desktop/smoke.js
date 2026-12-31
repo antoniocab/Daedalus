@@ -402,6 +402,24 @@ void (async () => {
           "D-002 " + check,
         );
       }
+      for (const [command, expected] of [
+        ["/clock-format", "Permiso denegado"],
+        ["/clock-format", "12 h → 24 h → 12 h · Restauración verificada"],
+        ["/clock-format restore", "No hay restauración pendiente"],
+        ["/clock-format 24", "Formato guardado · 24 h verificado al reabrir"],
+        ["/clock-format 24", "Sin cambios · 24 h"],
+      ]) {
+        type(command);
+        await wait(() => $(".send:enabled"), "preparar " + command);
+        $(".send").click();
+        await wait(
+          () =>
+            $(".composer textarea").value === "" &&
+            $(".clockMode:enabled") &&
+            $(".clockCard")?.textContent.includes(expected),
+          "D-002/D-003 " + expected,
+        );
+      }
       type("/computer comprobar Reloj");
       await wait(() => $(".send:enabled"), "prueba automática");
       $(".send").click();

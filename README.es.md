@@ -14,6 +14,8 @@ En la interfaz prevista, cada proyecto tendrá su pestaña, sus conversaciones, 
 
 ## Legion 0.1.0-dev · Primer arranque
 
+Usa `/clock-format` en macOS para probar el formato de 24 horas en Reloj, verificarlo al reabrir y recuperar el valor anterior. Si el ensayo se interrumpe, usa `/clock-format restore`. El ajuste pertenece al perfil de ensayo del proyecto y deja intactas las preferencias del sistema.
+
 En macOS, `/clock` prueba dos versiones de Reloj incluidas en la app. Tras una confirmación independiente, Daedalus introduce 65 segundos, pulsa Convertir y compara los resultados. Cambiar de ventana detiene el ensayo. La prueba es local y no consume cuota.
 
 En macOS, el candado o escudo junto al modelo permite desactivar Computer Use, pedir aprobación en cada prueba (opción inicial) o autorizar automáticamente la comprobación de Reloj en este proyecto. `/computer` es local. `/computer comprobar Reloj` consulta al modelo directo y puede consumir cuota. El permiso solo cubre la ventana de ensayo. [Alcance y permisos](COMPUTER_USE.md#m42--permisos-por-proyecto-y-solicitudes-del-modelo)

@@ -5,6 +5,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
     #if GOAL_FIXTURE
     private var clockRequests = 0
     private var interactionRequests = 0
+    private var formatRequests = 0
     #endif
     private let queue = DispatchQueue(label: "Daedalus.Legion")
     private var bridge: Bridge!
@@ -211,6 +212,10 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                                 self.interactionRequests += 1
                                 return self.interactionRequests == 2
                             }
+                            if (input["operation"] as? Frame)?["action"] as? String == "clock_format" {
+                                self.formatRequests += 1
+                                return self.formatRequests > 1
+                            }
                             self.clockRequests += 1
                             return self.clockRequests == 2
                         }
@@ -249,6 +254,14 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                                 alert.informativeText = "Se abrirán en primer plano el original y la corrección. En cada ventana se escribirá 65 en Segundos, se pulsará Convertir y se leerá el resultado. Puedes pausar o detener desde Reloj. Cambiar de ventana interrumpe la prueba. Sin capturas ni modelos.\n\nProyecto · " + prompt
                                 alert.addButton(withTitle:"Denegar").keyEquivalent = "\u{1b}"
                                 alert.addButton(withTitle:"Probar una vez")
+                                return alert.runModal() == .alertSecondButtonReturn
+                            }
+                            if let operation = input["operation"] as? Frame, operation["action"] as? String == "clock_format" {
+                                let keep = (operation["mode"] as? String)?.hasPrefix("keep") == true
+                                alert.messageText = keep ? "¿Guardar este formato de hora?" : "¿Autorizar el ajuste de Reloj?"
+                                alert.informativeText = prompt
+                                alert.addButton(withTitle:"Denegar").keyEquivalent = "\u{1b}"
+                                alert.addButton(withTitle:keep ? "Guardar en Reloj" : "Autorizar una vez")
                                 return alert.runModal() == .alertSecondButtonReturn
                             }
                             alert.messageText = "¿Abrir Reloj para una prueba local?"

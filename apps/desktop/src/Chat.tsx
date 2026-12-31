@@ -11,6 +11,10 @@ const commands = [
     "clock",
     "Probar la conversión de 65 segundos en las dos versiones de Reloj",
   ],
+  [
+    "clock-format",
+    "Reloj · Ensayo temporal, restore para restaurar o 12 / 24 para guardar",
+  ],
   ["computer", "Reloj local · Añade una petición para consultar al modelo"],
   ["goal", "Configurar o consultar el objetivo autónomo"],
   ["new", "Abrir otro chat"],
@@ -109,6 +113,7 @@ export function Chat({
     return () => window.removeEventListener("keydown", close);
   }, [picker.open, visible]);
   const [mode, setMode] = useState<ClockMode>("review");
+  const [pendingFormat, setPendingFormat] = useState(false);
   const [probe, setProbe] = useState("");
   const pending = useRef<{ key: string; model: string; answer: string } | null>(
     null,
@@ -165,7 +170,10 @@ export function Chat({
     async function load() {
       const info = await op<Info>("info");
       const profile = await api.clockProfile();
-      if (live) setMode(profile.mode);
+      if (live) {
+        setMode(profile.mode);
+        setPendingFormat(!!profile.pending);
+      }
       const mode = await op<{ enabled: boolean }>("strict");
       if (!live) return;
       setStrict(mode.enabled);
@@ -361,7 +369,13 @@ export function Chat({
     }
     if (
       !commands.some(([n]) => name === n) ||
-      (parts.length && name !== "goal")
+      (parts.length &&
+        name !== "goal" &&
+        !(
+          name === "clock-format" &&
+          parts.length === 1 &&
+          ["restore", "12", "24"].includes(parts[0])
+        ))
     ) {
       hintAt("Comando desconocido. Escribe / para ver la lista.");
       return;
@@ -381,6 +395,52 @@ export function Chat({
     await save();
     if (name === "goal") openGoal({ task });
     if (name === "model" || name === "agents") picker.show(name === "agents");
+    if (name === "clock-format") {
+      const mode =
+        parts.length === 0
+          ? "temporary"
+          : parts[0] === "restore"
+            ? "restore"
+            : "keep" + parts[0];
+      setProbe("Reloj · Comprobando el formato de hora…");
+      try {
+        const r = await api.clockFormat(thread.thread, mode);
+        if (r.status !== "off") setPendingFormat(!!r.pending);
+        const statuses: Record<string, string> = {
+          off: "Computer Use desactivado",
+          denied: "Permiso denegado",
+          clean: "No hay restauración pendiente",
+          unchanged: "Sin cambios · " + r.hours + " h",
+          pending: "Hay un ensayo anterior sin restaurar",
+          stopped: "Prueba detenida",
+          focus: "Interrumpido por pérdida de foco",
+          expired: "Tiempo agotado",
+          changed: "Cambio posterior detectado. Se conserva el formato actual",
+          verified:
+            mode === "temporary"
+              ? "12 h → 24 h → 12 h · Restauración verificada"
+              : (mode === "restore"
+                  ? "Formato restaurado"
+                  : "Formato guardado") +
+                " · " +
+                r.hours +
+                " h verificado al reabrir",
+        };
+        setProbe(
+          "Reloj · " +
+            (statuses[r.status] ?? "Sin verificar") +
+            (r.hours && !["verified", "unchanged"].includes(r.status)
+              ? " · Actual " + r.hours + " h"
+              : ""),
+        );
+      } catch (e) {
+        setProbe(
+          "Reloj · Sin verificar. Comprueba el estado antes de repetir.",
+        );
+        throw e;
+      }
+      return;
+    }
     if (name === "clock") {
       setProbe("Reloj · Esperando la prueba de 65 segundos…");
       try {
@@ -554,6 +614,12 @@ export function Chat({
             : r.text}
         </div>
       ))}
+      {pendingFormat && (
+        <div className="clockCard">
+          Reloj · Restauración pendiente. Usa <code>/clock-format restore</code>{" "}
+          para revisarla.
+        </div>
+      )}
       {probe && (
         <div className="clockCard" role="status">
           {probe}

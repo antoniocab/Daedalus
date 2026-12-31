@@ -13,6 +13,10 @@ pub enum DesktopOp {
     Reveal {
         path: String,
     },
+    ClockFormat {
+        nonce: Uuid,
+        mode: ClockAdjustment,
+    },
     TestClock {
         nonce: Uuid,
     },
@@ -111,3 +115,12 @@ pub struct Report {
 
 /// Closed proposal. The response cannot carry arguments, permissions or code.
 pub const CLOCK_PROPOSAL: &str = "LEGION_OBSERVE_CLOCK";
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockAdjustment {
+    Temporary,
+    Restore,
+    Keep12,
+    Keep24,
+}

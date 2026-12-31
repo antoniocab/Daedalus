@@ -22,6 +22,15 @@ final class Bridge {
         let path: String
         var thread: String?
     }
+    private func clockStore(_ id:String) throws -> ClockProfile {
+        guard let project = UUID(uuidString:id) else { throw Failure("Proyecto inválido") }
+        let directory = profile.appendingPathComponent("clock-"+project.uuidString,isDirectory:true)
+        guard directory.resolvingSymlinksInPath().standardizedFileURL.path ==
+              profile.resolvingSymlinksInPath().appendingPathComponent(directory.lastPathComponent).path
+            else { throw Failure("Perfil de Reloj inválido") }
+        return ClockProfile(directory:directory)
+    }
+
     private enum ClockMode: String, Codable { case off, review, auto }
     private var clockTurn: (project:String, thread:String, key:String, model:String)?
     private struct Layout: Codable {
@@ -159,7 +168,10 @@ final class Bridge {
         switch (op, action) {
         case ("computer", "profile"):
             let current = layout.clockModes?[id] ?? .review
-            guard let raw = args["mode"] as? String else { return ["mode":current.rawValue] }
+            guard let raw = args["mode"] as? String else {
+                let state = try? clockStore(id).read()
+                return ["mode":current.rawValue,"pending":state?.previous != nil]
+            }
             guard layout.active == id, let mode = ClockMode(rawValue:raw), let root = roots[id],
                   let confirm else { throw Failure("Perfil no disponible") }
             if mode == .auto && current != .auto && !confirm(root.path) {
@@ -172,7 +184,7 @@ final class Bridge {
             next.clockModes = modes
             try persist(next)
             return ["mode":mode.rawValue]
-        case ("computer", "test_clock"), ("computer", "observe_clock"), ("computer", "agent_clock"):
+        case ("computer", "clock_format"), ("computer", "test_clock"), ("computer", "observe_clock"), ("computer", "agent_clock"):
             guard let confirm, let root = roots[id], layout.active == id,
                   let thread = args["thread"] as? String,
                   layout.tabs.contains(where: { $0.project == id && $0.thread == thread })
@@ -182,6 +194,30 @@ final class Bridge {
             var prompt = root.path
             let nonce = UUID().uuidString.lowercased()
             var probe:Frame = ["action":action,"nonce":nonce]
+            if action == "clock_format" {
+                guard let raw = args["mode"] as? String, let adjustment = ClockProfile.Mode(rawValue:raw),
+                      adjustment != .inspect else { throw Failure("Ajuste inválido") }
+                let store = try clockStore(id)
+                let initial = try store.read()
+                if initial.previous != nil && adjustment != .restore {
+                    return ["status":"pending","pending":true,"hours":initial.hours]
+                }
+                if adjustment == .restore && initial.previous == nil { return ["status":"clean"] }
+                let target = adjustment == .restore || adjustment == .keep12 ? 12 : 24
+                if initial.hours == target { return ["status":"unchanged","hours":target] }
+                let purpose = adjustment == .temporary ? "Se comprobará el cambio tras reabrir y se restaurará el valor previo." :
+                    (adjustment == .restore ? "Se recuperará el formato previo al ensayo interrumpido." : "Se conservará este formato en el perfil de ensayo del proyecto.")
+                guard confirm("Reloj · \(initial.hours) h → \(target) h\n" + purpose + "\nSolo afecta a Reloj, sin modificar macOS.\n\nProyecto · " + prompt)
+                    else { return ["status":"denied","pending":initial.previous != nil] }
+                probe["mode"] = raw
+                let grant = try authorized(id,adjustment.persistent ? "persist_clock" : "temporary_clock",[
+                    "op":"desktop","project":id,"operation":probe
+                ])
+                guard grant["type"] as? String == "clock_format_granted", grant["mode"] as? String == raw,
+                      grant["nonce"] as? String == nonce else { throw Failure("Permiso inválido") }
+                try FileManager.default.createDirectory(at:store.directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                return try ClockProbe.format(store,initial:initial,mode:adjustment)
+            }
             if action == "test_clock" {
                 // Automatic observation never authorizes input.
                 guard confirm(prompt) else { return ["status":"denied"] }

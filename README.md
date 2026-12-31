@@ -14,6 +14,8 @@ The planned desktop experience gives each project its own tab, conversations, te
 
 ## Legion 0.1.0-dev · Getting started
 
+Use `/clock-format` on macOS to try 24-hour time in the bundled clock, verify it after relaunch and restore the previous format. Use `/clock-format restore` after an interrupted trial. The setting belongs to the project’s local test profile and leaves system time settings untouched.
+
 On macOS, run `/clock` to test two bundled AppKit clock builds. After a separate confirmation, Daedalus enters 65 seconds, presses Convert and compares the two results. Switching windows stops the test. This cooperative test runs locally without a model.
 
 On macOS, use the lock or shield next to the model to disable Computer Use, ask each time (default), or automatically allow the bundled clock check for this project. `/computer` runs locally. `/computer comprobar Reloj` asks the selected direct model to propose the check and can consume quota. Neither path grants general desktop access. [Scope and permissions](COMPUTER_USE.md#m42--permisos-por-proyecto-y-solicitudes-del-modelo)

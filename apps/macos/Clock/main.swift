@@ -48,6 +48,51 @@ final class Controls: NSObject {
     var stopped = false
     var step = 0
 
+    var state: ClockProfile.State?
+    var automatic = false
+    var manualChange = false
+
+    func display(_ value:ClockProfile.State) {
+        state = value
+        formatToggle.state = value.hours == 24 ? .on : .off
+        label.stringValue = value.hours == 24 ? "13:05" : "1:05 PM"
+        status.stringValue = value.previous == nil ? "Formato de Reloj" : "Cambio temporal · restauración pendiente"
+    }
+
+    @objc func changeFormat() {
+        guard !stopped, let plan = formatPlan, let current = state else { return }
+        let mode:ClockProfile.Mode = automatic ? plan.mode : (formatToggle.state == .on ? .keep24 : .keep12)
+        do {
+            let next = try profile.update(current, mode:mode, revision:automatic ? plan.revision : UUID())
+            display(next)
+        } catch { manualChange = true }
+        if !automatic { manualChange = true }
+    }
+
+    func advanceFormat(_ plan:ClockProfile.Plan) -> String {
+        guard formatToggle.window === window, formatToggle.isEnabled, !manualChange,
+              let value = state, (try? profile.read()) == value,
+              formatToggle.state == (value.hours == 24 ? .on : .off) else { return "changed" }
+        switch step {
+        case 0:
+            guard value == plan.expected else { return "changed" }
+            step += 1
+            return "loaded"
+        case 1 where plan.mode != .inspect:
+            automatic = true
+            defer { automatic = false }
+            formatToggle.performClick(nil)
+            guard !manualChange, state?.revision == plan.revision else { return "changed" }
+            step += 1
+            return "saved"
+        case 1, 2:
+            step = 3
+            guard label.accessibilityValue() == (value.hours == 24 ? "13:05" : "1:05 PM") else { return "unverified" }
+            return String(value.hours)
+        default: return "stopped"
+        }
+    }
+
     @objc func calculate() {
         guard let n = Int(seconds.stringValue), n >= 0, n <= 5999 else {
             label.stringValue = "—"
@@ -81,6 +126,7 @@ final class Controls: NSObject {
         guard !(seconds is NSSecureTextField), !(seconds.cell is NSSecureTextFieldCell),
               seconds.isEditable, seconds.isEnabled, convert.isEnabled else { return "protected" }
         if paused { return "paused" }
+        if let plan = formatPlan { return advanceFormat(plan) }
         switch step {
         case 0:
             guard seconds.stringValue.isEmpty else { return "changed" }
@@ -104,6 +150,23 @@ final class Controls: NSObject {
 }
 
 let controls = Controls()
+let formatToggle = NSButton(checkboxWithTitle:"Usar formato de 24 horas",target:controls,action:#selector(Controls.changeFormat))
+let profile = ClockProfile(directory:URL(fileURLWithPath:FileManager.default.currentDirectoryPath))
+let formatPlan:ClockProfile.Plan? = {
+    #if CLOCK_CHECKS
+    if CommandLine.arguments.contains("--format-stop") || CommandLine.arguments.contains("--format-manual") {
+        return ClockProfile.Plan(expected:ClockProfile.State(), mode:.temporary)
+    }
+    if CommandLine.arguments.contains("--format-restore") {
+        guard let state = try? profile.read(), state.previous == 12 else { exit(1) }
+        return ClockProfile.Plan(expected:state,mode:.restore)
+    }
+    #endif
+    guard let raw = ProcessInfo.processInfo.environment["CLOCK_PLAN"] else { return nil }
+    guard let data = Data(base64Encoded:raw),
+          let plan = try? JSONDecoder().decode(ClockProfile.Plan.self, from:data) else { exit(1) }
+    return plan
+}()
 func place(_ view: NSView, _ x: Int, _ y: Int, _ width: Int, _ height: Int) {
     view.frame = NSRect(x:x,y:y,width:width,height:height)
     window.contentView?.addSubview(view)
@@ -130,6 +193,15 @@ place(label,12,107,336,64)
 place(status,12,75,336,24)
 place(pause,51,21,126,36)
 place(stop,183,21,126,36)
+if formatPlan != nil {
+    guard let current = try? profile.read() else { exit(1) }
+    window.title = "Reloj · Preferencias de ensayo"
+    prompt.isHidden = true
+    seconds.isHidden = true
+    convert.isHidden = true
+    place(formatToggle,68,185,260,32)
+    controls.display(current)
+}
 window.center()
 if interaction {
     window.makeKeyAndOrderFront(nil)

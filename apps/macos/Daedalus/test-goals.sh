@@ -57,7 +57,7 @@ export LEGION_CLAUDE_USAGE_FILE="$dir/usage.json"
 printf '{"rate_limits":{"five_hour":{"used_percentage":83,"resets_at":%s},"seven_day":{"used_percentage":35,"resets_at":%s}}}' "$(($(date +%s)+18000))" "$(($(date +%s)+604800))" > "$LEGION_CLAUDE_USAGE_FILE"
 chmod 600 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal() {
-    /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test --compact-test "$@"
+    /usr/bin/timeout 105 "$app/Contents/MacOS/Daedalus" --smoke --goal-test --compact-test "$@"
 }
 run_goal > "$dir/review.log"
 cat "$dir/review.log"
@@ -69,6 +69,7 @@ sleep 2
 touch -t 202501010000 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal --restart
 test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\nopencode\nopencode\nopencode\ncodex\nopencode')"
+echo "OK · Reloj, permiso separado, restauración temporal y formato permanente"
 echo "OK · un Enter, una llamada sin contexto, modelo y esfuerzo verificados"
 echo "OK · cuotas por perfil, 5 horas, 7 días, caducidad y autorización del planificador"
 echo "OK · /goal, revisión, aprobación, aplicación y recuperación sin repetir llamadas"

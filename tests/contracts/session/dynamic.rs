@@ -572,3 +572,38 @@ fn clock_interaction_requires_its_own_one_shot_grant() {
     assert_eq!(granted["nonce"], json!(nonce));
     denied(&mut c, test(&p));
 }
+
+#[test]
+#[ignore = "Unix sockets and launcher pipes"]
+fn clock_preferences_separate_temporary_and_persistent_access() {
+    let (h, _pipe) = renewable();
+    let mut c = h.raw();
+    c.call(hello(Some(h.ticket)));
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let p = open(&mut c, a.path());
+    let q = open(&mut c, b.path());
+    let nonce = Uuid::new_v4();
+    let adjust = |id: &Value, mode: &str| json!({"op":"desktop","project":id,"operation":{"action":"clock_format","mode":mode,"nonce":nonce}});
+    for permission in ["computer_use", "observe_clock", "test_clock"] {
+        authorize(&mut c, &p, permission);
+        denied(&mut c, adjust(&p, "temporary"));
+        denied(&mut c, adjust(&p, "keep24"));
+        c.call(json!({"op":"release_permission"}));
+    }
+    for (permission, mode, other) in [
+        ("temporary_clock", "temporary", "keep24"),
+        ("temporary_clock", "restore", "keep12"),
+        ("persist_clock", "keep24", "temporary"),
+        ("persist_clock", "keep12", "restore"),
+    ] {
+        authorize(&mut c, &p, permission);
+        denied(&mut c, adjust(&q, mode));
+        denied(&mut c, adjust(&p, other));
+        let granted = c.call(adjust(&p, mode));
+        assert_eq!(granted["type"], "clock_format_granted", "{granted}");
+        assert_eq!(granted["mode"], mode);
+        assert_eq!(granted["nonce"], json!(nonce));
+        denied(&mut c, adjust(&p, mode));
+    }
+}

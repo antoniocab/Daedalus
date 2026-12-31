@@ -9,6 +9,37 @@ func checkControls() {
             exit(1)
         }
     }
+    if let plan = formatPlan {
+        expect("loaded")
+        expect("saved")
+        do {
+            let saved = try profile.read()
+            guard saved.revision == plan.revision else { exit(1) }
+            if CommandLine.arguments.contains("--format-stop") {
+                stop.performClick(nil)
+                expect("stopped")
+                guard saved.hours == 24, saved.previous == 12, try profile.read() == saved else { exit(1) }
+                emit("OK · parada después de guardar, restauración pendiente")
+            } else if plan.mode == .restore {
+                expect("12")
+                guard saved.previous == nil else { exit(1) }
+                emit("OK · recuperación explícita en un proceso nuevo")
+            } else {
+                // A manual change away and back to 24 h must supersede our revision.
+                formatToggle.performClick(nil)
+                formatToggle.performClick(nil)
+                expect("changed")
+                do {
+                    _ = try profile.update(saved,mode:.restore,revision:UUID())
+                    exit(1)
+                } catch ClockProfile.Issue.changed {}
+                let final = try profile.read()
+                guard final.hours == 24, final.previous == nil, final.revision != saved.revision else { exit(1) }
+                emit("OK · restauración obsoleta bloqueada tras cambio manual")
+            }
+        } catch { fputs("Clock profile check failed: \(error)\n",stderr); exit(1) }
+        exit(0)
+    }
     if seconds is NSSecureTextField {
         expect("protected")
         guard seconds.stringValue.isEmpty else { exit(1) }

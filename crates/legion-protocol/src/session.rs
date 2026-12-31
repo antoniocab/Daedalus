@@ -45,6 +45,8 @@ permissions! {
     ReconcileInstance => ["instances.reconcile"],
     OpenExternal => ["desktop.open_external"],
     Reveal => ["desktop.reveal"],
+    TemporaryClock => ["desktop.clock_temporary","desktop.clock_restore"],
+    PersistClock => ["desktop.clock_keep12","desktop.clock_keep24"],
     TestClock => ["desktop.test_clock"],
     ObserveClock => ["desktop.observe_clock"],
     ComputerUse => ["desktop.simulate_clock"],
@@ -168,6 +170,13 @@ impl Permission {
                 match operation {
                     DesktopOp::OpenExternal { .. } => Self::OpenExternal,
                     DesktopOp::Reveal { .. } => Self::Reveal,
+                    DesktopOp::ClockFormat { mode, .. } => {
+                        use crate::desktop::ClockAdjustment::*;
+                        match mode {
+                            Temporary | Restore => Self::TemporaryClock,
+                            Keep12 | Keep24 => Self::PersistClock,
+                        }
+                    }
                     DesktopOp::TestClock { .. } => Self::TestClock,
                     DesktopOp::AgentClock { .. } | DesktopOp::ObserveClock { .. } => {
                         Self::ObserveClock

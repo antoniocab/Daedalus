@@ -58,7 +58,17 @@ export function client(project: string) {
   }
   return {
     clockProfile: (mode?: ClockMode) =>
-      call<{ mode: ClockMode }>("computer", { action: "profile", mode }),
+      call<{ mode: ClockMode; pending?: boolean }>("computer", {
+        action: "profile",
+        mode,
+      }),
+    clockFormat: (thread: string, mode: string) =>
+      call<{
+        status: string;
+        initial?: number;
+        hours?: number;
+        pending?: boolean;
+      }>("computer", { action: "clock_format", thread, mode }),
     testClock: (thread: string) =>
       call<{
         status?: "off" | "denied";

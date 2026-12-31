@@ -12,6 +12,20 @@ El cliente inicia el auxiliar incluido en la app. Reloj comunica su número de v
 
 El diálogo pertenece al cliente nativo de confianza. El host valida controlador, proyecto y permiso, sin verificar físicamente el gesto del usuario. El chat recibe un estado efímero. No se piden permisos de accesibilidad o grabación, ni se guardan imágenes o se comparte el resultado con modelos.
 
+## M4.4 · Ajustes reversibles de Reloj en macOS
+
+En un hilo activo, selecciona **Pedir aprobación** o **Automático**. Ambos requieren confirmación nativa para cambiar el formato. **Desactivado** impide iniciar el ensayo. Se usa una preferencia privada de Reloj por proyecto, fuera del repositorio. La hora de macOS permanece intacta. Estos comandos no consultan modelos.
+
+| Comando | Resultado |
+|---|---|
+| `/clock-format` | Si el formato es de 12 h, activar 24 h, reabrir el auxiliar, comprobar el valor, restaurar 12 h y verificarlo en un tercer proceso. Si ya era de 24 h, conservarlo. |
+| `/clock-format restore` | Revisar y autorizar una restauración pendiente tras una interrupción. |
+| `/clock-format 24` o `/clock-format 12` | Guardar el formato elegido en el perfil de ensayo y verificarlo tras reabrir. Requiere un permiso específico para el cambio permanente. |
+
+El perfil empieza en 12 h. Se muestra una hora de ejemplo de 13:05 para distinguir los formatos. La casilla **Usar formato de 24 horas** permite intervenir manualmente. El cliente compara el formato y la revisión antes de cada escritura. El valor anterior, la revisión nueva y el formato actual se guardan juntos en `clock-format.json` mediante sustitución atómica bajo bloqueo del directorio. Un cambio desde la casilla crea otra revisión y cancela la restauración automática, aunque se vuelva al mismo valor.
+
+**Detener** o perder el foco interrumpe el flujo. Si el cambio temporal ya se guardó, el chat muestra la restauración pendiente, también al reabrir el proyecto. El programa espera una nueva autorización para restaurar. Reabrir un chat nunca ejecuta acciones de escritorio por sí solo. Los cambios permanentes no se revierten automáticamente.
+
 ## M4.3 · Probar la conversión en macOS
 
 Escribe `/clock` en un chat activo. Daedalus pide confirmación nativa para probar las dos versiones en primer plano, incluso si autorizaste la observación automática. Desactivado bloquea el ensayo. La autorización `test_clock` de Legion se consume una vez por pareja de pruebas. Los permisos de simulación y observación no sirven para escribir.
@@ -75,7 +89,7 @@ El informe incluye la sesión, el escenario, los pasos en orden, el resultado y 
 
 El protocolo ofrece `request` y `control` con `allow`, `deny`, `next`, `pause`, `resume` y `stop`. Cada `next` ejecuta como máximo un paso. La CLI recorre automáticamente el escenario permitido. Los controles interactivos quedan para el cliente gráfico. Se permite un recorrido por conexión, sin reintentos. `--limit` admite de 1 a 20 pasos y `--seconds` de 1 a 120 segundos desde la solicitud. El presupuesto se comprueba antes de avanzar. Al desconectar se descarta la simulación.
 
-El motor no invoca proveedores, no captura pantallas y no toca preferencias reales. Los escenarios D-002 y D-003 descritos a continuación siguen requiriendo la aplicación de ensayo real en M4.
+El motor no invoca proveedores, no captura pantallas y no toca preferencias reales. La aplicación de macOS ofrece los ensayos reales D-002 y D-003 mediante los comandos descritos arriba.
 
 ```sh
 cargo test --locked -p legion-computer-use

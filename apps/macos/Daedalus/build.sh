@@ -8,8 +8,8 @@ app=${DAEDALUS_APP:-target/Daedalus.app}
 contents=$app/Contents
 res=$contents/Resources
 mkdir -p "$contents/MacOS" "$contents/Helpers" "$res/ui"
-swiftc -module-cache-path "$PWD/target/swift-cache" apps/macos/Clock/main.swift -o "$contents/Helpers/Clock"
-swiftc -D BROKEN_CLOCK -module-cache-path "$PWD/target/swift-cache" apps/macos/Clock/main.swift -o "$contents/Helpers/ClockOriginal"
+swiftc -module-cache-path "$PWD/target/swift-cache" apps/macos/Daedalus/ClockProfile.swift apps/macos/Clock/main.swift -o "$contents/Helpers/Clock"
+swiftc -D BROKEN_CLOCK -module-cache-path "$PWD/target/swift-cache" apps/macos/Daedalus/ClockProfile.swift apps/macos/Clock/main.swift -o "$contents/Helpers/ClockOriginal"
 codesign --force --sign - "$contents/Helpers/ClockOriginal"
 codesign --force --sign - "$contents/Helpers/Clock"
 cp target/release/legion-host "$contents/Helpers/"

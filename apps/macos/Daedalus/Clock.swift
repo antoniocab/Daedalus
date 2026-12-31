@@ -16,6 +16,37 @@ enum ClockProbe {
         return ["original": first, "corrected":second]
     }
 
+    static func format(_ store:ClockProfile, initial:ClockProfile.State, mode:ClockProfile.Mode) throws -> Frame {
+        var current = initial
+        var result = "unverified"
+        // Restoring opens a fresh process, which must first load and verify
+        // the exact state written by the previous one.
+        let phases:[ClockProfile.Mode] = mode == .temporary ? [.temporary,.restore,.inspect] : [mode,.inspect]
+        do {
+            for phase in phases {
+                let plan = ClockProfile.Plan(expected:current,mode:phase)
+                let reply = try run(.corrected, interact:true, store:store, plan:plan)
+                guard let hours = Int(reply) else { result = reply; break }
+                let actual = try store.read()
+                if phase == .inspect {
+                    if actual == current && actual.hours == hours { result = "verified" }
+                    else { result = "changed" }
+                    break
+                }
+                let expectedHours = phase == .restore ? current.previous : (phase == .keep12 ? 12 : 24)
+                guard actual.hours == expectedHours, actual.hours == hours, actual.revision == plan.revision,
+                      actual.previous == (phase == .temporary ? initial.hours : nil) else {
+                    result = "changed"
+                    break
+                }
+                current = actual
+            }
+        } catch { result = "unverified" }
+        let final = try store.read()
+        if result == "verified" && final != current { result = "changed" }
+        return ["status":result,"initial":initial.hours,"hours":final.hours,"pending":final.previous != nil]
+    }
+
     private static func response(_ source: FileHandle) -> String? {
         var fd = pollfd(fd: source.fileDescriptor, events: Int16(POLLIN), revents: 0)
         guard poll(&fd, 1, 2500) > 0, fd.revents & Int16(POLLIN) != 0,
@@ -35,10 +66,14 @@ enum ClockProbe {
         return child.isRunning
     }
 
-    private static func run(_ target: Target, interact: Bool) throws -> String {
+    private static func run(_ target: Target, interact: Bool, store:ClockProfile? = nil, plan:ClockProfile.Plan? = nil) throws -> String {
         let child = Process()
         child.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/"+target.rawValue)
         child.environment = [:]
+        if let plan, let store {
+            child.currentDirectoryURL = store.directory
+            child.environment = ["CLOCK_PLAN":try JSONEncoder().encode(plan).base64EncodedString()]
+        }
         let output = Pipe()
         child.standardOutput = output
         let source = output.fileHandleForReading
@@ -63,7 +98,8 @@ enum ClockProbe {
         if !interact { return "visible" }
         let deadline = ProcessInfo.processInfo.systemUptime + 15
         var advance:UInt8 = 1
-        for expected in ["entered","pressed","result"] {
+        let steps = plan.map { $0.mode == .inspect ? ["loaded","result"] : ["loaded","saved","result"] }
+        for expected in steps ?? ["entered","pressed","result"] {
             var reply:String
             repeat {
                 Thread.sleep(forTimeInterval: 0.65)
@@ -74,7 +110,7 @@ enum ClockProbe {
             } while reply == "paused"
             if ["stopped","protected","focus","changed"].contains(reply) { return reply }
             if expected == "result" {
-                guard ["01:5","01:05"].contains(reply), visible(child,id) else { return "unverified" }
+                guard (plan == nil ? ["01:5","01:05"] : ["12","24"]).contains(reply), visible(child,id) else { return "unverified" }
                 return reply
             }
             guard reply == expected else { return "unverified" }
