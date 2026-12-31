@@ -5,6 +5,7 @@ import "./goals.css";
 import { eligible, names, Models, Settings, Team } from "./Preferences";
 type Status = {
   state: string;
+  retry_at?: number;
   view: {
     objective: string;
     phase: string;
@@ -65,6 +66,7 @@ export function Goals({
   initial?: number;
   request?: { task: string };
 }) {
+  const [quota, setQuota] = useState("");
   const [goal, setGoal] = useState(initial);
   const [status, setStatus] = useState<Status>();
   const [busy, setBusy] = useState(false);
@@ -114,6 +116,7 @@ export function Goals({
           "Este proyecto utiliza modo directo. Configura un equipo con /agents para usar /goal.",
         );
       loadTeam(mode?.team);
+      setQuota("");
       setTask(text);
       newKey(crypto.randomUUID());
       edit(true);
@@ -205,7 +208,14 @@ export function Goals({
         }
       } else setStatus(await api.goal<Status>({ action, goal, thread }));
     } catch (e) {
-      report(reason(e));
+      const code = e instanceof Error ? e.message : String(e);
+      report(
+        action === "run" &&
+          quota &&
+          ["unsupported_role", "provider_unavailable"].includes(code)
+          ? "Comprueba las instancias de ambos roles en /usage. La gestión automática admite Codex, Claude Code y modelos registrados de OpenCode Go."
+          : reason(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -260,6 +270,9 @@ export function Goals({
                     ),
                   ),
                   budget: Number(fields.budget),
+                  quota,
+                  important: fields.important === "on",
+                  cost: Math.round(Number(fields.cost ?? 1) * 100),
                 });
               }}
             >
@@ -330,6 +343,46 @@ export function Goals({
                     required
                   />
                 </label>
+                <label>
+                  Gestión de cuota
+                  <select
+                    name="quota"
+                    value={quota}
+                    onChange={(e) => setQuota(e.target.value)}
+                  >
+                    <option value="">Manual</option>
+                    <option value="balanced">Equilibrada · reserva 10 %</option>
+                    <option value="saving">Ahorro · reserva 25 %</option>
+                    <option value="night">Nocturna · 22–06 UTC</option>
+                  </select>
+                </label>
+                {quota && (
+                  <>
+                    <label>
+                      Consumo estimado por intento (%)
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="100"
+                        step="0.01"
+                        name="cost"
+                        required
+                        defaultValue="1"
+                      />
+                    </label>
+                    <label>
+                      <span>
+                        <input type="checkbox" name="important" /> Prioridad
+                        alta
+                      </span>
+                    </label>
+                    <small>
+                      Requiere autorización e instancias compatibles en /usage.
+                      Legion podrá consultar saldos, pausar y reanudar
+                      automáticamente. La prioridad respeta la reserva.
+                    </small>
+                  </>
+                )}
                 <small>
                   {team
                     ? "Equipo del proyecto"
@@ -348,6 +401,12 @@ export function Goals({
             view && (
               <>
                 <p>{view.objective}</p>
+                {status?.retry_at && (
+                  <small>
+                    Próxima comprobación ·{" "}
+                    {new Date(status.retry_at * 1000).toLocaleString("es-ES")}
+                  </small>
+                )}
                 <small>
                   {view.progress.total
                     ? view.progress.completed +

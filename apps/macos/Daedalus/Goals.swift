@@ -49,6 +49,18 @@ extension Bridge {
           ["applied", "rejected", "cancelled", "failed"].contains(state)
         else { throw Failure("Ya existe un objetivo pendiente en este hilo") }
       }
+      let quota = args["quota"] as? String ?? ""
+      let cost = args["cost"] as? Int ?? 100
+      let important = args["important"] as? Bool == true
+      var quotaNotice = "Cuota · control manual"
+      if !quota.isEmpty {
+        let policies = ["balanced":"Equilibrada", "saving":"Ahorro", "night":"Nocturna"]
+        guard let label = policies[quota], (1...10000).contains(cost) else { throw Failure("invalid_request") }
+        let snapshot = try usage(project, root, ["action":"read"], confirm)
+        guard snapshot["enabled"] as? Bool == true, let report = snapshot["report"] as? Frame,
+              report["scheduler_enabled"] as? Bool == true else {throw Failure("Autoriza este proyecto en /usage y reinicia Legion.")}
+        quotaNotice = "Cuota · \(label) · estimación por intento \(Double(cost)/100)% · prioridad \(important ? "alta":"normal")\nPermite consultas y reanudaciones automáticas en segundo plano. El consumo real puede ser mayor."
+      }
       let setup = mode == nil ? "Se guardará este equipo en el proyecto.\n" : ""
       guard
         confirm(
@@ -57,6 +69,7 @@ extension Bridge {
           \(setup)Coordina y revisa · \(coordinator) / \(planner)
           Ejecuta · \(worker) / \(model)
           Hasta \(budget) llamadas · 600 s · 2 intentos · delegación automática
+          \(quotaNotice)
           Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
           Se compartirán la tarea, el código seleccionado y los cambios necesarios para la revisión.
 
@@ -74,12 +87,17 @@ extension Bridge {
           "settings",
           ["operation": ["action": "set_mode", "value": ["mode": "team", "team": team]]])
       }
-      let job: Frame = [
+      var job: Frame = [
         "key": key, "task": task, "thread": thread, "files": files, "context": [String](),
         "attempts": 2, "autonomous": true, "delegation": "auto", "call_budget": budget,
         "parallel": 1, "time_budget": 600, "coordinator_model": planner, "worker": worker,
         "worker_model": model,
       ]
+      if !quota.isEmpty {
+        job["quota"] = quota
+        job["quota_cost"] = cost
+        job["important"] = important
+      }
       return try cycle(["action": "run", "job": job], "run")
     }
     guard let id = args["goal"] as? Int else { throw Failure("Falta el objetivo") }

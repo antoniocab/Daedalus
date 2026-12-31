@@ -2,8 +2,16 @@
 void (async () => {
   const $ = (s) => document.querySelector(s);
   const wait = async (test, name) => {
+    const start = Date.now();
     for (let i = 0; i < (window.goalTest ? 650 : 150); i++) {
       if (test()) return;
+      if (Date.now() - start > 40000) break;
+      if (window.goalTest && $(".usagePanel [role=alert]"))
+        throw Error(name + " · " + $(".usagePanel [role=alert]").textContent);
+      if (i === 90 && $(".goals"))
+        throw Error(name + " · " + $(".goals").innerText.slice(0, 400));
+      if (i === 45 && $(".usagePanel"))
+        throw Error(name + " · " + $(".usagePanel").innerText.slice(0, 600));
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
     throw Error(name + " · " + document.body.innerText.slice(0, 400));
@@ -96,6 +104,63 @@ void (async () => {
         throw Error("modelo perdido");
       await panel("effort");
       if (!pref("[name=automatic]").checked) throw Error("esfuerzo perdido");
+      await panel("usage");
+      await wait(
+        () =>
+          pref(".usagePanel")?.textContent.includes("Autorizada") &&
+          pref("[data-refresh=claude]:enabled"),
+        "planificador activo",
+      );
+      await panel("agents");
+      put("leader", "claude");
+      pref("[value=codex][type=checkbox]").click();
+      await savePref();
+      pref('[aria-label="Cerrar ajustes"]').click();
+      type("/goal Comprobar la reserva sin ejecutar el modelo");
+      await wait(() => $(".send:enabled"), "objetivo con cuota");
+      $(".send").click();
+      await wait(() => $(".goals form"), "formulario de ahorro");
+      for (const field of ["planner", "model"])
+        $(".goals [name=" + field + "]").value = "sonnet";
+      $(".goals [name=files]").value = "src/lib.rs";
+      const policy = $(".goals [name=quota]");
+      policy.value = "saving";
+      policy.dispatchEvent(new Event("change", { bubbles: true }));
+      await wait(() => $(".goals [name=cost]"), "reserva por intento");
+      $(".goals button[type=submit]").click();
+      await wait(
+        () =>
+          $(".goals")?.textContent.includes("Esperando cuota") &&
+          $(".goals")?.textContent.includes("Próxima comprobación"),
+        "cuota protegida",
+      );
+      $(".goals [data-action=cancel]").click();
+      await wait(
+        () => $(".goalTitle")?.textContent.includes("Cancelado"),
+        "cancelación en espera",
+      );
+      $(".configure").click();
+      await wait(() => pref("[name=leader]"), "equipo tras cancelar");
+      await panel("usage");
+      await wait(
+        () => pref("[data-refresh=claude]:enabled"),
+        "actualizar lectura",
+      );
+      pref("[data-refresh=claude]").click();
+      await wait(
+        () =>
+          pref(".quotaAccount[data-stale=true]") &&
+          pref("[data-refresh=claude]:enabled"),
+        "lectura caducada",
+      );
+      pref(".instances summary").click();
+      pref('[aria-label="Quitar Dos"]').click();
+      await wait(
+        () =>
+          !pref('[aria-label="Quitar Dos"]') &&
+          pref('[aria-label="Quitar Uno"]'),
+        "quitar alias",
+      );
       return finish(null);
     }
     $("#open").click();
@@ -140,6 +205,39 @@ void (async () => {
       await panel("effort");
       pref("[name=automatic]").click();
       await savePref();
+      pref('[aria-label="Cerrar ajustes"]').click();
+      type("/usage");
+      await wait(() => $(".send:enabled"), "comando de cuota");
+      $(".send").click();
+      await wait(() => pref("[name=source]:enabled"), "cuotas");
+      put("source", "claude");
+      for (const alias of ["Uno", "Dos"]) {
+        if (!pref(".instances").open) pref(".instances summary").click();
+        put("alias", alias);
+        pref(".instances button[type=submit]").click();
+        await wait(
+          () => pref('[aria-label="Quitar ' + alias + '"]:enabled'),
+          "registro " + alias,
+        );
+      }
+      pref("[data-refresh=claude]").click();
+      await wait(
+        () =>
+          pref("[data-minutes='300']")?.textContent.includes("17 %") &&
+          pref("[data-minutes='10080']")?.textContent.includes("65 %") &&
+          pref(".scheduler:enabled"),
+        "ventanas",
+      );
+      if (
+        document.querySelectorAll(".quotaAccount").length !== 1 ||
+        pref(".quotaAccount").dataset.stale !== "false"
+      )
+        throw Error("cuota duplicada o caducada");
+      pref(".scheduler").click();
+      await wait(
+        () => pref(".pendingQuota") && pref(".scheduler:enabled"),
+        "autorizar cuotas",
+      );
       pref('[aria-label="Cerrar ajustes"]').click();
       type("/desconocido");
       await wait(() => $(".send:enabled"), "comando");
@@ -208,7 +306,7 @@ void (async () => {
     const startShell = async () => {
       active(".terminalToggle").click();
       await wait(
-        () => active(".ptyBar button:enabled") && active(".xterm-rows"),
+        () => active(".ptyBar button:enabled") && output().trim().length > 0,
         "PTY",
       );
     };

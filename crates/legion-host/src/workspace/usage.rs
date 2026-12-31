@@ -139,6 +139,7 @@ impl Workspace {
                 Ok(Reply::Usage {
                     project,
                     report: Report {
+                        scheduler_enabled: self.quota_roots.contains(&store.cycle_root()?),
                         checked_at,
                         project_chat_turns: store.project_turns()?,
                         accounts,

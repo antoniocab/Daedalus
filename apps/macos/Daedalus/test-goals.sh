@@ -29,9 +29,18 @@ else:
  pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]))
 PY
 cp "$dir/bin/opencode" "$dir/bin/codex"
+cat > "$dir/bin/claude" <<'SH'
+#!/bin/sh
+echo unexpected >> "$(dirname "$0")/calls"
+exit 1
+SH
+chmod 700 "$dir/bin/claude"
 chmod 700 "$dir/bin/opencode" "$dir/bin/codex"
 export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export PATH="$dir/bin:$PATH" HOME="$dir" DAEDALUS_TEST_DIR="$dir" CARGO_NET_OFFLINE=true GIT_CONFIG_NOSYSTEM=1
+export LEGION_CLAUDE_USAGE_FILE="$dir/usage.json"
+printf '{"rate_limits":{"five_hour":{"used_percentage":83,"resets_at":%s},"seven_day":{"used_percentage":35,"resets_at":%s}}}' "$(($(date +%s)+18000))" "$(($(date +%s)+604800))" > "$LEGION_CLAUDE_USAGE_FILE"
+chmod 600 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal() {
     /usr/bin/timeout 70 "$app/Contents/MacOS/Daedalus" --smoke --goal-test "$@"
 }
@@ -42,6 +51,8 @@ for action in show approve apply; do
 done
 cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
 sleep 2
+touch -t 202501010000 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal --restart
 test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\ncodex\nopencode')"
+echo "OK · cuotas por perfil, 5 horas, 7 días, caducidad y autorización del planificador"
 echo "OK · /goal, revisión, aprobación, aplicación y recuperación sin repetir llamadas"

@@ -54,6 +54,9 @@ pub struct Account {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Report {
+    /// The running host was explicitly started with this project as a quota root.
+    #[serde(default)]
+    pub scheduler_enabled: bool,
     pub checked_at: u64,
     pub project_chat_turns: std::collections::BTreeMap<String, u64>,
     pub accounts: Vec<Account>,

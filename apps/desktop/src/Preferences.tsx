@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Users, SlidersHorizontal, Boxes, X, RefreshCw } from "lucide-react";
+import {
+  Users,
+  SlidersHorizontal,
+  Boxes,
+  X,
+  RefreshCw,
+  Gauge,
+} from "lucide-react";
 import { Client, reason } from "./platform";
 import "./preferences.css";
+import { Usage } from "./Usage";
 
 export type Team = {
   coordinator: string;
@@ -65,7 +73,12 @@ const availability: Record<string, string> = {
   located: "CLI detectada",
   missing: "Sin detectar",
 };
-const tabs = { agents: "Equipo", providers: "Proveedores", effort: "Esfuerzo" };
+const tabs = {
+  agents: "Equipo",
+  providers: "Proveedores",
+  effort: "Esfuerzo",
+  usage: "Cuotas",
+};
 export type Pane = keyof typeof tabs;
 function level(value: Level, update: (s: Level) => void) {
   return (
@@ -279,7 +292,7 @@ export function Preferences({
       </div>
       <div className="prefTabs">
         {(Object.keys(tabs) as Pane[]).map((id, i) => {
-          const Icon = [Users, Boxes, SlidersHorizontal][i];
+          const Icon = [Users, Boxes, SlidersHorizontal, Gauge][i];
           return (
             <button
               key={id}
@@ -298,401 +311,417 @@ export function Preferences({
           );
         })}
       </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-        onChange={() => {
-          mark(true);
-          ask(false);
-          notify("");
-          report("");
-        }}
-      >
-        <fieldset disabled={busy} key={pane}>
-          {saved && policy && (
-            <>
-              {pane === "agents" && (
-                <>
-                  <div className="prefModes">
-                    {["En equipo", "Directo"].map((label, i) => (
-                      <label key={label}>
-                        <input
-                          type="radio"
-                          name="mode"
-                          value={i ? "direct" : "team"}
-                          checked={direct === !!i}
-                          onChange={() => solo(!!i)}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                  {direct ? (
-                    <>
-                      <label>
-                        Agente directo
-                        <select
-                          name="directAgent"
-                          value={agent}
-                          onChange={(e) => select(e.target.value)}
-                        >
-                          {options(ids.filter((id) => profiles[id].direct))}
-                        </select>
-                      </label>
-                      <p>
-                        Configura el lanzador de Legion. El chat conserva su
-                        propio selector y los objetivos autónomos requieren el
-                        modo en equipo.
-                      </p>
-                      {agent === "claude" && (
-                        <>
-                          <label>
-                            Modelo principal
-                            <input
-                              name="primaryModel"
-                              placeholder="Por defecto de Claude Code"
-                              value={native.model}
-                              onChange={(e) =>
-                                setNative({ ...native, model: e.target.value })
-                              }
-                            />
-                          </label>
-                          {native.model.trim() && (
-                            <>
-                              <label>
-                                Esfuerzo principal
-                                {level(native.effort, (v) =>
-                                  setNative({ ...native, effort: v }),
-                                )}
-                              </label>
-                              <label>
-                                Ejecutor opcional
-                                <input
-                                  name="nativeWorker"
-                                  placeholder="sonnet"
-                                  value={native.executor ?? ""}
-                                  onChange={(e) =>
-                                    setNative({
-                                      ...native,
-                                      executor: e.target.value || null,
-                                    })
-                                  }
-                                />
-                              </label>
-                              {native.executor && (
-                                <>
-                                  <label>
-                                    Esfuerzo del ejecutor
-                                    {level(native.executor_effort, (v) =>
-                                      setNative({
-                                        ...native,
-                                        executor_effort: v,
-                                      }),
-                                    )}
-                                  </label>
-                                  <label>
-                                    <input
-                                      type="checkbox"
-                                      checked={native.role === "participate"}
-                                      onChange={(e) =>
-                                        setNative({
-                                          ...native,
-                                          role: e.target.checked
-                                            ? "participate"
-                                            : "coordinate_only",
-                                        })
-                                      }
-                                    />
-                                    Permitir que el principal también ejecute
-                                  </label>
-                                </>
-                              )}
-                            </>
-                          )}
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <label>
-                        Coordina y revisa
-                        <select
-                          name="leader"
-                          value={team.coordinator}
-                          onChange={(e) =>
-                            update({ coordinator: e.target.value })
-                          }
-                        >
-                          {options(leaders)}
-                        </select>
-                      </label>
-                      <label>
-                        <input
-                          name="participate"
-                          type="checkbox"
-                          checked={team.role === "participate"}
-                          onChange={(e) =>
-                            update({
-                              role: e.target.checked
-                                ? "participate"
-                                : "coordinate_only",
-                            })
-                          }
-                        />
-                        Permitir que el coordinador también ejecute
-                      </label>
-                      <h3>Ejecutores disponibles para /goal</h3>
-                      <div className="prefWorkers">
-                        {workers
-                          .filter((w) => w !== team.coordinator)
-                          .map((w) => (
-                            <label key={w}>
+      {pane === "usage" ? (
+        saved || error ? (
+          <Usage api={api} defaultModel={models.opencode} lock={setBusy} />
+        ) : (
+          <p>Abriendo cuotas…</p>
+        )
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+          onChange={() => {
+            mark(true);
+            ask(false);
+            notify("");
+            report("");
+          }}
+        >
+          <fieldset disabled={busy} key={pane}>
+            {saved && policy && (
+              <>
+                {pane === "agents" && (
+                  <>
+                    <div className="prefModes">
+                      {["En equipo", "Directo"].map((label, i) => (
+                        <label key={label}>
+                          <input
+                            type="radio"
+                            name="mode"
+                            value={i ? "direct" : "team"}
+                            checked={direct === !!i}
+                            onChange={() => solo(!!i)}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                    {direct ? (
+                      <>
+                        <label>
+                          Agente directo
+                          <select
+                            name="directAgent"
+                            value={agent}
+                            onChange={(e) => select(e.target.value)}
+                          >
+                            {options(ids.filter((id) => profiles[id].direct))}
+                          </select>
+                        </label>
+                        <p>
+                          Configura el lanzador de Legion. El chat conserva su
+                          propio selector y los objetivos autónomos requieren el
+                          modo en equipo.
+                        </p>
+                        {agent === "claude" && (
+                          <>
+                            <label>
+                              Modelo principal
                               <input
-                                type="checkbox"
-                                name="worker"
-                                value={w}
-                                checked={team.workers.includes(w)}
+                                name="primaryModel"
+                                placeholder="Por defecto de Claude Code"
+                                value={native.model}
                                 onChange={(e) =>
-                                  update({
-                                    workers: e.target.checked
-                                      ? [...team.workers, w]
-                                      : team.workers.filter((id) => id !== w),
+                                  setNative({
+                                    ...native,
+                                    model: e.target.value,
                                   })
                                 }
                               />
-                              {names[w] ?? w}
-                              <small>{availability[saved.runtime[w]]}</small>
                             </label>
-                          ))}
-                      </div>
-                      <label>
-                        Ejecutor predeterminado
-                        <select
-                          name="preferred"
-                          value={team.default_worker ?? ""}
-                          onChange={(e) =>
-                            update({
-                              default_worker: e.target.value || undefined,
-                            })
-                          }
-                        >
-                          <option value="">
-                            {pool.length === 1
-                              ? "Único disponible"
-                              : "Elegir en cada objetivo"}
-                          </option>
-                          {options(pool)}
-                        </select>
-                      </label>
-                      {invalid ? (
-                        <p role="alert">
-                          Selecciona un coordinador y al menos un ejecutor
-                          compatible.
-                        </p>
-                      ) : (
-                        !!unavailable.length && (
-                          <p>
-                            Falta configurar o instalar{" "}
-                            {Array.from(new Set(unavailable))
-                              .map((id) => names[id])
-                              .join(", ")}
-                            . Puedes guardar el equipo antes de conectarlo.
-                          </p>
-                        )
-                      )}
-                      <p>
-                        El proveedor del chat se elige por separado. Guardar no
-                        inicia modelos ni modifica objetivos en curso.
-                      </p>
-                    </>
-                  )}
-                </>
-              )}
-              {pane === "providers" && (
-                <>
-                  <p>
-                    Detección local de Legion. No comprueba cuentas, cuotas ni
-                    acceso al modelo. Los identificadores son opcionales y se
-                    guardan en este Mac por proyecto. No introduzcas claves.
-                  </p>
-                  {ids.map((id) => {
-                    const p = profiles[id],
-                      chat =
-                        p.delivery !== "unavailable" &&
-                        p.resume_from_log &&
-                        p.cancel_turn;
-                    return (
-                      <div key={id} className="prefProvider" data-provider={id}>
-                        <div>
-                          <strong>{names[id] ?? id}</strong>{" "}
-                          <small>
-                            {availability[saved.runtime[id]] ?? "Pendiente"}
-                          </small>
-                          <p>
-                            {[
-                              chat && "Chat",
-                              p.assign && p.review && "Coordinación",
-                              p.propose_edits && "Ejecución",
-                              p.evidence === "launcher_only" && "Solo lanzador",
-                              id === "ollama" && "Usa API compatible",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        </div>
-                        {chat && id !== "cabra" && (
-                          <input
-                            name={"model-" + id}
-                            aria-label={"Modelo de " + names[id]}
-                            autoComplete="off"
-                            spellCheck={false}
-                            placeholder={
-                              id === "opencode"
-                                ? "opencode-go/…"
-                                : "ID del modelo"
-                            }
-                            value={models[id] ?? ""}
-                            onChange={(e) =>
-                              setModels({ ...models, [id]: e.target.value })
-                            }
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-              {pane === "effort" && (
-                <>
-                  <label>
-                    <input
-                      name="automatic"
-                      type="checkbox"
-                      checked={policy.automatic}
-                      onChange={(e) =>
-                        setPolicy({ ...policy, automatic: e.target.checked })
-                      }
-                    />
-                    Ajustar según la complejidad de la tarea
-                  </label>
-                  <p>
-                    Se aplica a las tareas gestionadas por Legion. Cada
-                    proveedor admite niveles distintos. El chat mantiene su
-                    propia configuración.
-                  </p>
-                  {policy.automatic ? (
-                    <>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={!!policy.executor_levels}
-                          onChange={(e) =>
-                            setPolicy({
-                              ...policy,
-                              executor_levels: e.target.checked
-                                ? [...policy.levels]
-                                : null,
-                            })
-                          }
-                        />
-                        Escala independiente para el ejecutor
-                      </label>
-                      {(["levels", "executor_levels"] as const).map(
-                        (k) =>
-                          policy[k] && (
-                            <div key={k}>
-                              <h3>
-                                {k === "levels" ? "Principal" : "Ejecutor"}
-                              </h3>
-                              {policy[k].map((v, i) => (
-                                <label key={i}>
-                                  {["Simple", "Estándar", "Compleja"][i]}
-                                  {level(v, (s) =>
-                                    setPolicy({
-                                      ...policy,
-                                      [k]: policy[k]!.map((old, n) =>
-                                        i === n ? s : old,
-                                      ),
-                                    }),
+                            {native.model.trim() && (
+                              <>
+                                <label>
+                                  Esfuerzo principal
+                                  {level(native.effort, (v) =>
+                                    setNative({ ...native, effort: v }),
                                   )}
                                 </label>
-                              ))}
-                            </div>
-                          ),
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <label>
-                        Principal
-                        {level(policy.manual.effort, (v) =>
-                          setPolicy({
-                            ...policy,
-                            manual: { ...policy.manual, effort: v },
-                          }),
+                                <label>
+                                  Ejecutor opcional
+                                  <input
+                                    name="nativeWorker"
+                                    placeholder="sonnet"
+                                    value={native.executor ?? ""}
+                                    onChange={(e) =>
+                                      setNative({
+                                        ...native,
+                                        executor: e.target.value || null,
+                                      })
+                                    }
+                                  />
+                                </label>
+                                {native.executor && (
+                                  <>
+                                    <label>
+                                      Esfuerzo del ejecutor
+                                      {level(native.executor_effort, (v) =>
+                                        setNative({
+                                          ...native,
+                                          executor_effort: v,
+                                        }),
+                                      )}
+                                    </label>
+                                    <label>
+                                      <input
+                                        type="checkbox"
+                                        checked={native.role === "participate"}
+                                        onChange={(e) =>
+                                          setNative({
+                                            ...native,
+                                            role: e.target.checked
+                                              ? "participate"
+                                              : "coordinate_only",
+                                          })
+                                        }
+                                      />
+                                      Permitir que el principal también ejecute
+                                    </label>
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </>
                         )}
-                      </label>
-                      <label>
-                        Ejecutor
-                        {level(policy.manual.executor_effort, (v) =>
-                          setPolicy({
-                            ...policy,
-                            manual: { ...policy.manual, executor_effort: v },
-                          }),
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          Coordina y revisa
+                          <select
+                            name="leader"
+                            value={team.coordinator}
+                            onChange={(e) =>
+                              update({ coordinator: e.target.value })
+                            }
+                          >
+                            {options(leaders)}
+                          </select>
+                        </label>
+                        <label>
+                          <input
+                            name="participate"
+                            type="checkbox"
+                            checked={team.role === "participate"}
+                            onChange={(e) =>
+                              update({
+                                role: e.target.checked
+                                  ? "participate"
+                                  : "coordinate_only",
+                              })
+                            }
+                          />
+                          Permitir que el coordinador también ejecute
+                        </label>
+                        <h3>Ejecutores disponibles para /goal</h3>
+                        <div className="prefWorkers">
+                          {workers
+                            .filter((w) => w !== team.coordinator)
+                            .map((w) => (
+                              <label key={w}>
+                                <input
+                                  type="checkbox"
+                                  name="worker"
+                                  value={w}
+                                  checked={team.workers.includes(w)}
+                                  onChange={(e) =>
+                                    update({
+                                      workers: e.target.checked
+                                        ? [...team.workers, w]
+                                        : team.workers.filter((id) => id !== w),
+                                    })
+                                  }
+                                />
+                                {names[w] ?? w}
+                                <small>{availability[saved.runtime[w]]}</small>
+                              </label>
+                            ))}
+                        </div>
+                        <label>
+                          Ejecutor predeterminado
+                          <select
+                            name="preferred"
+                            value={team.default_worker ?? ""}
+                            onChange={(e) =>
+                              update({
+                                default_worker: e.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">
+                              {pool.length === 1
+                                ? "Único disponible"
+                                : "Elegir en cada objetivo"}
+                            </option>
+                            {options(pool)}
+                          </select>
+                        </label>
+                        {invalid ? (
+                          <p role="alert">
+                            Selecciona un coordinador y al menos un ejecutor
+                            compatible.
+                          </p>
+                        ) : (
+                          !!unavailable.length && (
+                            <p>
+                              Falta configurar o instalar{" "}
+                              {Array.from(new Set(unavailable))
+                                .map((id) => names[id])
+                                .join(", ")}
+                              . Puedes guardar el equipo antes de conectarlo.
+                            </p>
+                          )
                         )}
-                      </label>
-                    </>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </fieldset>
-        <div className="prefActions">
-          {discard ? (
-            <>
-              <span>¿Descartar cambios?</span>
-              <button type="button" onClick={() => ask(false)}>
-                Volver
-              </button>
-              <button type="button" onClick={close}>
-                Descartar
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                title="Volver a leer los ajustes"
-                disabled={busy}
-                onClick={load}
-              >
-                <RefreshCw />
-                {dirty ? "Restablecer" : "Actualizar"}
-              </button>
-              <span role={error ? "alert" : "status"}>
-                {error ||
-                  notice ||
-                  (busy
-                    ? "Procesando…"
-                    : dirty
-                      ? "Guarda o restablece antes de cambiar de sección."
-                      : "")}
-              </span>
-              <button
-                type="submit"
-                disabled={
-                  !saved || busy || (pane === "agents" ? invalid : !dirty)
-                }
-              >
-                Guardar
-              </button>
-            </>
-          )}
-        </div>
-      </form>
+                        <p>
+                          El proveedor del chat se elige por separado. Guardar
+                          no inicia modelos ni modifica objetivos en curso.
+                        </p>
+                      </>
+                    )}
+                  </>
+                )}
+                {pane === "providers" && (
+                  <>
+                    <p>
+                      Detección local de Legion. No comprueba cuentas, cuotas ni
+                      acceso al modelo. Los identificadores son opcionales y se
+                      guardan en este Mac por proyecto. No introduzcas claves.
+                    </p>
+                    {ids.map((id) => {
+                      const p = profiles[id],
+                        chat =
+                          p.delivery !== "unavailable" &&
+                          p.resume_from_log &&
+                          p.cancel_turn;
+                      return (
+                        <div
+                          key={id}
+                          className="prefProvider"
+                          data-provider={id}
+                        >
+                          <div>
+                            <strong>{names[id] ?? id}</strong>{" "}
+                            <small>
+                              {availability[saved.runtime[id]] ?? "Pendiente"}
+                            </small>
+                            <p>
+                              {[
+                                chat && "Chat",
+                                p.assign && p.review && "Coordinación",
+                                p.propose_edits && "Ejecución",
+                                p.evidence === "launcher_only" &&
+                                  "Solo lanzador",
+                                id === "ollama" && "Usa API compatible",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          </div>
+                          {chat && id !== "cabra" && (
+                            <input
+                              name={"model-" + id}
+                              aria-label={"Modelo de " + names[id]}
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder={
+                                id === "opencode"
+                                  ? "opencode-go/…"
+                                  : "ID del modelo"
+                              }
+                              value={models[id] ?? ""}
+                              onChange={(e) =>
+                                setModels({ ...models, [id]: e.target.value })
+                              }
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {pane === "effort" && (
+                  <>
+                    <label>
+                      <input
+                        name="automatic"
+                        type="checkbox"
+                        checked={policy.automatic}
+                        onChange={(e) =>
+                          setPolicy({ ...policy, automatic: e.target.checked })
+                        }
+                      />
+                      Ajustar según la complejidad de la tarea
+                    </label>
+                    <p>
+                      Se aplica a las tareas gestionadas por Legion. Cada
+                      proveedor admite niveles distintos. El chat mantiene su
+                      propia configuración.
+                    </p>
+                    {policy.automatic ? (
+                      <>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!policy.executor_levels}
+                            onChange={(e) =>
+                              setPolicy({
+                                ...policy,
+                                executor_levels: e.target.checked
+                                  ? [...policy.levels]
+                                  : null,
+                              })
+                            }
+                          />
+                          Escala independiente para el ejecutor
+                        </label>
+                        {(["levels", "executor_levels"] as const).map(
+                          (k) =>
+                            policy[k] && (
+                              <div key={k}>
+                                <h3>
+                                  {k === "levels" ? "Principal" : "Ejecutor"}
+                                </h3>
+                                {policy[k].map((v, i) => (
+                                  <label key={i}>
+                                    {["Simple", "Estándar", "Compleja"][i]}
+                                    {level(v, (s) =>
+                                      setPolicy({
+                                        ...policy,
+                                        [k]: policy[k]!.map((old, n) =>
+                                          i === n ? s : old,
+                                        ),
+                                      }),
+                                    )}
+                                  </label>
+                                ))}
+                              </div>
+                            ),
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          Principal
+                          {level(policy.manual.effort, (v) =>
+                            setPolicy({
+                              ...policy,
+                              manual: { ...policy.manual, effort: v },
+                            }),
+                          )}
+                        </label>
+                        <label>
+                          Ejecutor
+                          {level(policy.manual.executor_effort, (v) =>
+                            setPolicy({
+                              ...policy,
+                              manual: { ...policy.manual, executor_effort: v },
+                            }),
+                          )}
+                        </label>
+                      </>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </fieldset>
+          <div className="prefActions">
+            {discard ? (
+              <>
+                <span>¿Descartar cambios?</span>
+                <button type="button" onClick={() => ask(false)}>
+                  Volver
+                </button>
+                <button type="button" onClick={close}>
+                  Descartar
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  title="Volver a leer los ajustes"
+                  disabled={busy}
+                  onClick={load}
+                >
+                  <RefreshCw />
+                  {dirty ? "Restablecer" : "Actualizar"}
+                </button>
+                <span role={error ? "alert" : "status"}>
+                  {error ||
+                    notice ||
+                    (busy
+                      ? "Procesando…"
+                      : dirty
+                        ? "Guarda o restablece antes de cambiar de sección."
+                        : "")}
+                </span>
+                <button
+                  type="submit"
+                  disabled={
+                    !saved || busy || (pane === "agents" ? invalid : !dirty)
+                  }
+                >
+                  Guardar
+                </button>
+              </>
+            )}
+          </div>
+        </form>
+      )}
     </dialog>
   );
 }

@@ -9,7 +9,7 @@ final class Bridge {
     init(_ profile: URL) { self.profile = profile }
 
     func connect() throws -> Frame {
-        if !session.connected { terminals.removeAll(); _ = try session.open(profile: profile) }
+        if !session.connected { terminals.removeAll(); _ = try session.open(profile: profile, quotaRoots: QuotaRoot.authorized(in:profile)) }
         guard session.controls else {
             session.close()
             throw Failure("El perfil ya tiene un controlador. Cierra la otra ventana y reconecta.")
@@ -147,6 +147,9 @@ final class Bridge {
         var operation = args
         let permission: String?
         switch (op, action) {
+        case ("usage", _):
+            guard let confirm, let root = roots[id] else { throw Failure("permission_denied") }
+            return try usage(id, root, args, confirm)
         case ("preferences", _):
             return try preferences(id, args)
         case ("goal", _):

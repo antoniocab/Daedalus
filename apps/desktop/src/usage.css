@@ -1,0 +1,80 @@
+.usagePanel {
+  overflow: auto;
+  min-height: 0;
+  user-select: text;
+}
+.usagePanel .quotaLine,
+.quotaButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.quotaLine > span,
+.quotaLine > .readCache {
+  margin-left: auto;
+}
+.usagePanel button {
+  background: #8cccff12;
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+.quotaAccount {
+  background: #0002;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.quotaWindow {
+  margin: 12px 0;
+}
+.quotaWindow progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 6px 0;
+  appearance: none;
+}
+.quotaWindow progress::-webkit-progress-bar {
+  background: #ffffff18;
+  border-radius: 6px;
+}
+.quotaWindow progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 6px;
+}
+.quotaWindow progress[data-low="true"]::-webkit-progress-value {
+  background: #f0a866;
+}
+.quotaAccount[data-stale="true"] progress::-webkit-progress-value {
+  background: #858e9b;
+}
+.preferences .quotaAccount[data-stale="true"] p,
+.preferences .pendingQuota {
+  color: #efb877;
+}
+.usagePanel summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+.usagePanel .instances {
+  border-block: 1px solid var(--border);
+  margin: 14px 0;
+  padding: 6px 0;
+}
+.usagePanel .instances form {
+  padding-bottom: 10px;
+}
+.usagePanel .instances form button {
+  align-self: flex-end;
+}
+.usagePanel .quotaLine svg {
+  vertical-align: middle;
+}
+.usagePanel .quotaLine > span {
+  font-size: 12px;
+  color: #c6cdd6;
+}

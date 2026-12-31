@@ -139,6 +139,13 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] Configurar el modo directo, los roles nativos de Claude y los equipos con coordinador, participación, ejecutores y preferencia de ejecución. Usar la selección en `/goal`.
 - [x] Guardar identificadores de modelo por proveedor y proyecto en el perfil local. Mantener el proveedor del chat independiente y la confirmación de los envíos.
 - [x] Ajustar el esfuerzo manual o automático con tres niveles de complejidad y escala opcional del ejecutor.
+### M3.8 · Cuotas y ventanas de uso
+
+- [x] Abrir `/usage` o **Equipo → Cuotas**. Mostrar turnos locales por separado de las lecturas por cuenta, con las ventanas de cada proveedor, saldo, hora de reinicio y caducidad.
+- [x] Registrar y retirar alias. Leer la caché sin red y confirmar cada actualización manual en macOS. El registro no inicia sesión.
+- [x] Autorizar por proyecto la gestión de cuota al iniciar Legion. Conservar el modo manual por defecto en `/goal` y ofrecer políticas equilibrada, de ahorro y nocturna, coste estimado y prioridad.
+- [x] Probar dos alias, límites de cinco horas y siete días, caducidad y una espera cancelable sin llamar al modelo con una fuente de Claude simulada.
+- [ ] Validar con cuentas reales la aceptación de cuotas indicada en D-022. No agotar las cuentas para forzar una espera.
 - [ ] Completar el catálogo previsto y la memoria. Validar accesibilidad, materiales de macOS y adaptadores de Windows y Linux.
 
 ## 3. Qué hace cada pieza

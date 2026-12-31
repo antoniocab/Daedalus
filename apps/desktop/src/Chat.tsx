@@ -17,6 +17,7 @@ const commands = [
   ["new", "Abrir otro chat"],
   ["agents", "Configurar equipo y participación"],
   ["providers", "Ver proveedores y modelos"],
+  ["usage", "Cuotas y ventanas de 5 horas"],
   ["effort", "Configurar esfuerzo del proyecto"],
   ["model", "Elegir proveedor"],
   ["resume", "Ir al historial de conversaciones"],
@@ -342,6 +343,7 @@ export function Chat({
       [
         "agents",
         "providers",
+        "usage",
         "effort",
         "new",
         "terminal",

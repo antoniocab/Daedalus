@@ -30,6 +30,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         bridge = Bridge(profile)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        if smoke, #available(macOS 14.0, *) {
+            config.preferences.inactiveSchedulingPolicy = .none
+        }
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "desktop")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
@@ -74,7 +77,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         index = Bundle.main.url(forResource:"index",withExtension:"html",subdirectory:"ui")!
         web.loadFileURL(index,allowingReadAccessTo:index.deletingLastPathComponent())
         window.makeKeyAndOrderFront(nil)
-        if !smoke { NSApp.activate(ignoringOtherApps:true) }
+        if !smoke || CommandLine.arguments.contains("--git-test") {
+            NSApp.activate(ignoringOtherApps:true)
+        }
     }
 
     @objc func saveFile() { web.evaluateJavaScript("document.querySelector('section:not([hidden]) .saveFile')?.click()") }
@@ -192,6 +197,9 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     if self.smoke {
                         #if GOAL_FIXTURE
                         if op == "goal", CommandLine.arguments.contains("--goal-test") { return true }
+                        if op == "usage", CommandLine.arguments.contains("--goal-test") {
+                            return !prompt.contains("Codex") && !prompt.contains("OpenCode")
+                        }
                         #endif
                         if prompt.contains("Prueba local") && prompt.contains("Borrador de A") {
                             print("OK · vista previa con historial")
@@ -200,8 +208,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                     }
                     return DispatchQueue.main.sync {
                         let alert = NSAlert()
-                        if op == "goal" {
-                            alert.messageText = "Objetivo de Legion"
+                        if op == "goal" || op == "usage" {
+                            alert.messageText = op == "usage" ? "Gestión de cuotas" : "Objetivo de Legion"
                             alert.informativeText = String(prompt.prefix(while: { !$0.isNewline }))
                         } else {
                             guard let args = input["operation"] as? Frame, let target = args["target"] as? Frame,
@@ -221,7 +229,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                         scroll.documentView = text
                         alert.accessoryView = scroll
                         alert.addButton(withTitle:"Cancelar")
-                        alert.addButton(withTitle:op == "goal" ? "Confirmar" : "Enviar")
+                        alert.addButton(withTitle:op == "chat" ? "Enviar" : "Confirmar")
                         return alert.runModal() == .alertSecondButtonReturn
                     }
                 }

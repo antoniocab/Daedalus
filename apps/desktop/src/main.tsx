@@ -329,7 +329,10 @@ function Workspace({
               defaults={defaults}
               preferences={preferences}
               command={(name) =>
-                name === "agents" || name === "providers" || name === "effort"
+                name === "usage" ||
+                name === "agents" ||
+                name === "providers" ||
+                name === "effort"
                   ? configure(name)
                   : name === "new"
                     ? change()

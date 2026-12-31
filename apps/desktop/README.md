@@ -1,4 +1,4 @@
-# Daedalus · M3.7
+# Daedalus · M3.8
 
 Primera ventana de desarrollo para macOS arm64. La vista común se compila con React, TypeScript y esbuild. AppKit presenta la ventana, los menús y el selector de carpetas. WKWebView carga los recursos del paquete desde disco. El puente de [macOS](../macos/Daedalus/Bridge.swift) solo admite acciones concretas sobre proyectos abiertos desde el selector. Legion mantiene el catálogo en un proceso local independiente.
 
@@ -49,6 +49,16 @@ Abre **Equipo** en la cabecera del chat. Cada pestaña de proyecto conserva sus 
 - **Equipo** (`/agents`). En modo equipo elige quién coordina y revisa, marca los ejecutores y decide si el coordinador también puede ejecutar. Si hay varios, puedes elegir uno predeterminado o decidir en cada objetivo. El modo directo configura el lanzador de Legion. Claude Code admite modelo principal y ejecutor nativo opcional. Para usar `/goal` necesitas el modo equipo.
 - **Proveedores** (`/providers`). Consulta las capacidades y la detección local. «CLI detectada» indica que el host encontró el ejecutable. No verifica sesión, modelo ni cuota. Configura la autenticación fuera de Daedalus. Introduce solo identificadores de modelo, nunca credenciales. Para OpenCode usa el prefijo `opencode/` u `opencode-go/`. Los valores opcionales se guardan en `models-<UUID>.json` en el perfil privado de este Mac y se proponen al elegir un proveedor en el chat o en un nuevo objetivo. Puedes sustituirlos para el encargo actual.
 - **Esfuerzo** (`/effort`). Configura niveles manuales o asigna niveles a tareas simples, estándar y complejas. El ejecutor puede tener su propia escala. Depende de la compatibilidad del modelo. El chat conserva su selector independiente.
+
+## Cuotas y ventanas de uso
+
+Escribe `/usage` o abre **Equipo → Cuotas**. El panel lee la caché de Legion. **Leer caché** vuelve a consultar el host local. **Actualizar** pide confirmación para consultar la fuente seleccionada una vez. Los turnos locales no miden tokens, facturación ni consumo de la cuenta.
+
+1. En **Instancias del proyecto**, registra un alias para la sesión predeterminada. Varios alias del mismo perfil comparten saldo. Quitar un alias no cierra sesión. Para OpenCode Go indica el modelo exacto de `/goal`, con prefijo `opencode-go/`.
+2. Codex consulta la sesión activa de su App Server. OpenCode Go necesita `LEGION_GO_KEY_FILE` y Claude Code lee `LEGION_CLAUDE_USAGE_FILE`. Define esas variables en el entorno que inicia Legion y consulta [cómo preparar los archivos privados](../../piloto/CUOTAS.md#usage). No introduzcas credenciales en Daedalus. Actualiza la lectura si cambias de cuenta.
+3. Revisa cada ventana por separado. Los plazos dependen del proveedor. El panel muestra la fecha local y el tiempo restante si se conocen. Los datos caducan al llegar a cinco minutos, ante un reinicio de ventana o una actualización fallida. Ninguna ventana se rellena artificialmente al llegar a cero.
+4. Si necesitas pausas automáticas, pulsa **Autorizar al iniciar Legion**. El perfil privado guarda la ruta y la identidad de la carpeta en `quota-roots.json`. La autorización y su retirada se aplican al arrancar un nuevo host. Sal de la app y vuelve a abrirla. Si el host sigue trabajando en segundo plano, pausa o cancela los objetivos que no deban continuar y comprueba el estado del planificador.
+5. En `/goal` elige **Manual** (predeterminado), **Equilibrada** (reserva del 10 %), **Ahorro** (25 %) o **Nocturna** (22–06 UTC, reserva del 10 %). La prioridad alta respeta la reserva. El consumo por intento es una estimación, no un tope de facturación. Cada rol necesita una instancia compatible. La API genérica no admite estas políticas. La gestión automática puede consultar saldos y reanudar objetivos aunque la ventana esté cerrada. La aprobación y la aplicación siguen siendo manuales.
 
 ## Comandos y objetivos
 

@@ -154,7 +154,7 @@ final class Session {
     func call(_ command: Frame) throws -> Frame {
         guard let handle = connection else { throw Failure("Sin conexión.") }
         let id = UUID()
-        let paged = pages && (command["op"] as? String == "files" ||
+        let paged = pages && (["files","usage"].contains(command["op"] as? String ?? "") ||
             (command["operation"] as? Frame)?["action"] as? String == "send_provider")
         var request: Frame = ["version":1,"request":id.uuidString,"command":command]
         if paged { request["pages"] = true }
@@ -166,8 +166,9 @@ final class Session {
             return setsockopt(handle.fileDescriptor, SOL_SOCKET, SO_RCVTIMEO, &value,
                               socklen_t(MemoryLayout<timeval>.size)) == 0
         }
-        if mutation && !timeout(100) { throw Failure("No se pudo ajustar el tiempo de espera.") }
-        defer { if mutation && connected && !timeout(4) { close() } }
+        let refresh = command["op"] as? String == "usage" && command["refresh"] != nil
+        if (mutation || refresh) && !timeout(refresh ? 35 : 100) { throw Failure("No se pudo ajustar el tiempo de espera.") }
+        defer { if (mutation || refresh) && connected && !timeout(4) { close() } }
         var result: Frame
         do {
             try handle.write(contentsOf:wire)
@@ -219,7 +220,7 @@ final class Session {
         return "Cabra · \(lastSeq) eventos"
     }
 
-    func open(profile: URL) throws -> String {
+    func open(profile: URL, quotaRoots: [String] = []) throws -> String {
         let fm = FileManager.default
         try fm.createDirectory(at: profile, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
@@ -257,6 +258,7 @@ final class Session {
                 let process = Process()
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion-host")
                 process.arguments = ["--profile", profile.path, "--issue-desktop", "--renew-desktop"]
+                for root in quotaRoots { process.arguments?.append(contentsOf:["--quota-root",root]) }
                 if CommandLine.arguments.contains("--probe-session") {
                     process.arguments?.append(contentsOf:["--cabra-delay-ms","300"])
                 }
