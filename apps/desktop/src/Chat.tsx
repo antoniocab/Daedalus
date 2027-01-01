@@ -113,6 +113,7 @@ export function Chat({
     return () => window.removeEventListener("keydown", close);
   }, [picker.open, visible]);
   const [mode, setMode] = useState<ClockMode>("review");
+  const [formatError, setFormatError] = useState(false);
   const [pendingFormat, setPendingFormat] = useState(false);
   const [probe, setProbe] = useState("");
   const pending = useRef<{ key: string; model: string; answer: string } | null>(
@@ -173,6 +174,7 @@ export function Chat({
       if (live) {
         setMode(profile.mode);
         setPendingFormat(!!profile.pending);
+        setFormatError(!!profile.unreadable);
       }
       const mode = await op<{ enabled: boolean }>("strict");
       if (!live) return;
@@ -405,7 +407,10 @@ export function Chat({
       setProbe("Reloj · Comprobando el formato de hora…");
       try {
         const r = await api.clockFormat(thread.thread, mode);
-        if (r.status !== "off") setPendingFormat(!!r.pending);
+        if (r.status !== "off") {
+          setPendingFormat(!!r.pending);
+          setFormatError(false);
+        }
         const statuses: Record<string, string> = {
           off: "Computer Use desactivado",
           denied: "Permiso denegado",
@@ -614,6 +619,12 @@ export function Chat({
             : r.text}
         </div>
       ))}
+      {formatError && (
+        <div className="clockCard" role="alert">
+          Reloj · No se pudo leer el perfil. No se puede verificar si hay una
+          restauración pendiente. El chat sigue disponible.
+        </div>
+      )}
       {pendingFormat && (
         <div className="clockCard">
           Reloj · Restauración pendiente. Usa <code>/clock-format restore</code>{" "}

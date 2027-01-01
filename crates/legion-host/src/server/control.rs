@@ -119,6 +119,7 @@ impl Control {
             }
             Command::ReleasePermission {} => self.clear_lease(),
             Command::RevokePermission {} => {
+                self.clock_turn = None;
                 self.clear_lease();
                 self.terminals.clear();
             }

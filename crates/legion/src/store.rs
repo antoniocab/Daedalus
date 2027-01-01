@@ -311,6 +311,15 @@ impl Store {
                 return Ok((g, false));
             }
         }
+        if let Some(t) = &thread {
+            let archived: bool = tx.query_row(
+                "SELECT COALESCE((SELECT json_extract(body,'$.kind') FROM chat_events
+                 WHERE project=? AND session=? ORDER BY seq DESC LIMIT 1),'')='archive'",
+                params![self.project, t],
+                |r| r.get(0),
+            )?;
+            ensure!(!archived, GoalError::InvalidTransition);
+        }
         let inserted = tx.execute(
             "INSERT INTO goals(project,kind,request_key,objective,state) VALUES(?,?,?,?,?)",
             params![self.project, kind, key, objective, state.name()],

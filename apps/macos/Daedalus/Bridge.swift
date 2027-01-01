@@ -169,8 +169,12 @@ final class Bridge {
         case ("computer", "profile"):
             let current = layout.clockModes?[id] ?? .review
             guard let raw = args["mode"] as? String else {
-                let state = try? clockStore(id).read()
-                return ["mode":current.rawValue,"pending":state?.previous != nil]
+                do {
+                    let state = try clockStore(id).read()
+                    return ["mode":current.rawValue,"pending":state.previous != nil]
+                } catch {
+                    return ["mode":current.rawValue,"unreadable":true]
+                }
             }
             guard layout.active == id, let mode = ClockMode(rawValue:raw), let root = roots[id],
                   let confirm else { throw Failure("Perfil no disponible") }
@@ -281,6 +285,9 @@ final class Bridge {
                   paths.count <= 8, ids.count <= 20 else { throw Failure("Selección inválida") }
             clockTurn = nil
             if (args["text"] as? String)?.hasPrefix("/computer ") == true {
+                guard ids.isEmpty, paths.isEmpty, recall.isEmpty else {
+                    throw Failure("Computer Use requiere un mensaje sin contexto adicional")
+                }
                 guard layout.clockModes?[id] != .off, layout.active == id,
                       let thread = args["thread"] as? String,
                       layout.tabs.contains(where: { $0.project == id && $0.thread == thread }),

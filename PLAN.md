@@ -1,8 +1,8 @@
 # Daedalus · Plan de desarrollo local
 
-**Revisión 38 · Primera ventana de M3**\
+**Revisión 39 · Aceptación conjunta de M3 y M4**\
 **Producto** · Aplicación de escritorio gratuita para macOS, Windows y Linux.\
-**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion `0.1.0-dev` superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64. Legion queda como candidato a alpha sin cambio de versión. [M3.1](apps/desktop/README.md) conecta la interfaz al protocolo local en macOS. [Guía de uso](README.es.md).
+**Motor** · Legion en Rust. **Coordinación** · Adaptador intercambiable. Cualquier conexión apta puede dirigir el equipo y, si se autoriza, participar. **Estado** · Legion `0.1.0-dev` superó la [aceptación D-024.24](piloto/d024/RESULTADOS.md#d-02424) en macOS arm64. Legion queda como candidato a alpha sin cambio de versión. La [interfaz de macOS](apps/desktop/README.md) conecta el chat y las herramientas del proyecto con Legion. Computer Use se limita al Reloj de ensayo. [Guía de uso](README.es.md).
 
 [Principios y prueba de la cabra](README.md) · [Explorar la interfaz](Mapa.html) · [Especificación de Computer Use](COMPUTER_USE.md) · [Piloto y pruebas de aceptación](piloto/README.md)
 
@@ -206,7 +206,38 @@ Un módulo de plataforma expone capacidades, acciones, atajos y preferencias. Lo
 - [x] **M4.2 · Solicitudes y perfiles.** Selector compacto de Computer Use por proyecto. Desactivado, Pedir aprobación (predeterminado) y Automático con confirmación nativa inicial. El chat directo puede proponer una única comprobación de Reloj mediante `/computer comprobar Reloj`. Legion valida el turno, el proyecto, el hilo, la conexión, el plazo de 60 segundos y la respuesta completa. La tarjeta presenta el modelo y el resultado local. Sin permisos generales ni reanudación de solicitudes al reiniciar.
 - [x] **M4.3 · D-002.** `/clock` solicita un permiso independiente para las dos compilaciones de Reloj. El adaptador cooperativo NSAccessibility introduce 65, pulsa Convertir y comprueba `01:5` y `01:05`. Probadas la pérdida de foco, protección de campos, pausa y parada. Sin control general de otras aplicaciones ni generación automática de parches. Captura y envío externo requieren decisiones separadas.
 - [x] **M4.4 · D-003.** `/clock-format` verifica el formato de 24 horas tras reabrir Reloj y restaura el valor previo en el perfil de ensayo del proyecto. `restore` recupera una interrupción con autorización nueva. `12` y `24` solicitan guardar la preferencia mediante un permiso distinto. Las modificaciones manuales invalidan la restauración anterior.
-- [ ] **M4.5 · Aceptación y auditoría independiente.** Concentrar aquí la auditoría conjunta de M3 y M4, incluidos permisos, aislamiento y revocación. Repetir las pruebas positivas y negativas de [Computer Use](COMPUTER_USE.md), comprobar evidencias y verificar que una denegación deja operativo el chat.
+#### M4.5 · Aceptación y auditoría conjunta de M3 y M4
+
+- [x] Probar desde la interfaz la reapertura del proyecto, el hilo activo, el rechazo de solicitudes de otra pestaña y la continuidad del chat tras denegar. Verificar que la restauración pendiente sobrevive al reinicio sin ejecutar acciones. Avisar si el perfil es ilegible y conservarlo intacto.
+- [x] Probar pausa, parada durante la espera, pérdida de foco, campo protegido, edición manual y resultado ilegible en los controles de Reloj. Verificar que ninguna de esas interrupciones genera una confirmación falsa.
+- [x] Completar la [aceptación integrada de macOS](apps/desktop/README.md#aceptación-m45) con las pruebas de contratos de Legion y la batería de M3.
+- [x] Contrastar la revisión local con una auditoría independiente del mismo candidato. Las 355 pruebas Rust y cinco fases macOS pasaron. M3 y M4 siguen en pruebas con reservas. El uso diario queda pendiente de las siguientes entregas. La comprobación de Reloj no acredita control de otras aplicaciones.
+
+#### Correcciones tras la revisión conjunta · antes del uso diario
+
+- [x] **M4.5.1 · Objetivos y revocación (H-02, H-06).** Impedir archivar o borrar hilos con objetivos en cola, en ejecución, pausados o pendientes de revisión. Mantener el acceso tras reiniciar. Invalidar la propuesta de Reloj al revocar y exigir que `/computer` se envíe sin contexto adicional tanto en el puente como en el host. Verificado en macOS con agentes simulados. La protección evita nuevas desvinculaciones y no reconstruye vínculos ya borrados.
+- [ ] **M4.5.2 · Streaming y borradores (H-03, H-05).** Recuperar el turno y su control tras más de 512 eventos, admitir parada y selección del historial. Limpiar solo el borrador enviado y permitir retirar adjuntos heredados.
+- [ ] **M4.5.3 · Verificación del propio proyecto (H-01).** Detectar Swift, TypeScript y Rust con rustup. Verificar en aislamiento con dependencias locales. Admitir pruebas y archivos nuevos con alcance y revisión explícitos. Indicar limitaciones antes de consumir cuota.
+- [ ] **M4.5.4 · Git y editor (H-04, H-10).** Validar worktrees enlazados, rama en terminal e índices independientes. Refrescar Git y documentos limpios tras aplicar parches. Conservar cambios sin guardar y resolver conflictos de borrador.
+- [ ] **M4.5.5 · Estabilidad y recuperación (H-07 a H-09, H-11 a H-13).** Diferenciar pérdida de foco de parada manual, medir bloqueos entre proyectos y proteger cierres. Probar preferencias corruptas, terminales fallidas y carpetas grandes. Reservar mejoras visuales para M4.6.
+- [ ] **M4.5.6 · Aceptación integral.** Repetir contratos y pruebas gráficas con las regresiones anteriores. Verificar un ciclo corto con un proveedor real autorizado y cuota acotada. Documentar cobertura y pendientes antes del uso diario.
+
+<a id="m46"></a>
+### M4.6 · Desarrollar Daedalus desde Daedalus
+
+**Primera prioridad tras M4.5.** Resolver los bloqueantes confirmados de la auditoría conjunta y usar la app de macOS para el siguiente cambio real del proyecto. Antes de M5 y de Legion Server, cerrar las carencias que obliguen a volver a un cliente externo. Se pueden seguir utilizando sus agentes desde Legion.
+
+| Modo de trabajo | Qué elige el usuario | Resultado esperado |
+|---|---|---|
+| Directo | Un modelo y su esfuerzo. | Mantener el hilo con un único agente, sin delegación implícita. |
+| Equipo | Coordinador, ejecutores y revisor, con modelo y esfuerzo independientes. | Ver el reparto, las pruebas y la propuesta conjunta. Permitir que el coordinador también ejecute. |
+| Autónomo · `/goal` | Objetivo, criterios de éxito, límites de tiempo, rondas y cuota. | Ejecutar y verificar por etapas. Poder detener, reanudar y revisar el parche pendiente. |
+| Auditoría · `/audit` | Revisión exacta, alcance, presupuesto y uno o varios auditores independientes. | Consolidar evidencias y discrepancias en un informe privado. Convertir hallazgos en objetivos solo por decisión del usuario. |
+
+- [ ] **Selector compacto.** Reutilizar el desplegable del compositor y los comandos. Directo y Equipo definen quién trabaja. Autónomo y Auditoría definen el flujo y pueden usar un modelo o varios compatibles. Recordar la configuración por proyecto, mostrar el modo activo y preservar el borrador al cambiar. Cambiar de modo nunca inicia trabajo ni amplía permisos.
+- [ ] **Auditoría integrada.** Implementar [el contrato de auditoría](#modo-auditoria) y mostrar cobertura, consumo disponible y pruebas omitidas. Mantener separado el informe del contexto de los ejecutores.
+- [ ] **Aceptación de uso diario.** Desde una versión funcional conservada, abrir el propio repositorio en una rama de trabajo, concretar el cambio en Directo y lanzar un `/goal` con Equipo. Compilar y probar el candidato por separado, revisar el diff, aplicar con autorización y auditar los cambios antes del commit. Si hay correcciones, repetir las pruebas y auditar la revisión final. Preparar solo los archivos elegidos y crear el commit local desde Git. Publicar requiere otra decisión.
+- [ ] **Continuidad.** Reiniciar, recuperar hilo, objetivo y evidencias sin duplicar llamadas. Abrir la nueva compilación y comprobar el cambio. Si falla, volver a la versión anterior sin perder trabajo. Registrar cualquier paso que haya requerido salir de Daedalus y repetir el recorrido tras corregirlo.
 
 ## 3. Qué hace cada pieza
 
@@ -248,11 +279,54 @@ Daedalus macOS      Daedalus Windows      Daedalus Linux      CLI de desarrollo
 - **Historial.** Cada evento lleva proyecto, hilo, tarea si existe, número de secuencia y hora. La interfaz reanuda desde el último evento leído. El motor guarda el resultado antes de devolvérselo a la sesión original. Si la sesión del proveedor caduca, quedan el hilo local y las evidencias para retomarlo.
 - **Separación de permisos.** Las decisiones de aprobar, aplicar un parche, crear un commit o publicar pertenecen al cliente del usuario. Un modelo no puede tomarlas a través del puente ni pulsarlas mediante Computer Use.
 
-### Legion Server · Homelab opcional tras la primera alpha local
+### Legion Server · Homelab opcional tras M4.6 y la primera alpha local
 
 **El escritorio es autónomo.** No se requiere montar un servidor, tener un nodo encendido, crear una cuenta de Daedalus ni instalar Docker, Kubernetes o K3s. Con la opción remota desactivada, el cliente no busca servidores ni abre puertos de red. El auxiliar local se cierra con la aplicación según las reglas de D-017.
 
 Un desarrollador con un nodo propio 24/7 podrá instalar Legion Server por separado y abrir desde una misma ventana proyectos locales y proyectos alojados en ese nodo. Cada pestaña identifica el motor y la ruta. El servidor conserva en almacenamiento persistente el repositorio, la base SQLite, los hilos, el grafo, las propuestas y la cola. Ejecuta las tareas autorizadas aunque se apague el portátil. Al reconectar, el cliente lee desde la última secuencia confirmada. Si el nodo se desconecta, se indica el estado y se evita repetir tareas en local.
+
+#### Legion Local y Legion Server · instancias independientes
+
+El mismo motor Rust podrá ejecutarse simultáneamente en el equipo y en el nodo. Cada instancia tendrá identidad persistente, procesos, perfil, SQLite, cola, copia Git, agentes, credenciales y permisos propios. Cada perfil conservará un único propietario de SQLite. El gestor de conexiones de Daedalus mostrará por pestaña el modo del proyecto, la instancia que ejecutará la acción, la ruta y el estado de conexión.
+
+| Modo por proyecto | Ejecución y datos | Si se pierde la conexión al nodo |
+|---|---|---|
+| Local (predeterminado) | Legion Local gestiona código, memoria y tareas en el equipo. | El proyecto sigue operativo con los proveedores disponibles. |
+| Servidor | Legion Server gestiona el proyecto. El escritorio actúa como cliente. | El nodo puede seguir ejecutando tareas. El cliente espera la reconexión sin iniciar una copia local. |
+| Híbrido (posterior a v1) | El servidor mantiene la referencia principal. Legion Local dispone de réplica cifrada y copia Git independiente. | Se puede iniciar trabajo nuevo en una rama local y reconciliarlo después. |
+
+El modo determina dónde se trabaja y se combina con Directo, Equipo, Autónomo o Auditoría. Cambiarlo requiere una transición explícita y verificada. Cambiar de pestaña o perder conexión nunca transfiere tareas ni permisos.
+
+**Trabajo simultáneo.** Conservar el UUID del proyecto entre réplicas. Cada tarea tiene un UUID global y una única instancia propietaria. Solo esa instancia puede ejecutarla y confirmar su estado. Registrar la última secuencia por instancia y proyecto. Si se desconoce el resultado remoto, consultar al propietario al reconectar antes de decidir cómo continuar. Separar las ramas de trabajo y mostrar los conflictos de código y memoria por separado.
+
+#### Compatibilidad entre versiones · extensión prevista de D-017
+
+- Al conectar y reconectar, mostrar la versión de cada motor y negociar con cada instancia la versión de protocolo y las capacidades comunes antes de escribir. Versiones distintas de Legion pueden interoperar si comparten el contrato necesario.
+- Sin protocolo común, rechazar solo la conexión afectada e indicar qué componente debe actualizarse. Si falta una capacidad, desactivar únicamente las operaciones que la requieran. Mantener disponibles los demás proyectos.
+- Antes de migrar o sincronizar, verificar también la compatibilidad del formato de exportación o de los cambios en ambos extremos. Si no hay formato común, conservar la cola y la última secuencia confirmada, sin aplicar cambios parciales ni descartar campos. Cada motor gestiona sus propias migraciones SQLite.
+
+**Aceptación.** Ejecutar dos versiones distintas con contrato común y tareas independientes sobre el mismo proyecto. Comprobar que una reconexión no duplica ejecuciones. Repetir con una capacidad ausente, un protocolo incompatible y un formato de sincronización incompatible. Verificar que Local sigue operativo y que los pendientes se sincronizan una sola vez tras actualizar. Para retirar el nodo, ensayar la vuelta a Local desde una exportación completa verificada de código y memoria. Si solo existe una copia anterior, indicar su fecha y los datos que no se han podido recuperar.
+
+#### Hoja de ruta remota · pendiente
+
+1. **Migrar primero la memoria local al servidor.** Tras emparejar el nodo, detener nuevas escrituras del proyecto y crear una copia cifrada y verificada con D-015. Mostrar inventario y exclusiones. Importar en un espacio temporal, conservar UUID, hilos, decisiones, relaciones y fuentes, reconstruir índices y comparar con el manifiesto. Vincular el repositorio por separado y comprobar la revisión de Git. Si el UUID ya existe, detenerse sin sobrescribir. Cambiar el propietario al servidor solo tras confirmación y verificación. Conservar la copia local de recuperación sin ejecución activa. Ante un corte, consultar el estado de la migración por ID antes de reintentar o reactivar el origen. Nunca trasladar secretos, permisos vivos o tareas en ejecución.
+2. **Añadir trabajo híbrido opcional por proyecto.** Preparar una réplica local cifrada antes de desconectar. Mostrar última sincronización, pendientes y conflictos. Sin conexión al nodo, consultar memoria disponible, guardar borradores y añadir notas o decisiones provisionales. Con copia Git local y herramientas disponibles, permitir trabajo explícito en una rama local. El servidor puede seguir trabajando. Nunca asumir que se detuvo ni relanzar sus objetivos en el portátil.
+3. **Reconciliar al reconectar.** Sincronizar cambios lógicos, sin compartir el fichero SQLite. Mantener una cola local persistente con UUID de operación, dispositivo y revisión base. Recuperar cambios desde la última secuencia confirmada, validar permisos vigentes y deduplicar reenvíos. Integrar adiciones independientes, conservar marcas de borrado y pedir resolución ante ediciones incompatibles o borrado concurrente. Sincronizar el código mediante Git. No reproducir aprobaciones, comandos, publicaciones ni acciones de escritorio desde la cola.
+
+**Aceptación remota.** Interrumpir una migración y retomarla sin pérdida ni doble propietario. Desconectar un portátil, editar la misma decisión en ambos lados, borrar un hilo, reiniciar y reconectar dos veces. Verificar que ambas réplicas convergen tras resolver el conflicto, sin resucitar el hilo, duplicar tareas ni perder decisiones independientes. Probar también un dispositivo revocado. Mantener copias recuperables independientes de la sincronización.
+
+#### Equipo de contingencia local · después de Legion Server v1
+
+Función opcional del modo híbrido, desactivada por defecto. Permite seguir desarrollando sin conexión al servidor ni a Internet.
+
+- **Preparación por proyecto.** Elegir un modelo o un equipo con roles y esfuerzos independientes. Verificar que la réplica, el repositorio, los modelos y las herramientas necesarias están disponibles en el dispositivo. Admitir Ollama, llama.cpp o una API compatible servida en el propio equipo.
+- **Activación.** Ofrecer cambio manual o automático si el usuario lo configuró previamente. Mostrar el equipo activo y limitarlo a trabajo nuevo en una rama local. Si falta un recurso, pausar la tarea afectada y explicar qué falta. No recurrir a proveedores externos ni retomar objetivos remotos de estado incierto.
+- **Trabajo sin conexión.** Guardar en la réplica cifrada las conversaciones, borradores, objetivos locales, decisiones del grafo con sus fuentes, propuestas, informes y resultados de pruebas. Identificar el dispositivo y la revisión del código sobre la que se trabajó.
+- **Al volver.** Aplicar la reconciliación anterior a los registros autorizados, incluidos los resultados de objetivos ya ejecutados. Mostrar qué se sincronizó, qué queda pendiente y qué requiere resolución. Conservar los cambios de código en su rama Git hasta que el usuario autorice integrarlos o publicarlos. Mantener el equipo local para las tareas en curso.
+
+**Aceptación.** Con el nodo e Internet inaccesibles, completar un objetivo con un modelo del portátil, ejecutar pruebas y reiniciar la app. Reconectar dos veces con una decisión modificada también en el servidor. Comprobar que se conserva el trabajo, se solicita resolver el conflicto y cada resultado aparece una sola vez, sin repetir llamadas, ejecutar de nuevo el objetivo ni publicar la rama.
+
+#### Condiciones de despliegue
 
 - **Despliegue voluntario.** Prever binario Linux, Docker Compose y, para quien ya use Kubernetes o K3s, un chart de Helm con volumen persistente y un único propietario activo por perfil. El núcleo Rust no depende del orquestador de contenedores. Una copia de D-015 en otro soporte sigue siendo necesaria para recuperarse de un fallo del disco.
 - **Límite de confianza.** Antes del primer transporte remoto, exigir emparejamiento explícito, autenticación revocable, cifrado, permisos por dispositivo y proyecto, y aislamiento de los agentes. Priorizar una red privada o VPN. No reenviar credenciales de escritorio al servidor. El servidor no puede concederse acceso al Finder, la pantalla, la terminal local o Computer Use del cliente. El control de Git se refiere al repositorio del motor seleccionado.
@@ -1036,7 +1110,7 @@ Solo las respuestas `completed` entran en el historial del siguiente turno. `tru
 **Después de la primera alpha.** Planificar [Legion Adaptive Routing](#legion-adaptive-routing) en dos entregas, recomendaciones locales y selección automática opcional. No condiciona la primera alpha ni el inicio de M3. Computer Use real en macOS, clientes completos para Windows y Linux y validaciones cruzadas de recuperación. Ollama opcional, visor de grafos y destinos remotos de copia quedan para ampliaciones posteriores. Evaluar un modelo local especializado en recuperación solo si las mediciones lo justifican.
 
 <a id="modo-auditoria"></a>
-### Modo de auditoría independiente · propuesta opcional
+### Modo de auditoría independiente · previsto en M4.6
 
 `/review` revisa una tarea dentro del ciclo de desarrollo. `/audit` evaluaría una revisión concreta del proyecto antes de decidir si está lista para publicar. Esta propuesta queda fuera del cierre de D-024 y no condiciona M3.
 
@@ -1060,6 +1134,7 @@ Los hitos agrupan criterios de entrega y pueden avanzar en paralelo. M0 sigue ab
 | **M2 · Delegación** | Integraciones de OpenCode, Codex, Claude Code y Antigravity por etapas. Probar primero OpenCode con Claude Code y un adaptador directo intercambiable. | El resultado vuelve al hilo original, con las pruebas y el parche pendientes de revisión. D-005 comprueba el relevo sin OpenCode y sin repetir acciones. D-006 verifica ambos modos, el relevo bidireccional y los equipos parciales. |
 | **M3 · Interfaz común en macOS** | Diseño con datos simulados y conexión gradual según los [criterios de integración](#revision-cruzada). Chat, adaptación visual de macOS, pestañas de proyecto, editor contextual, comandos y /goal, selector de equipo, memoria, terminal y Git. | D-001, D-007, D-008 y D-009 validan apertura externa, editor temporal, Git, dos proyectos y objetivos independientes. El chat conserva el borrador. Tras cerrar, recuperar el hilo y sus fuentes con otro coordinador. |
 | **M4 · Computer Use** | Primer adaptador real en Mac. Prueba de interfaz D-002 y ajuste reversible D-003. | Se limita la ventana, funciona Detener y se conservan evidencias seguras. Denegar permisos deja operativo el chat. |
+| **M4.6 · Uso diario** | [Cuatro modos y desarrollo de Daedalus desde la app](#m46). | Completar un cambio real con pruebas, auditoría, commit local y reapertura sin depender de otro cliente. |
 | **M5 · Windows y Linux** | Validar el mismo cliente con los adaptadores de Windows y Linux, permisos y paquetes propios. | Repetir la batería en cada sistema. Publicar qué sesiones gráficas admiten observación, acciones y pruebas. Si falta una capacidad se desactiva de forma explícita. |
 | **M6 · Ampliación** | Ollama opcional, visor de grafos, búsqueda semántica optativa y funciones avanzadas de Git. | Probar cada adaptador sin los otros, comprobar fallos de autenticación y validar que nunca se publica un commit sin la acción del usuario. |
 

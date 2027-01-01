@@ -626,9 +626,13 @@ impl Store {
     }
     pub fn chat_append(&mut self, id: Uuid, body: &Body) -> Result<()> {
         self.cycle_root()?;
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        if matches!(body, Body::Archive) {
+            ensure!(
+                !self.thread_has_live_goal(id)?,
+                super::GoalError::InvalidTransition
+            );
+        }
         append(&tx, &self.project, id, body)?;
         if let Body::User {
             message, provider, ..

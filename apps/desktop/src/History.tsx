@@ -83,7 +83,7 @@ export function History({
     } catch (e) {
       warn(
         e instanceof Error && e.message === "invalid_transition"
-          ? "Detén la ejecución antes de archivar."
+          ? "Finaliza la respuesta o resuelve el objetivo pendiente antes de archivar."
           : reason(e),
       );
     } finally {
@@ -293,8 +293,8 @@ function MemoryDialog({
           </p>
           {view?.active ? (
             <p role="status">
-              Hay una ejecución activa. Vuelve al hilo para detenerla o espera a
-              que termine y actualiza la revisión.
+              Vuelve al hilo para finalizar la respuesta o resolver el objetivo
+              pendiente. Después, actualiza la revisión.
             </p>
           ) : (
             <h3>Conservar en el grafo</h3>

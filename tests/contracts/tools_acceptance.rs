@@ -171,6 +171,7 @@ fn check_storage(profile: &Path) {
             "effort_settings",
             "events",
             "evidence",
+            "fact_threads",
             "facts",
             "facts_search",
             "facts_search_config",
@@ -191,6 +192,9 @@ fn check_storage(profile: &Path) {
             "usage_cache"
         ]
     );
+    // Migration 012 links facts to threads without copying message content.
+    let provenance = db.prepare("SELECT * FROM fact_threads").unwrap();
+    assert_eq!(provenance.column_names(), ["project", "fact", "thread"]);
     // Only the two local IDs and the portable goal/thread references belong
     // here. No duplicate prompts, provider settings, permissions or receipts.
     let mut links = db

@@ -33,7 +33,10 @@ fn validate(source: &str, relation: &str, target: &str) -> Result<()> {
 }
 impl Store {
     pub fn thread_has_live_goal(&self, t: Uuid) -> Result<bool> {
-        Ok(self.db.prepare("SELECT 1 FROM goal_links l JOIN goals g ON g.id=l.goal AND g.project=l.project WHERE l.project=? AND l.thread=? AND g.state='running'")?.exists(params![self.project,t.to_string()])?)
+        Ok(self.db.prepare(
+            "SELECT 1 FROM goal_links l JOIN goals g ON g.id=l.goal AND g.project=l.project
+             WHERE l.project=? AND l.thread=? AND g.state IN ('queued','running','paused','review')"
+        )?.exists(params![self.project,t.to_string()])?)
     }
     pub fn decide(
         &mut self,

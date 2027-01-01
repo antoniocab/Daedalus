@@ -51,7 +51,21 @@ func checkControls() {
         pause.performClick(nil)
         expect("entered")
         guard seconds.stringValue == "65" else { exit(1) }
-        if CommandLine.arguments.contains("--stop") {
+        if CommandLine.arguments.contains("--unreadable") {
+            expect("pressed")
+            label.stringValue = "Resultado no disponible"
+            expect("unverified")
+            expect("stopped")
+            emit("OK · resultado ilegible sin verificación ni repetición")
+            exit(0)
+        } else if CommandLine.arguments.contains("--changed") {
+            seconds.stringValue = "80"
+            expect("changed")
+            guard seconds.stringValue == "80" else { exit(1) }
+            emit("OK · edición manual respetada antes de Convertir")
+        } else if CommandLine.arguments.contains("--stop") {
+            pause.performClick(nil)
+            expect("paused")
             stop.performClick(nil)
             expect("stopped")
             expect("stopped")

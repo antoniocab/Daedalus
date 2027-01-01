@@ -177,10 +177,20 @@ function Workspace({
         }
       }
       list(items);
-      select(
+      const selected =
         items.find((t) => t.thread === p.thread) ??
-          items.find((t) => !t.archived),
-      );
+        items.find((t) => !t.archived);
+      // Reopening a closed tab may select a fallback thread. Keep the
+      // native controller in sync before enabling desktop commands.
+      if (selected?.thread !== p.thread) {
+        await native("thread", {
+          project: p.project,
+          operation: selected
+            ? { action: "remember", thread: selected.thread }
+            : { action: "clear" },
+        });
+      }
+      select(selected);
       warn("");
     } catch (e) {
       warn(reason(e));

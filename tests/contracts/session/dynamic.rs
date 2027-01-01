@@ -188,7 +188,7 @@ fn two_projects_share_one_controller_through_reconnect_and_rejection() {
     drop(c);
     let next = renew(&mut h, &mut pipe);
     let mut c = h.raw();
-    assert_eq!(c.call(json!({"op":"negotiate","proof":next,"requested":{"engine":["workspace","chat","settings","session_control"]}}))["pid"],h.child.id());
+    assert_eq!(c.call(json!({"op":"negotiate","proof":next,"requested":{"engine":["workspace","chat","settings","session_control","memory"]}}))["pid"],h.child.id());
     assert!(c.call(status())["active"].is_null());
     assert_eq!(
         c.call(json!({"op":"background","enabled":false}))["background"],
@@ -349,6 +349,17 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    let review = c
+        .call(json!({"op":"memory","project":p,"operation":{"action":"notebook","thread":origin}}));
+    assert_eq!(review["active"], true, "{review}");
+    let delete = json!({"op":"memory","project":p,"operation":{"action":"delete_thread","thread":origin,"confirmation":review["confirmation"],"keep":[]}});
+    assert_eq!(c.call(delete)["code"], "invalid_transition");
+    assert_eq!(c.call(check.clone())["view"]["thread"], origin);
+    let archive = streaming::chat(
+        p,
+        json!({"action":"archive","thread":origin,"archived":true}),
+    );
+    assert_eq!(c.call(archive.clone())["code"], "invalid_transition");
     let reject = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"reject","goal":goal}});
     denied(c, reject(p));
     authorize(c, p, "reject");
@@ -368,6 +379,7 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     assert_eq!(c.call(reject(p))["type"], "accepted");
     denied(c, reject(p));
     assert_eq!(c.call(check)["state"], "rejected");
+    assert_eq!(c.call(archive)["type"], "saved");
     assert_eq!(goals::fresh(h, p, goal)["view"]["actions"], json!([]));
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
 }
@@ -605,5 +617,80 @@ fn clock_preferences_separate_temporary_and_persistent_access() {
         assert_eq!(granted["mode"], mode);
         assert_eq!(granted["nonce"], json!(nonce));
         denied(&mut c, adjust(&p, mode));
+    }
+}
+
+#[test]
+#[ignore = "Unix sockets and simulated provider CLI"]
+fn clock_turn_requires_clean_context_and_does_not_survive_revocation() {
+    use streaming::{chat, watch};
+    let (h, _pipe) = renewable();
+    let mut c = h.raw();
+    let mut handshake = hello(Some(h.ticket));
+    handshake["requested"]["engine"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("memory"));
+    c.call(handshake);
+    let repo = tempfile::tempdir().unwrap();
+    let p = open(&mut c, repo.path());
+    install(
+        h.dir.path(),
+        "codex",
+        r#"#!/bin/sh
+echo '{"type":"item.completed","item":{"type":"agent_message","id":"a","text":"LEGION_OBSERVE_CLOCK"}}'
+echo '{"type":"turn.completed"}'
+"#,
+    );
+    let t = c.call(chat(&p, json!({"action":"create","title":"clock"})))["thread"].clone();
+    let send = |key| json!({"action":"send_provider","target":{"provider":"codex","model":"test","effort":"low"},"text":"/computer comprobar Reloj","history":false,"key":key,"thread":t});
+    for extra in [
+        json!({"history":true}),
+        json!({"context":{"attachments":["README"],"files":[{"path":"README","text":"test"}]}}),
+        json!({"context":{"selected":[Uuid::new_v4()]}}),
+        json!({"context":{"recall":"test"}}),
+    ] {
+        for preview in [true, false] {
+            let mut op = send(Uuid::new_v4());
+            op["preview"] = json!(preview);
+            for (k, v) in extra.as_object().unwrap() {
+                op[k] = v.clone();
+            }
+            if !preview {
+                authorize(&mut c, &p, "external_chat");
+            }
+            let reply = c.call(chat(&p, op));
+            assert_eq!(reply["code"], "invalid_request", "{reply}");
+        }
+    }
+    let mut cursor = 0;
+    for revoke in [true, false] {
+        let key = Uuid::new_v4();
+        authorize(&mut c, &p, "external_chat");
+        let sent = c.call(chat(&p, send(key)));
+        assert_eq!(sent["type"], "chat_accepted", "{sent}");
+        let mut frame = c.call(watch(&p, &t, cursor));
+        let mut completed = false;
+        while matches!(frame["type"].as_str(), Some("chat_event" | "chat_pending")) {
+            if frame["type"] == "chat_event" {
+                cursor = frame["seq"].as_u64().unwrap();
+                completed = frame["body"]["kind"] == "completed";
+            }
+            frame = c.read();
+        }
+        assert!(completed && frame["type"] == "end", "{frame}");
+        if revoke {
+            c.call(json!({"op":"revoke_permission"}));
+        }
+        authorize(&mut c, &p, "observe_clock");
+        let probe = json!({"op":"desktop","project":p,"operation":{"action":"agent_clock","thread":t,"key":key,"nonce":Uuid::new_v4()}});
+        if revoke {
+            denied(&mut c, probe);
+        } else {
+            let reply = c.call(probe.clone());
+            assert_eq!(reply["type"], "clock_observation_granted", "{reply}");
+            authorize(&mut c, &p, "observe_clock");
+            denied(&mut c, probe);
+        }
     }
 }

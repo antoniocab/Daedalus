@@ -123,3 +123,23 @@ El ensayo arranca la aplicación empaquetada y copias temporales firmadas localm
 - **Modelos y cuotas.** `test-goals.sh` verifica que un nombre con dos conexiones requiere una elección, el esfuerzo fijo y los niveles por función. Un Enter llega una sola vez al simulador con el mensaje sin contexto. El registro contiene ese envío, la planificación, la ejecución y la revisión. El objetivo en espera por reserva no añade llamadas. Al cambiar de proyecto se comprueban los contadores de chat y la autorización del planificador.
 - **Adjuntos y Git.** `test-lifecycle.sh` usa [acceptance.js](acceptance.js) en una copia de la app. Cambia un adjunto durante la revisión y comprueba que no se registra el envío. Contrasta el contenido en disco, el índice y el commit tras cancelar, provocar una edición concurrente y descartar solo la parte sin preparar.
 - **Recuperación.** En cuatro arranques se archiva y restaura un hilo, se cancela la revisión y se interrumpe la transacción con un disparador SQLite temporal. El ensayo instala y retira el disparador con el auxiliar cerrado. Tras reintentar el borrado se verifican las decisiones, sus fuentes, las claves foráneas, la búsqueda y el adjunto del otro hilo. Esta prueba simula un error transaccional, sin cortar la alimentación del equipo.
+
+### Aceptación M4.5
+
+Ejecuta desde la raíz en macOS arm64 con las dependencias de escritorio y Cargo ya instaladas. Deja que Reloj mantenga el foco en las fases de interacción. Cambiar de aplicación interrumpe el ensayo.
+
+```sh
+set -e
+bash piloto/d024/accept.sh checks
+bash piloto/d024/accept.sh tests
+export DAEDALUS_APP=target/M45/Daedalus.app
+sh apps/macos/Daedalus/build.sh
+sh apps/macos/Daedalus/test.sh
+codesign --verify --deep --strict "$DAEDALUS_APP"
+```
+
+La primera batería incluye los contratos normalmente omitidos que requieren sockets y procesos locales. La segunda usa el cliente empaquetado y perfiles desechables. Las aprobaciones nativas se simulan en el ensayo. Las ventanas de Reloj, SQLite, la terminal y Git se ejecutan localmente.
+
+- `test-m45.sh` cierra y vuelve a abrir A, deniega la observación y comprueba la respuesta local del chat. Con B activo, rechaza peticiones de A y de un hilo ajeno. Reinicia con una restauración pendiente y con un perfil ilegible, comprueba los avisos y verifica que el archivo no cambia.
+- `test-clock.sh` ejercita las interrupciones y el cambio manual. Un resultado ilegible debe quedar sin verificar. La comprobación del formato incluye detener tras escribir y restaurar desde un proceso nuevo.
+- `test-goals.sh`, `test-lifecycle.sh` y la prueba principal conservan la cobertura de M3. La transacción de borrado y la búsqueda se verifican en la base temporal. Las credenciales y los servicios externos quedan fuera del ensayo.

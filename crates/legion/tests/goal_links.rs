@@ -1,5 +1,5 @@
 use anyhow::Result;
-use legion::{GoalError, ProjectData, Store};
+use legion::{GoalError, ProjectData, Store, chat::Body};
 use rusqlite::Connection;
 use std::fs;
 use uuid::Uuid;
@@ -77,6 +77,8 @@ fn origin_is_atomic_idempotent_and_portable_across_local_ids() -> Result<()> {
     assert_ne!(local, goal.id);
     let copy = restored.goal_status(local)?;
     assert_eq!((copy.uuid, copy.thread), (status.uuid, Some(t)));
+    assert!(restored.delete_thread(t).is_err());
+    restored.change(local, legion::Transition::Cancel)?;
     restored.delete_thread(t)?;
     assert_eq!(restored.goal_status(local)?.thread, None);
     let mut legacy = serde_json::to_value(data)?;
@@ -88,5 +90,36 @@ fn origin_is_atomic_idempotent_and_portable_across_local_ids() -> Result<()> {
     let old = restored.goal_status(restored.list()?[0].id)?;
     assert_ne!(old.uuid, status.uuid);
     assert_eq!(old.thread, None);
+    Ok(())
+}
+
+#[test]
+fn pending_goals_protect_their_thread_across_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("store");
+    let mut store = Store::open(&db, dir.path())?;
+    let t = store.new_thread("uno".into(), None)?;
+    let other = store.new_thread("dos".into(), None)?;
+    let stale = store.notebook(Some(t))?;
+    let (goal, _) = store.add_in_thread("pending", "work", Some(t))?;
+    assert!(store.delete_reviewed(t, &stale.confirmation, &[]).is_err());
+    assert!(store.chat_append(t, &Body::Archive).is_err());
+    store.chat_append(other, &Body::Archive)?;
+    assert!(
+        store
+            .claim_cycle_in_thread("test", "archived", Some(other))
+            .is_err()
+    );
+    store.change(goal.id, legion::Transition::Pause)?;
+    drop(store);
+    let mut store = Store::open(&db, dir.path())?;
+    assert!(store.notebook(Some(t))?.active);
+    assert!(store.chat_append(t, &Body::Archive).is_err());
+    assert!(store.delete_thread(t).is_err());
+    assert_eq!(store.goal_status(goal.id)?.thread, Some(t));
+    store.change(goal.id, legion::Transition::Cancel)?;
+    store.chat_append(t, &Body::Archive)?;
+    store.chat_append(t, &Body::Unarchive)?;
+    store.delete_thread(t)?;
     Ok(())
 }

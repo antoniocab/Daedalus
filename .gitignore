@@ -16,6 +16,7 @@ node_modules/
 *.daedalus-key
 
 /HANDOFF.md
+/AUDIT-M45/
 /AUDIT-2.md
 /MED-02.patch
 /AUDIT.md

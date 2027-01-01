@@ -848,7 +848,8 @@ mod tests {
         use crate::subtasks::{Plan, Stage, Task};
         let d = tempfile::tempdir()?;
         let mut store = reopen(d.path())?;
-        let (goal, _) = store.claim_host_cycle("test", "pause")?;
+        let thread = store.new_thread("paused cycle".into(), None)?;
+        let (goal, _) = store.claim_cycle_in_thread("test", "pause", Some(thread))?;
         let id = goal.id;
         let stage = Stage {
             memory_digest: None,
@@ -873,6 +874,14 @@ mod tests {
         drop(store);
         drop(reopen(d.path())?);
         let mut store = reopen(d.path())?;
+        assert_eq!(store.goal_status(id)?.state, State::Paused);
+        assert!(store.delete_thread(thread).is_err());
+        assert!(
+            store
+                .chat_append(thread, &crate::chat::Body::Archive)
+                .is_err()
+        );
+        assert_eq!(store.thread_cycle(thread)?, Some(id));
         let saved = store.staged_cycle(id)?;
         assert_eq!(saved.completed, [0]);
         assert_eq!(saved.last_failure.as_deref(), Some("failure"));

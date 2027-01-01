@@ -241,6 +241,24 @@ impl Workspace {
                         "cabra".into()
                     }
                 };
+                // Check the effective text, including sends from a saved draft, before preview or dispatch.
+                if external.is_some()
+                    && text
+                        .as_deref()
+                        .unwrap_or(&draft.content.text)
+                        .starts_with("/computer ")
+                {
+                    ensure!(
+                        !history
+                            && context.selected.is_empty()
+                            && context.files.is_empty()
+                            && context.recall.is_none()
+                            && context.attachments.is_empty()
+                            && context.confirmation.is_none()
+                            && (text.is_some() || draft.content.attachments.is_empty()),
+                        E::InvalidRequest
+                    );
+                }
                 let shared = !context.files.is_empty();
                 let selective = !context.selected.is_empty();
                 ensure!(
