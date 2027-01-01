@@ -532,6 +532,12 @@ void (async () => {
         () => $("[data-level=review]")?.value === "high",
         "conservar equipo",
       );
+      const summary = $(".pickSummary");
+      if (summary.textContent !== "Equipo · test-free +2" ||
+          !summary.title.includes("Coordina · test-free") ||
+          !summary.title.includes("Ejecuta · gpt-6-luna") ||
+          !summary.title.includes("Revisa · test-free"))
+        throw Error("resumen del equipo incompleto");
       type("Corrige el valor");
       await wait(() => $(".send:enabled"), "equipo preparado");
       const send = $(".send").getBoundingClientRect();
@@ -563,6 +569,8 @@ void (async () => {
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";
         await wait(() => $(selector), action);
+        if (action === "show" && !$(".goals").textContent.includes("Sin datos de consumo"))
+          throw Error("un objetivo manual no debe aparentar consumo cero");
         if (action === "show" && (await window.prepareQuit()))
           throw Error("cierre con objetivo pendiente");
         if (action === "apply") {
@@ -849,6 +857,16 @@ void (async () => {
     $(".switch button").click();
     $(".start").click();
     await wait(() => $(".chat textarea:enabled"), "create");
+    type("Borrador de prueba");
+    $(".pickSummary").click();
+    await wait(() => $("[data-model=direct]"), "selector sin equipo");
+    $(".picker .pickBar button:nth-child(2)").click();
+    await wait(() => $(".pickSummary").textContent === "Equipo · Configurar", "sin roles ficticios");
+    $(".picker .pickBar button").click();
+    await wait(() => $(".pickSummary").textContent === "Directo · Ensayo local", "modo directo");
+    $(".pickerDone").click();
+    if ($(".composer textarea").value !== "Borrador de prueba")
+      throw Error("cambio de modo perdió el texto");
     type("Prueba local");
     await wait(() => $(".send:enabled"), "composer");
     $(".send").click();

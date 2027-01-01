@@ -199,23 +199,30 @@ export function Summary({
   picker: Picker;
   disabled: boolean;
 }) {
-  const c = p.selection.direct;
+  const { direct, lead, worker, review } = p.selection;
+  const team = p.team && lead && worker && review
+    ? [lead, worker, review]
+    : undefined;
+  const summary = p.team
+    ? team ? `Equipo · ${team[0].entry.name} +2` : "Equipo · Configurar"
+    : direct
+      ? ["Directo", direct.entry.name, direct.entry.efforts.length ? levels[direct.effort] : ""]
+          .filter(Boolean).join(" · ")
+      : "Directo · Elegir modelo";
+  const detail = team
+    ? team.map((choice, i) => `${labels[roles[i]]} · ${choice.entry.name}`).join("\n")
+    : summary;
   return (
     <button
       className="pickSummary"
+      title={detail}
+      aria-label={team ? summary + "\n" + detail : summary}
       aria-expanded={p.open}
       disabled={disabled}
       onClick={() => p.expand(!p.open)}
     >
       {p.team ? <Users /> : <Sparkles />}
-      <span>
-        {p.team
-          ? "Equipo · " + (p.selection.lead?.entry.name ?? "Configurar") + " +2"
-          : c
-            ? c.entry.name +
-              (c.entry.efforts.length ? " · " + levels[c.effort] : "")
-            : "Elegir modelo"}
-      </span>
+      <span>{summary}</span>
       <ChevronUp />
     </button>
   );

@@ -425,8 +425,10 @@ export function Goals({
                       view.progress.total +
                       " tareas · "
                     : ""}
-                  {view.progress.events} eventos · {view.progress.quota_calls}{" "}
-                  llamadas registradas
+                  {view.progress.events} eventos
+                  {view.progress.quota_calls > 0
+                    ? ` · Llamadas del gestor de cuotas · ${view.progress.quota_calls}`
+                    : " · Sin datos de consumo del gestor de cuotas"}
                 </small>
                 <div>
                   {view.actions.map((a) => {
