@@ -179,6 +179,7 @@ final class PatchDialog {
         precondition(lines.files == 2 && lines.added == 2 && lines.removed == 1)
         precondition(lines.code.string.utf8.elementsEqual(sample.utf8))
         precondition(code.contains("diff --git a/src/lib.rs") && code.contains("@@"))
+        precondition(code.contains("--- /dev/null") && code.contains("+++ b/tests/extra.rs") && code.contains("+++ b/tests/value.rs"))
         precondition(report.contains("verified") && report.contains("fix") && !report.contains("\"tasks\":"))
         precondition(alert.buttons.count == (decision == .show ? 1 : 2))
         tabs.selectTabViewItem(at: 0)

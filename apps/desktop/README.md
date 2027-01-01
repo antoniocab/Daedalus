@@ -92,6 +92,7 @@ Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab 
 - `/clock` solicita una prueba local de interacción. Permite poner en primer plano las dos ventanas de Reloj, escribir 65 y pulsar Convertir en cada una. La tarjeta debe mostrar `01:5` y luego `01:05`. Puedes pausar y detener desde la ventana de Reloj. Cambiar de aplicación interrumpe el ensayo. El perfil Automático solo cubre la observación. [Alcance de la prueba](../../COMPUTER_USE.md#m43--probar-la-conversión-en-macos)
 - `/git` y `/diff` abren Git para seleccionar un cambio. `/commit` enfoca el mensaje sin crear el commit. `/terminal` muestra el panel del proyecto.
 - Escribe, por ejemplo, `/goal Corrige el cálculo del total y comprueba los tests`. Indica los archivos editables con una ruta relativa por línea y verifica los tres roles en el selector. Puedes editar el objetivo antes de iniciarlo. El formulario es temporal hasta que Legion acepta el encargo.
+- Escribe `src/lib.rs` para editar una fuente, `test:tests/value.rs` para editar una prueba existente o `+tests/extra.rs` para crear un archivo en una carpeta existente. Cada permiso corresponde a una ruta exacta. La propuesta incluye los archivos nuevos y requiere revisión, aprobación y aplicación separadas. Comprueba especialmente que los cambios en pruebas conservan las garantías originales.
 - Se necesita modo equipo. Si el proyecto carece de configuración, la confirmación guarda el equipo antes de iniciar el ciclo. Un rechazo posterior del motor puede dejar ese equipo guardado. Para cambiar el equipo guardado o salir del modo directo del proyecto usa **Equipo del proyecto**. El proveedor del chat se elige por separado.
 - Confirma solo en proyectos de confianza. El ciclo puede compartir código y cambios con los proveedores y ejecutar pruebas locales. No incluye el historial del chat. Elige entre 3 y 10 llamadas, con 600 segundos, dos intentos y una tarea simultánea. El modelo de revisión recibe el objetivo, el diff y las pruebas. Comprueba los destinos y esfuerzos en la confirmación nativa.
 - `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
@@ -144,3 +145,18 @@ La primera batería incluye los contratos normalmente omitidos que requieren soc
 - `test-m45.sh` cierra y vuelve a abrir A, deniega la observación y comprueba la respuesta local del chat. Con B activo, rechaza peticiones de A y de un hilo ajeno. Reinicia con una restauración pendiente y con un perfil ilegible, comprueba los avisos y verifica que el archivo no cambia.
 - `test-clock.sh` ejercita las interrupciones y el cambio manual. Un resultado ilegible debe quedar sin verificar. La comprobación del formato incluye detener tras escribir y restaurar desde un proceso nuevo.
 - `test-goals.sh`, `test-lifecycle.sh` y la prueba principal conservan la cobertura de M3. La transacción de borrado y la búsqueda se verifican en la base temporal. Las credenciales y los servicios externos quedan fuera del ensayo.
+
+## Verificar Daedalus desde Legion (M4.5.3)
+
+En macOS, desde la raíz y con las dependencias ya instaladas, puedes comprobar los tres componentes sin invocar modelos.
+
+```sh
+cargo build --locked -p legion-cli
+target/debug/legion --db target/check-local.sqlite3 verify \
+  --file apps/macos/Daedalus/Bridge.swift --file apps/desktop/src/Goals.tsx \
+  --file tests/contracts/session.rs --file Cargo.toml
+```
+
+- **Rust** usa la caché local de Cargo y busca también las herramientas en `$CARGO_HOME/bin` o `~/.cargo/bin`. Los manifiestos se pueden seleccionar para verificar el componente. Siguen protegidos frente a ediciones del agente.
+- **Swift** usa los grupos declarados en `apps/macos/legion-swift.json`. Comprueba los tipos de la app, el diagnóstico y Reloj. Compila y ejecuta la prueba de restauración en una carpeta temporal. Un archivo Swift fuera de los grupos bloquea la verificación. Este flujo no empaqueta la app ni cubre proyectos SwiftPM arbitrarios.
+- **TypeScript** requiere `tsconfig.json`, el script `check` con `tsc --noEmit` y `package-lock.json`. Instala antes las dependencias con `npm ci` en `apps/desktop`. Usa un Node capaz de importar TypeScript desde las pruebas. Legion compara los metadatos de instalación con el bloqueo y permite lectura de las dependencias locales en el laboratorio. Trabaja solo con instalaciones de confianza. La verificación ejecuta tipos, compilación y pruebas de Node, con salidas temporales y sin red.

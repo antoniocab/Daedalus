@@ -23,8 +23,9 @@ pub fn digest(bytes: &[u8]) -> Result<String> {
 }
 
 pub fn language(path: &str) -> Option<&'static str> {
-    match path.rsplit('.').next()? {
+    match path.rsplit_once('.')?.1 {
         "rs" => Some("rust"),
+        "swift" => Some("swift"),
         "py" => Some("python"),
         "js" | "cjs" | "mjs" | "ts" | "tsx" | "jsx" => Some("node"),
         "go" => Some("go"),
@@ -38,7 +39,7 @@ pub fn kind(name: &str) -> Option<&'static str> {
         "pyproject.toml" | "requirements.txt" | "setup.py" | "setup.cfg" => "python",
         "go.mod" => "go",
         "pom.xml" | "build.gradle" | "build.gradle.kts" => "java",
-        "Package.swift" => "swift",
+        "Package.swift" | "legion-swift.json" => "swift",
         "CMakeLists.txt" => "cmake",
         "composer.json" => "php",
         _ if name.ends_with(".csproj") => "dotnet",
@@ -101,6 +102,8 @@ fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Res
                             | "go"
                             | "sql"
                             | "mjs"
+                            | "css"
+                            | "swift"
                             | "sb"
                     )
                 ))
@@ -121,44 +124,104 @@ fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Res
     Ok(())
 }
 
+fn validate_source(name: &str) -> Result<()> {
+    ensure!(
+        language(name).is_some()
+            && name.len() <= 512
+            && name.split('/').all(|s| !s.is_empty()
+                && !s.starts_with(['.', '-'])
+                && s.len() <= 255
+                && !matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "node_modules" | "target" | "vendor" | "dist" | "venv" | "__pycache__"
+                )
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))),
+        "Ruta de fuente no válida · {name}"
+    );
+    Ok(())
+}
+
 pub fn scope(base: &Sources, paths: &[String], writable: bool) -> Result<Sources> {
     let mut files = Sources::new();
     let mut bytes = 0;
-    for name in paths {
-        ensure!(
-            language(name).is_some()
-                && name.split('/').all(|s| !s.is_empty()
-                    && !s.starts_with('.')
-                    && s.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))),
-            "Ruta de fuente no válida · {name}"
-        );
+    for raw in paths {
+        // Prefixes are interpreted only at the user boundary, never on a worker path.
+        let create = writable && raw.starts_with('+');
+        let test = writable && raw.starts_with("test:");
+        let name = if create {
+            &raw[1..]
+        } else if test {
+            &raw[5..]
+        } else {
+            raw
+        };
+        validate_source(name)?;
         if writable {
-            let name = name.to_ascii_lowercase();
+            let lower = name.to_ascii_lowercase();
+            let is_test = lower.split('/').any(|s| {
+                matches!(s, "tests" | "test" | "__tests__" | "checks.swift")
+                    || s.starts_with("test_")
+                    || s.contains(".test.")
+                    || s.contains(".spec.")
+                    || s.contains("_test.")
+                    || s.ends_with("tests.swift")
+            });
             ensure!(
-                (name.split('/').any(|s| s == "src") || !name.ends_with(".rs"))
-                    && !name.split('/').any(|s| matches!(
+                !manifest(name.rsplit('/').next().unwrap())
+                    && !lower.split('/').any(|s| matches!(
                         s,
-                        "tests" | "test" | "__tests__" | "conftest.py" | "setup.py" | "build.rs"
-                    ) || s.starts_with("test_")
-                        || s.contains(".test.")
-                        || s.contains(".spec.")
-                        || s.contains("_test.")
-                        || s.contains(".config.")),
-                "Solo se editan fuentes existentes fuera de las pruebas · {name}"
+                        "setup.py" | "build.rs" | "conftest.py" | "package.swift"
+                    ) || s.contains(".config.")),
+                "No se admiten cambios en manifiestos ni scripts de configuración · {name}"
+            );
+            ensure!(
+                create || test == is_test,
+                "Indica test: antes de una prueba existente · {name}"
+            );
+            ensure!(
+                !lower.ends_with(".rs") || is_test || lower.split('/').any(|s| s == "src"),
+                "Fuente Rust fuera de src · {name}"
             );
         }
-        let text = base
-            .get(name)
-            .with_context(|| format!("Archivo fuera de la copia · {name}"))?;
+        let text = if create {
+            ensure!(
+                !base.keys().any(|k| k.eq_ignore_ascii_case(name)),
+                "El destino ya existe · {name}"
+            );
+            String::new()
+        } else {
+            base.get(name)
+                .with_context(|| format!("Archivo fuera de la copia · {name}"))?
+                .clone()
+        };
         bytes += text.len();
         ensure!(
             bytes <= 128 * 1024 && files.len() < 32,
             "Reduce los archivos del encargo"
         );
         ensure!(
-            files.insert(name.clone(), text.clone()).is_none(),
+            !files.keys().any(|k: &String| k.eq_ignore_ascii_case(name)),
             "Archivo repetido"
+        );
+        files.insert(name.to_owned(), text);
+    }
+    Ok(files)
+}
+
+/// New files are limited to existing directories in the checkout. Refuse aliases
+/// and entries absent from the source snapshot (including ignored directories).
+pub fn editable(root: &Path, base: &Sources, paths: &[String]) -> Result<Sources> {
+    let files = scope(base, paths, true)?;
+    for name in files.keys().filter(|k| !base.contains_key(*k)) {
+        let path = root.join(name);
+        let parent = path.parent().context("Falta directorio")?;
+        ensure!(
+            parent.canonicalize()? == root.canonicalize()?.join(Path::new(name).parent().unwrap())
+                && path
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+            "Destino nuevo no disponible · {name}"
         );
     }
     Ok(files)
@@ -175,7 +238,8 @@ pub fn edit(base: &Sources, edits: &[Edit]) -> Result<Sources> {
             .get_mut(&change.file)
             .context("Edición fuera del alcance")?;
         ensure!(
-            !change.before.is_empty() && text.matches(&change.before).count() == 1,
+            (change.before.is_empty() && text.is_empty() && !change.after.trim().is_empty())
+                || (!change.before.is_empty() && text.matches(&change.before).count() == 1),
             "El fragmento no coincide una sola vez en {}",
             change.file
         );
@@ -194,6 +258,7 @@ pub fn edit(base: &Sources, edits: &[Edit]) -> Result<Sources> {
 }
 
 pub fn materialize(root: &Path, files: &Sources) -> Result<()> {
+    fs::create_dir_all(root)?;
     for (name, text) in files {
         ensure!(
             !name.is_empty()
@@ -345,6 +410,8 @@ fn symlink_cannot_replace_a_source() {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Receipt {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope: Vec<String>,
     pub base: String,
     pub task: String,
     pub result: crate::cycle::Proposal,
@@ -362,21 +429,34 @@ pub fn expected(root: &Path, receipt: &Receipt) -> Result<String> {
         base_digest(root, &before)? == receipt.base,
         "La base cambió desde la revisión. Genera un ciclo nuevo"
     );
+    let allowed = editable(root, &before, &receipt.scope)?;
     let tmp = crate::local::scratch()?;
     materialize(tmp.path(), &before)?;
     apply_diff(tmp.path(), &receipt.result.diff)?;
     let after = snapshot(tmp.path())?;
     ensure!(
-        before.keys().eq(after.keys()),
-        "Cambio estructural no admitido"
+        before.keys().all(|k| after.contains_key(k)),
+        "No se admite eliminar archivos"
     );
     let names: Vec<_> = after
         .keys()
-        .filter(|k| before[*k] != after[*k])
+        .filter(|k| before.get(*k) != after.get(*k))
         .cloned()
         .collect();
-    let old = scope(&before, &names, true)?;
-    let new = scope(&after, &names, true)?;
+    if receipt.scope.is_empty() {
+        // Legacy receipts only support existing, non-test sources.
+        scope(&before, &names, true)?;
+    } else {
+        ensure!(
+            names.iter().all(|k| allowed.contains_key(k)),
+            "Diff fuera del alcance autorizado"
+        );
+    }
+    let old = names
+        .iter()
+        .filter_map(|k| before.get(k).map(|v| (k.clone(), v.clone())))
+        .collect();
+    let new = scope(&after, &names, false)?;
     ensure!(
         diff(&old, &new)? == receipt.result.diff,
         "Diff fuera del alcance revisado"
@@ -399,5 +479,82 @@ fn mixed_case_tests_and_ambiguous_destinations_are_rejected() -> Result<()> {
         )
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn explicit_test_and_creation_scope_roundtrip() -> Result<()> {
+    let dir = crate::local::scratch()?;
+    let root = dir.path();
+    let existing = "tests/case.rs".to_string();
+    let new = "tests/new.rs".to_string();
+    let base = Sources::from([(existing.clone(), "#[test] fn old() {}\n".into())]);
+    materialize(root, &base)?;
+    let permissions = vec![format!("test:{existing}"), format!("+{new}")];
+    for rejected in [
+        "tests/case.rs",
+        "+tests/case.rs",
+        "+missing/path.rs",
+        "+tests/../bad.rs",
+        "+tests/build.rs",
+        "+tests/node_modules/a.ts",
+        "+tests/Package.swift",
+        "tests/new.rs",
+    ] {
+        assert!(
+            editable(root, &base, &[rejected.into()]).is_err(),
+            "{rejected}"
+        );
+    }
+    let scope = editable(root, &base, &permissions)?;
+    let changes = vec![
+        Edit {
+            file: existing.clone(),
+            before: "old".into(),
+            after: "renamed".into(),
+        },
+        Edit {
+            file: new.clone(),
+            before: String::new(),
+            after: "#[test] fn extra() {}\n".into(),
+        },
+    ];
+    assert!(edit(&base, &changes).is_err());
+    let after = edit(&scope, &changes)?;
+    let mut receipt = Receipt {
+        scope: permissions,
+        base: base_digest(root, &base)?,
+        task: "add".into(),
+        result: crate::cycle::Proposal {
+            plan: "".into(),
+            review: "ok".into(),
+            evidence: "".into(),
+            attempt: 1,
+            diff: diff(&base, &after)?,
+        },
+    };
+    assert!(receipt.result.diff.contains("--- /dev/null"));
+    let want = expected(root, &receipt)?;
+    assert!(!root.join(&new).exists());
+    let allowed = receipt.scope.pop().unwrap();
+    assert!(expected(root, &receipt).is_err());
+    receipt.scope.push(allowed);
+    fs::write(root.join(&new), "user change")?;
+    assert!(apply(root, &receipt.result.diff, &receipt.base).is_err());
+    assert_eq!(fs::read_to_string(root.join(&new))?, "user change");
+    fs::remove_file(root.join(&new))?;
+    apply(root, &receipt.result.diff, &receipt.base)?;
+    assert_eq!(want, base_digest(root, &snapshot(root)?)?);
+    Ok(())
+}
+
+#[test]
+fn creation_only_diff_starts_from_an_empty_directory() -> Result<()> {
+    let after = Sources::from([("src/brand.ts".into(), "export const id=1;\n".into())]);
+    let patch = diff(&Sources::new(), &after)?;
+    let dir = crate::local::scratch()?;
+    fs::create_dir(dir.path().join("src"))?;
+    apply_diff(dir.path(), &patch)?;
+    assert_eq!(snapshot(dir.path())?, after);
     Ok(())
 }

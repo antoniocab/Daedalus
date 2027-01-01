@@ -47,6 +47,13 @@ impl Editions {
             .ancestors()
             .skip(1)
             .find_map(|dir| self.0.get(dir).map(String::as_str))
+            .or_else(|| {
+                let first = self.0.values().next()?;
+                self.0
+                    .values()
+                    .all(|v| v == first)
+                    .then_some(first.as_str())
+            })
             .with_context(|| format!("Sin edición de Cargo para {path}"))
     }
 }
@@ -57,6 +64,7 @@ pub struct Lab {
     cache: PathBuf,
     registry: PathBuf,
     rustup: PathBuf,
+    modules: BTreeMap<String, PathBuf>,
 }
 
 impl Lab {
@@ -91,7 +99,66 @@ impl Lab {
             cache,
             registry,
             rustup,
+            modules: BTreeMap::new(),
         })
+    }
+
+    pub(super) fn for_plan(base: &Sources, project: &Path, plan: &Plan) -> Result<Self> {
+        let mut lab = Self::new(base)?;
+        for component in plan {
+            if component.kind != "node"
+                || !component.commands.iter().any(|cmd| {
+                    cmd.first().is_some_and(|s| s == "node")
+                        && cmd
+                            .get(1)
+                            .is_some_and(|s| s == "node_modules/typescript/bin/tsc")
+                })
+            {
+                continue;
+            }
+            let dir = &component.dir;
+            let modules = project.canonicalize()?.join(dir).join("node_modules");
+            ensure!(
+                modules.canonicalize().ok().as_ref() == Some(&modules) && modules.is_dir(),
+                "Faltan dependencias locales o node_modules está enlazado · {dir} · ejecuta npm ci"
+            );
+            let lock: serde_json::Value =
+                serde_json::from_slice(&fs::read(lab.src.join(dir).join("package-lock.json"))?)?;
+            let index = modules.join(".package-lock.json");
+            let meta = index
+                .symlink_metadata()
+                .context("Falta el índice de npm · ejecuta npm ci")?;
+            ensure!(
+                meta.is_file() && meta.len() <= 8 * 1024 * 1024,
+                "Índice de npm no válido"
+            );
+            let installed: serde_json::Value = serde_json::from_slice(&fs::read(index)?)?;
+            for (name, pkg) in installed["packages"]
+                .as_object()
+                .context("Instalación npm incompleta")?
+            {
+                ensure!(
+                    pkg["version"].is_string()
+                        && pkg["version"] == lock["packages"][name]["version"]
+                        && pkg["integrity"] == lock["packages"][name]["integrity"],
+                    "Dependencias npm desactualizadas · {name}"
+                );
+            }
+            ensure!(
+                modules.join("typescript/bin/tsc").is_file()
+                    && installed["packages"]["node_modules/typescript"]["version"].is_string(),
+                "Falta TypeScript · {dir}"
+            );
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&modules, lab.src.join(dir).join("node_modules"))?;
+            lab.modules.insert(dir.clone(), modules);
+        }
+        if !lab.modules.is_empty() {
+            fs::create_dir_all(lab.cache.join("target"))?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(lab.cache.join("target"), lab.src.join("target"))?;
+        }
+        Ok(lab)
     }
 
     fn exec(&self, dir: &str, tool: &str, args: &[&str], input: &str) -> Result<String> {
@@ -103,7 +170,9 @@ impl Lab {
             .env("CARGO_TARGET_DIR", self.cache.join("target"))
             .env("CARGO_HOME", self.cache.join("cargo"))
             .env("RUSTUP_HOME", &self.rustup)
-            .env("PATH", PATH)
+            .env("PATH", tool_path())
+            .env("CLANG_MODULE_CACHE_PATH", self.cache.join("clang"))
+            .env("SWIFT_MODULECACHE_PATH", self.cache.join("swift"))
             .env("PYTHONPYCACHEPREFIX", self.cache.join("pycache"))
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("GOPROXY", "off")
@@ -112,11 +181,17 @@ impl Lab {
             .env("npm_config_offline", "true")
             .env("CARGO_NET_OFFLINE", "true")
             .args(["-k", "5", "150", "/usr/bin/sandbox-exec"]);
+        if self.modules.contains_key(dir) {
+            cmd.env("NODE_PATH", self.src.join(dir).join("node_modules"));
+        }
         let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
         if Path::new(sdk).exists() {
             cmd.env("SDKROOT", sdk);
         }
+        let bin = cargo_bin().unwrap_or_else(|| self.cache.clone());
         for (key, value) in [
+            ("CARGO_BIN", &bin),
+            ("MODULES", self.modules.get(dir).unwrap_or(&self.cache)),
             ("SOURCE", &self.src),
             ("CACHE", &self.cache),
             ("REGISTRY", &self.registry),
@@ -125,6 +200,11 @@ impl Lab {
             cmd.arg("-D").arg(format!("{key}={}", value.display()));
         }
         cmd.args(["-p", include_str!("check.sb"), tool]).args(args);
+        let swift_test = tool == "swiftc" && args.first() == Some(&"-parse-as-library");
+        let binary = self.cache.join("swift-check");
+        if swift_test {
+            cmd.arg("-o").arg(&binary);
+        }
         let mut stdin = tempfile::tempfile()?;
         stdin.write_all(input.as_bytes())?;
         stdin.rewind()?;
@@ -154,6 +234,14 @@ impl Lab {
             stderr.metadata()?.len() <= 512 * 1024,
             "Salida de error excesiva"
         );
+        if swift_test {
+            return self.exec(
+                dir,
+                binary.to_str().context("Ruta Swift no válida")?,
+                &[],
+                "",
+            );
+        }
         if tool == "rustfmt" || (tool == "cargo" && args.first() == Some(&"metadata")) {
             Ok(raw)
         } else {
@@ -212,7 +300,9 @@ impl Lab {
                         text,
                     )?;
                 }
-                fs::write(self.src.join(path), text.as_bytes())?;
+                let dest = self.src.join(path);
+                fs::create_dir_all(dest.parent().context("Falta directorio de trabajo")?)?;
+                fs::write(dest, text.as_bytes())?;
             }
         }
         Ok(())
@@ -271,7 +361,7 @@ impl Lab {
 }
 
 pub(super) fn available(tool: &str) -> bool {
-    PATH.split(':').any(|p| {
+    tool_path().split(':').any(|p| {
         let file = Path::new(p).join(tool);
         if !file.is_file() {
             return false;
@@ -287,6 +377,20 @@ pub(super) fn available(tool: &str) -> bool {
             true
         }
     })
+}
+fn cargo_bin() -> Option<PathBuf> {
+    let home = env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))?;
+    let bin = home.join("bin").canonicalize().ok()?;
+    (bin.is_absolute()
+        && bin.ends_with("bin")
+        && !bin.to_str()?.contains(':')
+        && bin.join("cargo").is_file())
+    .then_some(bin)
+}
+fn tool_path() -> String {
+    cargo_bin().map_or_else(|| PATH.into(), |bin| format!("{PATH}:{}", bin.display()))
 }
 const PATH: &str = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
 #[test]

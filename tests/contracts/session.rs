@@ -180,6 +180,7 @@ fn real_patch_requires_two_distinct_permissions() -> anyhow::Result<()> {
     let after = Sources::from([("src/a.rs".into(), "// after\n".into())]);
     patch::materialize(&repo, &before)?;
     let receipt = Receipt {
+        scope: vec![],
         task: "edit".into(),
         base: patch::base_digest(&repo, &before)?,
         result: Proposal {
@@ -254,6 +255,7 @@ fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> an
         let mut new = old.clone();
         new.insert(file.into(), text.into());
         let receipt = Receipt {
+            scope: vec![],
             task: key.into(),
             base: patch::base_digest(&repo, &old)?,
             result: Proposal {

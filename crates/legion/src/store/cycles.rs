@@ -752,6 +752,7 @@ mod tests {
         ]);
         patch::materialize(root, &old)?;
         let receipt = Receipt {
+            scope: vec![],
             task: "two".into(),
             base: patch::base_digest(root, &old)?,
             result: Proposal {
@@ -897,6 +898,7 @@ mod tests {
             worker: "codex".into(),
             edges: vec![],
             receipt: Receipt {
+                scope: vec![],
                 base: "base".into(),
                 task: "test".into(),
                 result: Proposal {
@@ -942,6 +944,7 @@ mod tests {
             worker: "codex".into(),
             edges: vec![],
             receipt: Receipt {
+                scope: vec![],
                 task: "test".into(),
                 base: "base".into(),
                 result: Proposal {

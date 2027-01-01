@@ -84,6 +84,7 @@ extension Bridge {
           Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
           Se compartirán la tarea, el código seleccionado y los cambios necesarios para la revisión.
 
+          Alcance autorizado · test: editar prueba · + crear archivo
           \(files.joined(separator:"\n"))
 
           \(task)

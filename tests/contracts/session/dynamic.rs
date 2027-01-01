@@ -292,6 +292,12 @@ fn run_to_rejection(h: &Host, c: &mut Client, p: &Value, q: &Value) {
     .unwrap();
     let source = "pub fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 2); }\n";
     fs::write(root.join("src/lib.rs"), source).unwrap();
+    fs::create_dir(root.join("tests")).unwrap();
+    fs::write(
+        root.join("tests/value.rs"),
+        "#[test] fn old() { assert_eq!(reloj_legion::value(), 2); }",
+    )
+    .unwrap();
     install(
         h.dir.path(),
         "opencode",
@@ -309,7 +315,9 @@ print(json.dumps(dict(type='text',part=dict(text=json.dumps(data)))))
 import sys,json,pathlib
 sys.stdin.read()
 p=pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1])
-p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
+p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }'),
+ dict(file='tests/value.rs',before='fn old()',after='fn value()'),
+ dict(file='tests/extra.rs',before='',after='#[test] fn extra() { assert_eq!(reloj_legion::value(), 2); }')]))
 "#,
     );
     let mode = json!({"mode":"team","team":{"coordinator":"opencode","workers":["codex"],"role":"coordinate_only"}});
@@ -322,7 +330,7 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     ))["thread"]
         .clone();
     assert!(origin.is_string());
-    let run = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"run","job":{"thread":origin,"key":"dynamic","task":"Corrige el valor","files":["src/lib.rs"],"context":[],"attempts":1,"coordinator_model":"opencode/test-free","worker_model":"gpt-6-luna"}}});
+    let run = |project: &Value| json!({"op":"cycle","project":project,"operation":{"action":"run","job":{"thread":origin,"key":"dynamic","task":"Corrige el valor","files":["src/lib.rs","test:tests/value.rs","+tests/extra.rs"],"context":[],"attempts":1,"coordinator_model":"opencode/test-free","worker_model":"gpt-6-luna"}}});
     denied(c, run(p));
     authorize(c, p, "run");
     denied(c, run(q));
@@ -382,6 +390,12 @@ p.write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 2 }')]))
     assert_eq!(c.call(archive)["type"], "saved");
     assert_eq!(goals::fresh(h, p, goal)["view"]["actions"], json!([]));
     assert_eq!(fs::read_to_string(root.join("src/lib.rs")).unwrap(), source);
+    assert!(!root.join("tests/extra.rs").exists());
+    assert!(
+        fs::read_to_string(root.join("tests/value.rs"))
+            .unwrap()
+            .contains("fn old()")
+    );
 }
 
 #[test]

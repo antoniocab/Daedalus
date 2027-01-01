@@ -7,12 +7,13 @@ app="$dir/Test.app"
 cp -R "${DAEDALUS_APP:-target/Daedalus.app}" "$app"
 swiftc -D GOAL_FIXTURE -module-cache-path "$PWD/target/swift-cache" apps/macos/Shared/Session.swift apps/macos/Daedalus/*.swift -o "$app/Contents/MacOS/Daedalus"
 codesign --force --sign - "$app"
-mkdir -p "$dir/A/src" "$dir/bin"
+mkdir -p "$dir/A/src" "$dir/A/tests" "$dir/bin"
 cp piloto/ciclo/Cargo.toml piloto/ciclo/Cargo.lock "$dir/A/"
 cat > "$dir/A/src/lib.rs" <<'RS'
 pub fn value() -> u8 { 1 }
 #[test] fn check() { assert_eq!(value(), 3); }
 RS
+printf '%s\n' '#[test] fn old() { assert_eq!(reloj_legion::value(), 3); }' > "$dir/A/tests/value.rs"
 cat > "$dir/bin/opencode" <<'PY'
 #!/usr/bin/python3
 import sys,pathlib,json
@@ -34,14 +35,14 @@ if exe.name=='opencode':
   sys.exit(0)
  if 'Planifica sin herramientas' in msg:
   assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#low',sys.argv
-  reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
+  reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs','tests/value.rs','tests/extra.rs'],after=[],slot=0)])
  else:
   assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#high',sys.argv
   reply=dict(approved=True,review='verified')
  print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
 else:
  assert 'model_reasoning_effort="medium"' in sys.argv,sys.argv
- pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]))
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }'),dict(file='tests/value.rs',before='fn old()',after='fn value()'),dict(file='tests/extra.rs',before='',after='#[test] fn extra() { assert_eq!(reloj_legion::value(), 3); }')]))
 PY
 cp "$dir/bin/opencode" "$dir/bin/codex"
 cat > "$dir/bin/claude" <<'SH'
@@ -64,6 +65,8 @@ cat "$dir/review.log"
 for action in show approve apply; do
     grep -q "revisión nativa · $action" "$dir/review.log"
 done
+grep -q 'fn value()' "$dir/A/tests/value.rs"
+grep -q 'fn extra()' "$dir/A/tests/extra.rs"
 cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
 sleep 2
 touch -t 202501010000 "$LEGION_CLAUDE_USAGE_FILE"

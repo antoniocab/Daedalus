@@ -514,7 +514,8 @@ void (async () => {
         $(".goals [name=model]").value !== "gpt-6-luna"
       )
         throw Error("equipo del objetivo");
-      $(".goals [name=files]").value = "src/lib.rs";
+      $(".goals [name=files]").value =
+        "src/lib.rs\ntest:tests/value.rs\n+tests/extra.rs";
       $(".goals button[type=submit]").click();
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";

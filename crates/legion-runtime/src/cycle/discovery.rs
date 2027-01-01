@@ -85,6 +85,59 @@ fn commands(lines: &[&str]) -> Vec<Vec<String>> {
     lines.iter().map(|l| argv(l)).collect()
 }
 
+/// A non-SwiftPM app declares source groups, never shell commands.
+/// Every Swift file must be covered by at least one group.
+fn swift_commands(dir: &str, base: &Sources) -> Result<Vec<Vec<String>>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Layout {
+        targets: Vec<Vec<String>>,
+        tests: Vec<String>,
+    }
+    let layout: Layout = serde_json::from_str(&base[&join(dir, "legion-swift.json")])?;
+    ensure!(
+        !layout.tests.is_empty() && layout.targets.len() < 16,
+        "Faltan pruebas Swift o hay demasiados destinos"
+    );
+    let mut remaining: BTreeSet<_> = base
+        .keys()
+        .filter(|k| contains(dir, k) && k.ends_with(".swift"))
+        .map(|k| k.strip_prefix(&format!("{dir}/")).unwrap_or(k).to_string())
+        .collect();
+    let paths = remaining.clone();
+    let mut cmds = Vec::new();
+    for (group, check) in layout
+        .targets
+        .iter()
+        .map(|g| (g, false))
+        .chain(std::iter::once((&layout.tests, true)))
+    {
+        let mut cmd = argv(if check {
+            "swiftc -parse-as-library"
+        } else {
+            "swiftc -typecheck"
+        });
+        for entry in group {
+            let mut found = false;
+            for file in &paths {
+                if file == entry || file.strip_prefix(entry).is_some_and(|s| s.starts_with('/')) {
+                    cmd.push(format!("./{file}"));
+                    remaining.remove(file);
+                    found = true;
+                }
+            }
+            ensure!(found, "Grupo Swift vacío · {entry}");
+        }
+        ensure!(cmd.len() > 2, "Destino Swift vacío");
+        cmds.push(cmd);
+    }
+    ensure!(
+        remaining.is_empty(),
+        "Archivos fuera de los destinos Swift · {remaining:?}"
+    );
+    Ok(cmds)
+}
+
 fn automatic(c: &mut Component, base: &Sources) -> Result<()> {
     let dir = &c.dir;
     let has = |file: &str| base.contains_key(&join(dir, file));
@@ -122,6 +175,13 @@ fn automatic(c: &mut Component, base: &Sources) -> Result<()> {
                 .context("package.json inválido")?;
             let script = json.pointer("/scripts/test").and_then(|v| v.as_str());
             let mut cmds = Vec::new();
+            let typescript = has("tsconfig.json") && json["scripts"]["check"] == "tsc --noEmit";
+            if typescript {
+                if !has("package-lock.json") {
+                    c.problems.push("Falta package-lock.json".into());
+                }
+                cmds.push(argv("node node_modules/typescript/bin/tsc --noEmit"));
+            }
             for name in ["build", "lint"] {
                 if json["scripts"][name].is_string() {
                     cmds.push(argv(&format!("npm --offline --ignore-scripts run {name}")));
@@ -134,6 +194,7 @@ fn automatic(c: &mut Component, base: &Sources) -> Result<()> {
             });
             cmds
         }
+        "swift" if has("legion-swift.json") => swift_commands(dir, base)?,
         "go" => commands(&["go test -count=1 -v ./...", "go vet ./..."]),
         _ => {
             c.problems
@@ -148,7 +209,7 @@ pub fn plan(
     base: &Sources,
     paths: &[String],
     opt: &Options,
-    brain: Option<&OpenCode>,
+    session: Option<(&Path, Option<&OpenCode>)>,
 ) -> Result<Plan> {
     ensure!(
         opt.verification == Method::Assisted || opt.advisor.is_none(),
@@ -197,7 +258,11 @@ pub fn plan(
         ensure!(base.contains_key(path), "Archivo desconocido · {path}");
         let c = components
             .values()
-            .filter(|c| language(path) == Some(c.kind.as_str()) && contains(&c.dir, path))
+            .filter(|c| {
+                (language(path) == Some(c.kind.as_str())
+                    || kind(path.rsplit('/').next().unwrap()) == Some(c.kind.as_str()))
+                    && contains(&c.dir, path)
+            })
             .max_by_key(|c| if c.dir == "." { 0 } else { c.dir.len() })
             .with_context(|| format!("Sin componente para {path}"))?;
         selected.insert(c.id.clone());
@@ -252,32 +317,35 @@ pub fn plan(
                     && tool
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-                    && matches!(
-                        tool.as_str(),
-                        "cargo"
-                            | "rustfmt"
-                            | "python3"
-                            | "pytest"
-                            | "node"
-                            | "npm"
-                            | "go"
-                            | "pnpm"
-                            | "yarn"
-                            | "bun"
-                            | "deno"
-                            | "mvn"
-                            | "gradle"
-                            | "dotnet"
-                            | "make"
-                            | "cmake"
-                            | "ctest"
-                            | "swift"
-                            | "ruff"
-                            | "uv"
-                            | "vitest"
-                            | "jest"
-                            | "tsc"
-                    ),
+                    && ((tool == "swiftc"
+                        && c.kind == "swift"
+                        && opt.verification != Method::Manual)
+                        || matches!(
+                            tool.as_str(),
+                            "cargo"
+                                | "rustfmt"
+                                | "python3"
+                                | "pytest"
+                                | "node"
+                                | "npm"
+                                | "go"
+                                | "pnpm"
+                                | "yarn"
+                                | "bun"
+                                | "deno"
+                                | "mvn"
+                                | "gradle"
+                                | "dotnet"
+                                | "make"
+                                | "cmake"
+                                | "ctest"
+                                | "swift"
+                                | "ruff"
+                                | "uv"
+                                | "vitest"
+                                | "jest"
+                                | "tsc"
+                        )),
                 "Comando no permitido"
             );
             if !super::check::available(tool) {
@@ -286,6 +354,9 @@ pub fn plan(
         }
     }
     if opt.verification == Method::Assisted && plan.iter().all(|c| c.problems.is_empty()) {
+        // An assisted plan spends quota even before the first worker runs.
+        let (root, brain) = session.context("Falta la raíz del proyecto")?;
+        Lab::for_plan(base, root, &plan)?.preflight(&plan)?;
         let own = opt
             .advisor
             .as_deref()
@@ -393,10 +464,15 @@ pub fn inspect(
     execute: bool,
 ) -> Result<(Plan, Option<Result<String>>)> {
     let base = files::snapshot(root)?;
-    let plan = plan(&base, files, &Options::try_from(options)?, None)?;
+    let plan = plan(
+        &base,
+        files,
+        &Options::try_from(options)?,
+        Some((root, None)),
+    )?;
     let result = execute.then(|| {
         ready(&plan)?;
-        let lab = Lab::new(&base)?;
+        let lab = Lab::for_plan(&base, root, &plan)?;
         lab.preflight(&plan)?;
         lab.verify(&plan)
     });
@@ -536,6 +612,41 @@ mod tests {
                 "node --test --test-reporter=tap"
             ])
         );
+    }
+    #[test]
+    fn swift_layout_requires_complete_coverage() {
+        let mut base = Sources::from([
+            (
+                "app/legion-swift.json".into(),
+                r#"{"targets":[["App"]],"tests":["Tests"]}"#.into(),
+            ),
+            ("app/App/main.swift".into(), String::new()),
+            ("app/Tests/Check.swift".into(), String::new()),
+        ]);
+        assert_eq!(
+            swift_commands("app", &base).unwrap(),
+            commands(&[
+                "swiftc -typecheck ./App/main.swift",
+                "swiftc -parse-as-library ./Tests/Check.swift",
+            ])
+        );
+        base.insert("app/uncovered.swift".into(), String::new());
+        assert!(swift_commands("app", &base).is_err());
+    }
+    #[test]
+    fn typescript_needs_a_lock_and_real_test_evidence() {
+        let base = Sources::from([
+            (
+                "package.json".into(),
+                r#"{"scripts":{"check":"tsc --noEmit"}}"#.into(),
+            ),
+            ("tsconfig.json".into(), "{}".into()),
+            ("src/app.ts".into(), String::new()),
+        ]);
+        let steps = plan(&base, &[], &Options::default(), None).unwrap();
+        assert!(steps[0].problems.iter().any(|s| s.contains("package-lock")));
+        assert!(matches!(steps[0].checks[0], Check::Auxiliary));
+        assert!(ready(&steps).is_err());
     }
     #[test]
     fn protects_tests_and_manifests() {

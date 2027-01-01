@@ -4,6 +4,7 @@
 #[serde(rename_all = "snake_case")]
 pub(super) enum Check {
     CargoTest,
+    SwiftTest,
     Unittest,
     Pytest,
     GoTest,
@@ -16,6 +17,14 @@ impl Check {
         let args: Vec<_> = cmd[1..].iter().map(String::as_str).collect();
         let args = args.as_slice();
         match (kind, cmd[0].as_str()) {
+            ("swift", "swiftc") if args.first() == Some(&"-parse-as-library") => Self::SwiftTest,
+            ("swift", "swiftc") | ("node", "node")
+                if cmd.get(1).is_some_and(|a| {
+                    a == "-typecheck" || a == "node_modules/typescript/bin/tsc"
+                }) =>
+            {
+                Self::Auxiliary
+            }
             ("rust", "cargo") => {
                 let subcommand = args.iter().find(|arg| !arg.starts_with(['-', '+']));
                 match subcommand.copied() {
@@ -69,6 +78,7 @@ impl Check {
 
     pub(super) fn count(self, out: &str) -> Option<usize> {
         Some(match self {
+            Self::SwiftTest => out.lines().filter(|s| *s == "LEGION_TEST_OK").count(),
             Self::CargoTest => out
                 .lines()
                 .filter_map(|s| {

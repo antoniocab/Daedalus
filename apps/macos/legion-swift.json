@@ -1,0 +1,8 @@
+{
+  "targets": [
+    ["Shared", "Daedalus"],
+    ["Shared", "Diagnostic"],
+    ["Clock", "Daedalus/ClockProfile.swift"]
+  ],
+  "tests": ["Tests", "Daedalus/ClockProfile.swift"]
+}

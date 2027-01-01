@@ -1,3 +1,4 @@
+import { goalFiles } from "./goalFiles";
 import { useEffect, useState } from "react";
 import { Client, reason } from "./platform";
 import "./goals.css";
@@ -251,14 +252,7 @@ export function Goals({
                   reviewModel: review.entry.model,
                   reviewEffort: review.effort,
                   task: task.trim(),
-                  files: Array.from(
-                    new Set(
-                      String(fields.files)
-                        .split("\n")
-                        .map((p) => p.trim())
-                        .filter(Boolean),
-                    ),
-                  ),
+                  files: goalFiles(String(fields.files)),
                   budget: Number(fields.budget),
                   quota,
                   important: fields.important === "on",
@@ -277,7 +271,19 @@ export function Goals({
                 </label>
                 <label>
                   Archivos editables · una ruta relativa por línea
-                  <textarea required name="files" placeholder="src/lib.rs" />
+                  <textarea
+                    required
+                    name="files"
+                    placeholder={
+                      "src/lib.rs\ntest:tests/example.rs\n+src/new.rs"
+                    }
+                  />
+                  <small>
+                    Usa test: para editar una prueba y + para crear un archivo
+                    en una carpeta existente. Swift requiere legion-swift.json y
+                    TypeScript requiere dependencias instaladas con npm ci.
+                    Revisa las diferencias antes de aplicar.
+                  </small>
                 </label>
                 {valid && lead && worker && review ? (
                   <>
