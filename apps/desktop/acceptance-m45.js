@@ -104,6 +104,21 @@ void (async () => {
         () => active(".clockCard")?.textContent.includes(warning),
         warning,
       );
+      if (window.testPhase === "restart") {
+        if (
+          active(".row.user")?.textContent !== "Turno largo" ||
+          active(".answer")?.textContent !== "ñ".repeat(520)
+        )
+          throw Error("Turno incompleto tras reinicio");
+        const remove = () =>
+          Array.from(active(".bottom").querySelectorAll("button")).find(
+            (b) => b.textContent === "Quitar adjuntos",
+          );
+        (await wait(remove, "adjunto del borrador")).click();
+        await wait(() => !remove(), "retirar adjuntos");
+        if ((await chat()).value !== "Borrador CLI")
+          throw Error("Se perdió el texto al retirar adjuntos");
+      }
       const marker = "Chat disponible " + window.testPhase;
       await send(marker);
       await wait(

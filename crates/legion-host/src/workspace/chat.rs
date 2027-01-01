@@ -109,6 +109,7 @@ impl Workspace {
         use ChatOp::*;
         let (op, external, history, preview, context) = match op {
             SendProvider {
+                draft_revision,
                 thread,
                 key,
                 target,
@@ -117,7 +118,12 @@ impl Workspace {
                 preview,
                 context,
             } => (
-                SendLocal { thread, key, text },
+                SendLocal {
+                    thread,
+                    key,
+                    text,
+                    draft_revision,
+                },
                 Some(target),
                 history,
                 preview,
@@ -165,6 +171,8 @@ impl Workspace {
         match op {
             Info { .. } => {
                 return Ok(Reply::ThreadInfo {
+                    replay_after: store.chat_replay_after(thread, last_seq)?,
+                    active_request: store.active_request(thread)?,
                     cycle_goal: store.thread_cycle(thread)?,
                     project,
                     thread,
@@ -231,7 +239,12 @@ impl Workspace {
                     });
                 }
             }
-            SendLocal { key, text, .. } => {
+            SendLocal {
+                key,
+                text,
+                draft_revision,
+                ..
+            } => {
                 ensure!(!key.is_nil(), E::InvalidRequest);
                 let label = match &external {
                     Some(t) => t.label()?,
@@ -301,6 +314,10 @@ impl Workspace {
                     });
                 }
                 ensure!(!store.responding(thread)?, E::InvalidTransition);
+                ensure!(
+                    draft_revision.is_none_or(|rev| rev == draft.revision),
+                    E::DraftConflict
+                );
                 let message = text
                     .map(|text| legion::chat::Draft {
                         text,
@@ -406,7 +423,7 @@ impl Workspace {
                 };
                 ensure!(serde_json::to_vec(&user)?.len() <= 12288, E::InvalidRequest);
                 let permit = self.workers.worker(project)?;
-                store.chat_append(thread, &user)?;
+                store.chat_append_from_draft(thread, &user, draft_revision)?;
                 let running = Running(self.chat_workers.clone(), (project, thread, key));
                 self.chat_workers
                     .lock()

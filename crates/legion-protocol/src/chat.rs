@@ -51,6 +51,8 @@ pub enum ChatOp {
         attachments: Vec<String>,
     },
     SendProvider {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft_revision: Option<Uuid>,
         thread: Uuid,
         key: Uuid,
         target: Target,
@@ -62,6 +64,8 @@ pub enum ChatOp {
         context: Option<TurnContext>,
     },
     SendLocal {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft_revision: Option<Uuid>,
         thread: Uuid,
         key: Uuid,
         text: Option<String>,

@@ -44,6 +44,8 @@ type Info = {
   text: string;
   attachments: string[];
   last_seq: number;
+  replay_after?: number;
+  active_request?: string;
 };
 type Row = { who: string; text: string; request?: string; complete?: boolean };
 type Page = { type: string; seq: number; body: Body; thread: string };
@@ -160,6 +162,26 @@ export function Chat({
     chain.current = task.catch(() => {});
     return task;
   }
+  async function removeAttachments() {
+    setBusy(true);
+    try {
+      await save();
+      const d = draft.current;
+      const result = await op<{ revision: string }>("draft", {
+        revision: d.revision,
+        text: d.value,
+        attachments: [],
+      });
+      d.revision = result.revision;
+      d.attachments = [];
+      setPaths("");
+      report("");
+    } catch (e) {
+      report(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     savers.set(project.project, save);
     return () => {
@@ -189,13 +211,19 @@ export function Chat({
       resetHistory();
       highlight(0);
       setText(info.text);
-      cursor.current = Math.max(0, info.last_seq - 500);
+      cursor.current = info.replay_after ?? 0;
+      setKey(info.active_request ?? "");
       render(
         cursor.current
-          ? [{ who: "system", text: "Mostrando los últimos 500 eventos." }]
+          ? [{ who: "system", text: "Mostrando los turnos recientes." }]
           : [],
       );
-      await read(() => live);
+      while (live && cursor.current < info.last_seq) {
+        const before = cursor.current;
+        await read(() => live, info.last_seq);
+        if (live && before === cursor.current)
+          throw Error("Historial incompleto");
+      }
       if (live) setReady(true);
     }
     load().catch((e) => report(reason(e)));
@@ -203,7 +231,7 @@ export function Chat({
       live = false;
     };
   }, [version]);
-  async function read(live: () => boolean) {
+  async function read(live: () => boolean, snapshot?: number) {
     let active: string | undefined;
     const events: Body[] = [];
     do {
@@ -214,7 +242,7 @@ export function Chat({
         throw Error("Secuencia de chat incorrecta");
       cursor.current = r.seq;
       events.push(r.body);
-    } while (events.length < 512);
+    } while (events.length < 128 && cursor.current !== snapshot);
     if (!events.length) return;
     for (const body of events) {
       const turn = pending.current;
@@ -253,7 +281,7 @@ export function Chat({
       )
         active = "";
     }
-    if (active !== undefined) setKey(active);
+    if (active !== undefined && snapshot === undefined) setKey(active);
     render((old) => {
       let next = old.slice();
       for (const b of events) {
@@ -297,8 +325,13 @@ export function Chat({
       timer = 0;
     async function tick() {
       try {
+        const before = cursor.current;
         await read(() => live);
-        if (live) timer = window.setTimeout(tick, 220);
+        if (live)
+          timer = window.setTimeout(
+            tick,
+            cursor.current - before === 128 ? 0 : 220,
+          );
       } catch (e) {
         if (live) report(reason(e));
       }
@@ -520,11 +553,15 @@ export function Chat({
     !ready ||
     !text.trim() ||
     (!slash && !picker.valid) ||
-    (draft.current.attachments.length > 0 &&
-      (!external ||
-        slash ||
-        draft.current.attachments.some((p) => !attachments.includes(p)))) ||
-    attachments.length > 8;
+    (!slash &&
+      (attachments.length > 8 ||
+        (draft.current.attachments.length > 0 &&
+          (!external ||
+            draft.current.attachments.some(
+              (p) => !attachments.includes(p),
+            ))))) ||
+    (text.trim().startsWith("/computer ") &&
+      draft.current.attachments.length > 0);
   async function submit() {
     if (blocked || (key && text.trim() !== "/stop")) return;
     setBusy(true);
@@ -554,6 +591,7 @@ export function Chat({
       const result = await op<{ cancelled?: boolean }>(
         external ? "send_provider" : "send_local",
         {
+          draft_revision: draft.current.revision,
           text: agentClock ? text.trim() : text,
           key: request,
           ...(external
@@ -688,6 +726,9 @@ export function Chat({
         {draft.current.attachments.length > 0 && (
           <small>
             Adjuntos del borrador · {draft.current.attachments.join(", ")}
+            <button disabled={busy || !ready} onClick={removeAttachments}>
+              Quitar adjuntos
+            </button>
             {external && (
               <button
                 disabled={busy || !!key}

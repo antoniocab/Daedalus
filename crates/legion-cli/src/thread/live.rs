@@ -158,6 +158,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
                     },
                 );
                 Op::SendProvider {
+                    draft_revision: None,
                     context,
                     preview: job.preview,
                     thread: id,
@@ -169,6 +170,7 @@ pub(crate) fn run(mut client: Live, root: &Path, cmd: Cmd) -> Result<()> {
             } else {
                 ensure!(!job.history, "Cabra no usa historial");
                 Op::SendLocal {
+                    draft_revision: None,
                     thread: id,
                     key,
                     text: job.text,

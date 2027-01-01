@@ -211,6 +211,12 @@ cargo test --locked -p legion-host --test contracts -- --include-ignored
 
 El UUID inicial es cero en un hilo nuevo o un borrador antiguo sin revisión. Una petición IPC que omite la revisión solo puede guardar en ese estado y recibe la respuesta anterior `saved`. Actualiza juntos el host y los clientes que escriban borradores. Cada guardado cambia el UUID, incluso si se repite el contenido. Cuando el texto y los adjuntos enviados coinciden con el borrador, Legion lo vacía y cambia la revisión en la misma transacción del mensaje. La exportación portable conserva el contenido y al importarlo se asigna una revisión nueva.
 
+### M4.5.2 · Recuperar un turno largo
+
+En `thread_info`, usa `active_request` para detener el turno en curso y lee desde `replay_after` hasta `last_seq` antes de seguir los eventos nuevos. El cursor parte de los últimos 500 eventos y retrocede hasta el inicio del turno si es necesario. El escritorio lee en lotes de 128. El historial para un proveedor se calcula aparte, con hasta 64 KiB de contenido reciente inspeccionado y 16 KiB de contexto serializado. Solo se comparten intercambios completos y se respetan los límites de limpieza y compactación.
+
+La app adjunta `draft_revision` a `send_local` y `send_provider`, incluida la vista previa. Una revisión obsoleta devuelve `draft_conflict` antes de lanzar el proveedor. Al aceptar el envío, se vacía esa revisión si coincide el texto y se incluyen todos los adjuntos guardados, aunque se hayan añadido más en la revisión del contexto. Sin este campo opcional sigue exigiéndose coincidencia exacta para vaciar el borrador. El campo no forma parte del mensaje exportado.
+
 ### Interpretar el final de una respuesta
 
 | Evento | Qué muestra el cliente |

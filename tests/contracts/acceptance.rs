@@ -291,8 +291,12 @@ fn long_thread_pages_cross_restart_without_splitting_context() {
             .unwrap();
     }
     store.chat_append(t, &Body::Completed).unwrap();
-    // The first user event is outside the 512-row window. No orphaned assistant reply.
-    assert!(store.chat_history(t).unwrap().is_empty());
+    // Fragment count must never split or discard an otherwise small exchange.
+    let mut expected = vec![
+        ("user".to_owned(), "0".to_owned()),
+        ("assistant".to_owned(), "x".repeat(512)),
+    ];
+    assert_eq!(store.chat_history(t).unwrap(), expected);
     for n in 1..=4 {
         store.chat_append(t, &begin(n)).unwrap();
         store
@@ -305,7 +309,11 @@ fn long_thread_pages_cross_restart_without_splitting_context() {
             .unwrap();
         store.chat_append(t, &Body::Completed).unwrap();
     }
-    assert_eq!(store.chat_history(t).unwrap().len(), 8);
+    for n in 1..=4 {
+        expected.push(("user".to_owned(), n.to_string()));
+        expected.push(("assistant".to_owned(), format!("A{n}")));
+    }
+    assert_eq!(store.chat_history(t).unwrap(), expected);
     drop(store);
     let (child, ticket) = launch(root);
     let mut h = Host { dir, child, ticket };

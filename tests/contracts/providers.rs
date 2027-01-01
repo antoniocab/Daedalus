@@ -27,6 +27,12 @@ if prompt['message']=='stalled':
  sys.exit(1)
 with (exe.parent/'calls').open('a') as f:print(json.dumps(prompt),file=f)
 assert not (pathlib.Path.cwd()/'secret.md').exists()
+if name=='claude' and prompt['message'] in ('long stop','long finish'):
+ for i in range(520):
+  emit(type='stream_event',event={'delta':{'type':'text_delta','text':'x'}})
+ if prompt['message']=='long stop': time.sleep(20)
+ emit(type='result',subtype='success',is_error=False,result='x'*520)
+ sys.exit(0)
 if prompt['message']=='block':
  for _ in range(500):
   if (exe.parent/'release').exists():break
@@ -862,6 +868,9 @@ fn attachment_confirmation_needs_a_ticket_and_replays_only_identical_inputs() {
         "text":"hello","key":Uuid::new_v4(),"thread":thread,"history":false,"preview":true,
         "context":{"attachments":["file.txt"],"files":[{"path":"file.txt","text":"confirmed"}]}
     }});
+    let draft=c.call(streaming::chat(&project,json!({"action":"draft","thread":thread,"revision":Uuid::nil(),"text":"hello","attachments":[]})));
+    assert!(draft["revision"].is_string(), "{draft}");
+    request["operation"]["draft_revision"] = draft["revision"].clone();
     let preview = c.call(request.clone());
     assert_eq!(preview["type"], "chat_preview");
     request["operation"]["preview"] = json!(false);
@@ -876,6 +885,12 @@ fn attachment_confirmation_needs_a_ticket_and_replays_only_identical_inputs() {
     );
     let ack = c.call(request.clone());
     assert_eq!(ack["duplicate"], false, "{ack}");
+    let info = c.call(streaming::chat(
+        &project,
+        json!({"action":"info","thread":thread}),
+    ));
+    assert_eq!(info["text"], "");
+    assert_ne!(info["draft_revision"], draft["revision"]);
     assert_eq!(c.call(request.clone())["code"], "permission_denied");
     assert_eq!(
         session(Some(&tickets[2])).call(request.clone())["duplicate"],
@@ -1369,5 +1384,65 @@ fn selected_turns_need_consent_and_exclude_unselected_messages() {
     assert_eq!(
         serde_json::from_str::<Value>(&actual).unwrap(),
         serde_json::from_str::<Value>(prompt.lines().last().unwrap()).unwrap()
+    );
+}
+
+#[test]
+#[ignore = "Unix socket and simulated Claude CLI"]
+fn long_stream_reconnect_stop_and_select_completed_turn() {
+    use streaming::chat;
+    let (h, tickets) = fixture(2);
+    let connect = |ticket: Option<&String>| {
+        let mut c = h.raw();
+        c.call(json!({"op":"negotiate","proof":ticket,"requested":{"engine":["workspace","chat","external_chat"]}}));
+        c
+    };
+    let mut c = connect(None);
+    let p = c.call(json!({"op":"project_open","root":h.dir.path()}))["project"].clone();
+    let t = c.call(chat(&p, json!({"action":"create","title":"long"})))["thread"].clone();
+    let target = json!({"provider":"claude","model":"sonnet","effort":"low"});
+    let info = || chat(&p, json!({"action":"info","thread":t}));
+    for (i, text) in ["long stop", "long finish"].into_iter().enumerate() {
+        let key = Uuid::new_v4();
+        let ack=connect(Some(&tickets[i])).call(chat(&p,json!({"action":"send_provider","target":target,"thread":t,"key":key,"history":false,"text":text})));
+        assert_eq!(ack["type"], "chat_accepted", "{ack}");
+        let start = ack["seq"].as_i64().unwrap();
+        let mut new_client = connect(None);
+        let deadline = std::time::Instant::now() + Duration::from_secs(12);
+        let snapshot = loop {
+            let frame = new_client.call(info());
+            if frame["last_seq"].as_i64().unwrap() >= start + 520 + i as i64 {
+                break frame;
+            }
+            assert!(std::time::Instant::now() < deadline, "{frame}");
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        assert_eq!(snapshot["replay_after"], start - 1, "{snapshot}");
+        let first = new_client.call(chat(
+            &p,
+            json!({"action":"event","thread":t,"after":snapshot["replay_after"]}),
+        ));
+        assert_eq!(first["body"]["request"], json!(key));
+        if i == 0 {
+            assert_eq!(snapshot["active_request"], json!(key));
+            let stop = new_client.call(chat(&p, json!({"action":"cancel","thread":t,"key":key})));
+            assert_ne!(stop["type"], "error", "{stop}");
+            assert!(new_client.call(info())["active_request"].is_null());
+        } else {
+            assert!(snapshot["active_request"].is_null());
+            let preview=new_client.call(chat(&p,json!({"action":"send_provider","thread":t,"target":target,"key":Uuid::new_v4(),"text":"next","preview":true,"history":false,"context":{"selected":[key]}})));
+            let prompt = preview["prompt"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{preview}"));
+            assert!(prompt.contains("long finish") && prompt.contains(&"x".repeat(520)));
+            assert!(!prompt.contains("long stop"));
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(h.dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
     );
 }

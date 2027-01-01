@@ -444,6 +444,19 @@ impl Store {
         tx.commit()?;
         Ok(recovered)
     }
+    /// Target the latest 500 events, extending back to include the first turn's user.
+    pub fn chat_replay_after(&self, id: Uuid, last: i64) -> Result<i64> {
+        self.cycle_root()?;
+        if last <= 500 {
+            return Ok(0);
+        }
+        Ok(self.db.query_row(
+            "SELECT COALESCE(MAX(seq)-1,0) FROM chat_events WHERE project=? AND session=?
+             AND seq<=? AND json_extract(body,'$.kind') IN ('user','clear','compact')",
+            params![self.project, id.to_string(), last - 499],
+            |r| r.get(0),
+        )?)
+    }
     pub fn active_request(&self, id: Uuid) -> Result<Option<Uuid>> {
         if !self.responding(id)? {
             return Ok(None);
@@ -468,59 +481,62 @@ impl Store {
     /// Keep the same bounded context window and clear/compact boundaries as full history.
     pub fn history_window(&self, id: Uuid, selected: &[Uuid]) -> Result<Vec<(String, String)>> {
         self.cycle_root()?;
-        let mut query=self.db.prepare("SELECT seq,created,body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC LIMIT 512")?;
+        // Scan backwards by content, not by serialized frame count. Only a
+        // completed turn contributes text. Never send a partial answer.
+        let mut query = self.db.prepare(
+            "SELECT body FROM chat_events WHERE project=? AND session=? ORDER BY seq DESC",
+        )?;
         let mut rows = query.query(params![self.project, id.to_string()])?;
-        let mut events = vec![];
-        let mut bytes = 0;
+        let mut history = Vec::new();
+        let mut fragments = Vec::new();
+        let mut completed = false;
+        let mut remaining = 65536usize;
+        let mut found = 0;
         while let Some(row) = rows.next()? {
-            let raw: String = row.get(2)?;
-            bytes += raw.len();
-            if bytes > 65536 {
+            let body: Body = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+            let cost = match &body {
+                Body::Delta { text } => text.len(),
+                Body::User { message, .. } => message.text.len(),
+                Body::Compact { summary } => summary.len(),
+                _ => 1,
+            };
+            let Some(left) = remaining.checked_sub(cost.max(1)) else {
                 break;
-            }
-            let body: Body = serde_json::from_str(&raw)?;
-            let boundary = matches!(body, Body::Clear | Body::Compact { .. });
-            events.push(Entry {
-                seq: row.get(0)?,
-                created: row.get(1)?,
-                body,
-            });
-            if boundary {
-                break;
-            }
-        }
-        events.reverse();
-        let start = events
-            .iter()
-            .position(|e| matches!(e.body, Body::User { .. } | Body::Compact { .. }))
-            .unwrap_or(events.len());
-        events.drain(..start);
-        if !selected.is_empty() {
-            let mut keep = false;
-            let mut completed = std::collections::HashSet::new();
-            let mut request_id = None;
-            events.retain(|e| {
-                match &e.body {
-                    Body::User { request, .. } => {
-                        keep = selected.contains(request);
-                        request_id = Some(*request);
+            };
+            remaining = left;
+            match body {
+                Body::Clear => break,
+                Body::Compact { summary } => {
+                    if selected.is_empty() {
+                        history.push(("summary".into(), summary));
                     }
-                    Body::Completed if keep => {
-                        completed.extend(request_id.take());
-                    }
-                    _ => {}
+                    break;
                 }
-                keep
-            });
-            ensure!(completed.len() == selected.len(), "invalid turn selection");
+                Body::Completed => completed = true,
+                Body::Delta { text } if completed => fragments.push(text),
+                Body::User {
+                    request, message, ..
+                } => {
+                    if completed && (selected.is_empty() || selected.contains(&request)) {
+                        fragments.reverse();
+                        history.push(("assistant".into(), fragments.concat()));
+                        history.push(("user".into(), message.text));
+                        found += 1;
+                        if found == selected.len() {
+                            break;
+                        }
+                    }
+                    completed = false;
+                    fragments.clear();
+                }
+                _ => {}
+            }
         }
-        let mut history = Session {
-            id,
-            title: String::new(),
-            draft: Draft::default(),
-            events,
-        }
-        .context();
+        ensure!(
+            selected.is_empty() || found == selected.len(),
+            "invalid turn selection"
+        );
+        history.reverse();
         while serde_json::to_vec(&history)?.len() > 16384 {
             ensure!(selected.is_empty(), "selection too large");
             let count = if history[0].0 == "summary" { 1 } else { 2 };
@@ -625,6 +641,16 @@ impl Store {
         Ok(Some(file))
     }
     pub fn chat_append(&mut self, id: Uuid, body: &Body) -> Result<()> {
+        self.chat_append_from_draft(id, body, None)
+    }
+    /// A desktop send can add reviewed files to the saved draft. The local
+    /// revision never enters the portable event or the provider prompt.
+    pub fn chat_append_from_draft(
+        &mut self,
+        id: Uuid,
+        body: &Body,
+        expected: Option<Uuid>,
+    ) -> Result<()> {
         self.cycle_root()?;
         let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
         if matches!(body, Body::Archive) {
@@ -645,7 +671,21 @@ impl Store {
                 )?;
             }
             let current = read_draft(&tx, &self.project, id)?;
-            if current.content == *message {
+            let clear = match expected {
+                Some(rev) => {
+                    current.revision == rev
+                        && (current.content.text == message.text
+                            || (message.text.starts_with("/computer ")
+                                && current.content.text.trim() == message.text))
+                        && current
+                            .content
+                            .attachments
+                            .iter()
+                            .all(|p| message.attachments.contains(p))
+                }
+                None => current.content == *message,
+            };
+            if clear {
                 write_draft(&tx, &self.project, id, &Draft::default())?;
             }
         }
@@ -670,6 +710,50 @@ mod tests {
             context_digest: None,
             revision: None,
         }
+    }
+
+    #[test]
+    fn history_uses_complete_turns_within_context_boundaries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut store = Store::open(&dir.path().join("db"), dir.path())?;
+        let t = store.new_thread("history".into(), None)?;
+        let old = Uuid::new_v4();
+        let recent = Uuid::new_v4();
+        for key in [old, recent] {
+            store.chat_append(t, &user(key))?;
+            for text in ["uno", " dos", " 🐐"] {
+                store.chat_append(t, &Body::Delta { text: text.into() })?;
+            }
+            store.chat_append(t, &Body::Completed)?;
+            if key == old {
+                store.chat_append(
+                    t,
+                    &Body::Compact {
+                        summary: "resumen".into(),
+                    },
+                )?;
+            }
+        }
+        assert_eq!(store.chat_history(t)?, store.session(t)?.context());
+        assert_eq!(store.history_window(t, &[recent])?[1].1, "uno dos 🐐");
+        assert!(store.history_window(t, &[old]).is_err());
+        assert!(store.history_window(t, &[recent, recent]).is_err());
+        let large = Uuid::new_v4();
+        store.chat_append(t, &user(large))?;
+        for _ in 0..3 {
+            store.chat_append(
+                t,
+                &Body::Delta {
+                    text: "z".repeat(8192),
+                },
+            )?;
+        }
+        store.chat_append(t, &Body::Completed)?;
+        assert!(store.history_window(t, &[large]).is_err());
+        assert!(store.chat_history(t)?.is_empty());
+        store.chat_append(t, &Body::Clear)?;
+        assert!(store.history_window(t, &[recent]).is_err());
+        Ok(())
     }
 
     #[test]

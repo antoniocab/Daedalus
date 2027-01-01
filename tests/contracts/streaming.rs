@@ -180,6 +180,9 @@ fn draft_revision_survives_restart_and_rejects_late_writes_after_send() {
     h.restart();
     let mut c = client(&h);
     assert_eq!(c.call(info())["draft_revision"], last);
+    let stale = c.call(chat(&p,json!({"action":"send_local","thread":t,"text":"one","key":Uuid::new_v4(),"draft_revision":first})));
+    assert_eq!(stale["code"], "draft_conflict");
+    assert_eq!(c.call(info())["draft_revision"], last);
     assert_eq!(c.call(save(&first, "late"))["code"], "draft_conflict");
     let ack = c.call(chat(
         &p,

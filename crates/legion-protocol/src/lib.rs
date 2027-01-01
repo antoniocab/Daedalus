@@ -432,6 +432,11 @@ pub enum Reply {
         revision: Uuid,
     },
     ThreadInfo {
+        /// Resume at a turn boundary, never in the middle of a stream.
+        #[serde(default)]
+        replay_after: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        active_request: Option<Uuid>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cycle_goal: Option<i64>,
         #[serde(default)]

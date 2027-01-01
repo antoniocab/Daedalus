@@ -140,6 +140,7 @@ codesign --verify --deep --strict "$DAEDALUS_APP"
 
 La primera batería incluye los contratos normalmente omitidos que requieren sockets y procesos locales. La segunda usa el cliente empaquetado y perfiles desechables. Las aprobaciones nativas se simulan en el ensayo. Las ventanas de Reloj, SQLite, la terminal y Git se ejecutan localmente.
 
+- `test-m45.sh` comprueba también que un turno de 520 fragmentos conserva el mensaje inicial y la respuesta íntegra al reiniciar. Permite quitar un adjunto heredado sin perder el texto del borrador.
 - `test-m45.sh` cierra y vuelve a abrir A, deniega la observación y comprueba la respuesta local del chat. Con B activo, rechaza peticiones de A y de un hilo ajeno. Reinicia con una restauración pendiente y con un perfil ilegible, comprueba los avisos y verifica que el archivo no cambia.
 - `test-clock.sh` ejercita las interrupciones y el cambio manual. Un resultado ilegible debe quedar sin verificar. La comprobación del formato incluye detener tras escribir y restaurar desde un proceso nuevo.
 - `test-goals.sh`, `test-lifecycle.sh` y la prueba principal conservan la cobertura de M3. La transacción de borrado y la búsqueda se verifican en la base temporal. Las credenciales y los servicios externos quedan fuera del ensayo.
