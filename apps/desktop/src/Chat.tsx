@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Square, GitBranch, Folder, CloudOff } from "lucide-react";
 import { ClockPermissions } from "./ClockPermissions";
-import { ClockMode, Body, Client, Project, Thread, reason } from "./platform";
+import {
+  trackWork,
+  ClockMode,
+  Body,
+  Client,
+  Project,
+  Thread,
+  reason,
+} from "./platform";
 
 import type { Settings } from "./Preferences";
 import { ModelPicker, Summary, usePicker } from "./ModelPicker";
@@ -131,6 +139,10 @@ export function Chat({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState("");
+  useEffect(() => {
+    if (ready)
+      trackWork(project.project, "chat:" + thread.thread, !!key || busy);
+  }, [ready, key, busy, project.project, thread.thread]);
   const [version, reload] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -502,7 +514,8 @@ export function Chat({
       setProbe("Reloj · Comprobando el formato de hora…");
       try {
         const r = await api.clockFormat(thread.thread, mode);
-        if (r.status !== "off") {
+        if (r.status === "unreadable") setFormatError(true);
+        else if (r.status !== "off") {
           setPendingFormat(!!r.pending);
           setFormatError(false);
         }
@@ -511,6 +524,8 @@ export function Chat({
           denied: "Permiso denegado",
           clean: "No hay restauración pendiente",
           unchanged: "Sin cambios · " + r.hours + " h",
+          unreadable:
+            "No se pudo leer el perfil de Reloj. Se conserva el archivo original.",
           pending: "Hay un ensayo anterior sin restaurar",
           stopped: "Prueba detenida",
           focus: "Interrumpido por pérdida de foco",
@@ -756,6 +771,7 @@ export function Chat({
     <>
       {ready && (
         <Goals
+          project={project.project}
           onApplied={onApplied}
           picker={picker}
           preferences={preferences}

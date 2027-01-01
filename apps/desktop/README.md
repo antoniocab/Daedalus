@@ -39,6 +39,14 @@ Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror
 - Si hay cambios pendientes, puedes guardar, descartar o cancelar al cerrar o sustituir el documento. Si otra aplicación cambia el contenido en disco, Legion rechaza el guardado y mantiene tu edición. Copia los cambios que quieras conservar, pulsa **Recargar desde disco** y descarta la copia local solo cuando estés listo para combinar los cambios.
 - Con clic derecho o **…** puedes **Abrir externamente** con la aplicación predeterminada, elegir **Abrir con…** o **Mostrar en Finder**. Las aplicaciones externas leen la versión en disco. Legion restringe la apertura de ejecutables, enlaces y formatos no admitidos. Finder también permite revelar carpetas.
 
+## Recuperación y actividad entre proyectos
+
+- Al cerrar una pestaña o salir, Daedalus avisa si ha detectado una respuesta o un objetivo pendiente. Cerrar la vista no equivale a cancelar el trabajo. Durante una operación de escritura Git, espera a que termine.
+- Un canal local de chat separado atiende borradores, lectura de eventos y cancelación mientras el controlador espera una operación larga. Las autorizaciones, las terminales y las operaciones de Git siguen pasando por el controlador. Si el canal adicional no está disponible se usa el principal.
+- El explorador pide hasta 64 entradas por página. Pulsa **Mostrar más archivos** para continuar. Git reúne las páginas de una misma consulta antes de liberar su permiso.
+- Las preferencias auxiliares de pestañas, modelos y autorizaciones de cuota se guardan en archivos privados. Si se detecta JSON ilegible, Daedalus conserva el original con sufijo `.corrupt-<UUID>` en el perfil y usa los valores predeterminados. Vuelve a abrir las carpetas que falten y revisa los permisos de cuota. La base de Legion y el perfil de Reloj tienen recuperación independiente.
+- Si Reloj pierde el foco, se interrumpe la prueba. Recuperar la ventana no reanuda la entrada. Si su perfil resulta ilegible, se conserva y el chat sigue disponible.
+
 ## Git
 
 Puedes abrir cada worktree creado con `git worktree add` como un proyecto independiente. Git y Terminal toman la rama de esa carpeta. Cada worktree tiene su propio índice y bloqueos, aunque comparta historial y referencias. Legion comprueba que los metadatos apunten de vuelta a la carpeta abierta. Las redirecciones arbitrarias de `.git` quedan fuera de este flujo.
@@ -149,6 +157,10 @@ La primera batería incluye los contratos normalmente omitidos que requieren soc
 - `test-m45.sh` cierra y vuelve a abrir A, deniega la observación y comprueba la respuesta local del chat. Con B activo, rechaza peticiones de A y de un hilo ajeno. Reinicia con una restauración pendiente y con un perfil ilegible, comprueba los avisos y verifica que el archivo no cambia.
 - `test-clock.sh` ejercita las interrupciones y el cambio manual. Un resultado ilegible debe quedar sin verificar. La comprobación del formato incluye detener tras escribir y restaurar desde un proceso nuevo.
 - `test-goals.sh`, `test-lifecycle.sh` y la prueba principal conservan la cobertura de M3. La transacción de borrado y la búsqueda se verifican en la base temporal. Las credenciales y los servicios externos quedan fuera del ensayo.
+
+## Regresión de estabilidad (macOS)
+
+`sh apps/macos/Daedalus/test-stability.sh` usa una copia firmada temporal y dos proyectos de prueba. Verifica las dos primeras páginas del explorador y la última entrada de Git con 3000 archivos, una apertura de terminal fallida, el bloqueo de cierre durante un commit con dos segundos de espera, el tiempo de guardado y lectura en otro proyecto y la recuperación de tres archivos dañados. La medición es local y no se transmite.
 
 ## Verificar Daedalus desde Legion (M4.5.3)
 

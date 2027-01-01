@@ -45,7 +45,13 @@ func emit(_ value: String) {
 
 final class Controls: NSObject {
     var paused = false
-    var stopped = false
+    private var interruption: String?
+    var stopped: Bool { interruption != nil }
+    func lostFocus() {
+        guard !stopped else { return }
+        interruption = "focus"
+        status.stringValue = "Interrumpido por pérdida de foco"
+    }
     var step = 0
 
     var state: ClockProfile.State?
@@ -112,14 +118,15 @@ final class Controls: NSObject {
     }
 
     @objc func cancel() {
-        stopped = true
+        guard !stopped else { return }
+        interruption = "stopped"
         status.stringValue = "Detenido"
     }
 
     // Cooperative AppKit accessibility adapter. The driver can only advance
     // this fixed sequence. All checks and the action share one main-loop turn.
     func advance() -> String {
-        guard !stopped else { return "stopped" }
+        if let interruption { return interruption }
         guard app.isActive, window.isKeyWindow, window.isVisible,
               window.attachedSheet == nil, seconds.window === window,
               convert.window === window, label.window === window else { return "focus" }
@@ -208,7 +215,7 @@ if interaction {
     app.activate(ignoringOtherApps:true)
     window.makeFirstResponder(nil)
     NotificationCenter.default.addObserver(forName:NSWindow.didResignKeyNotification,object:window,queue:.main) { _ in
-        controls.cancel()
+        controls.lostFocus()
     }
     #if CLOCK_CHECKS
     DispatchQueue.main.asyncAfter(deadline: .now()+0.6) { checkControls() }

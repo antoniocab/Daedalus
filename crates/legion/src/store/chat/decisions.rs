@@ -77,7 +77,11 @@ impl Store {
         self.cycle_root()?;
         validate(&d.source, &d.relation, &d.target)?;
         ensure!(self.db.execute("UPDATE facts SET source=?,relation=?,target=?,pending=?,pinned=?,excluded=? WHERE project=? AND id=?",
-            params![d.source,d.relation,d.target,d.pending,d.pinned,d.excluded,self.project,d.id])?==1,MemoryInput("Recuerdo ausente"));
+            params![d.source,d.relation,d.target,d.pending,d.pinned,d.excluded,self.project,d.id]).map_err(|e| {
+                if e.sqlite_error().is_some_and(|err| err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE) {
+                    anyhow::Error::from(GoalError::Conflict)
+                } else { e.into() }
+            })?==1,MemoryInput("Recuerdo ausente"));
         Ok(())
     }
 
@@ -235,6 +239,17 @@ mod tests {
             .into_iter()
             .find(|d| d.id == keep)
             .unwrap();
+        let mut duplicate = d.clone();
+        duplicate.source = "datos".into();
+        duplicate.relation = "usa".into();
+        duplicate.target = "SQLite".into();
+        assert!(matches!(
+            store
+                .revise_decision(&duplicate)
+                .unwrap_err()
+                .downcast_ref::<GoalError>(),
+            Some(GoalError::Conflict)
+        ));
         d.target = "Rust".into();
         d.pinned = true;
         store.revise_decision(&d)?;

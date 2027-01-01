@@ -14,6 +14,23 @@ export function confirmTerminalEnd(project?: string, group?: number) {
   return native<boolean>("confirmTerminalEnd", { project, group });
 }
 export const pendingGit = new Set<string>();
+const activity = new Map<string, Set<string>>();
+export function trackWork(project: string, job: string, active: boolean) {
+  const jobs = activity.get(project) ?? new Set<string>();
+  if (active) jobs.add(job);
+  else jobs.delete(job);
+  if (jobs.size) activity.set(project, jobs);
+  else activity.delete(project);
+}
+export function clearWork(project: string) {
+  activity.delete(project);
+}
+export async function confirmWork(project?: string) {
+  const git = project ? pendingGit.has(project) : pendingGit.size > 0;
+  if (git || (project ? activity.has(project) : activity.size > 0))
+    return (await native<boolean>("confirmWork", { project, git })) && !git;
+  return true;
+}
 export type Mutation =
   | { action: "stage" | "unstage" | "discard"; path: string }
   | { action: "commit"; message: string }
@@ -93,19 +110,12 @@ export function client(project: string) {
     goal: <T>(operation: Operation) => call<T>("goal", operation),
     memory: <T>(operation: Operation) => call<T>("memory", operation),
     chat: <T>(operation: Operation) => call<T>("chat", operation),
-    files: async (path: string) => {
-      const entries: Entry[] = [];
-      for (;;) {
-        const page = await call<{ entries: Entry[]; more: boolean }>("files", {
-          action: "list",
-          path,
-          after: entries.at(-1)?.name,
-        });
-        entries.push(...page.entries);
-        if (!page.more) return entries;
-        if (!page.entries.length) throw Error("Página vacía");
-      }
-    },
+    files: (path: string, after?: string) =>
+      call<{ entries: Entry[]; more: boolean }>("files", {
+        action: "list",
+        path,
+        after,
+      }),
     read: (path: string) =>
       call<{ text: string; revision: string }>("files", {
         action: "read",

@@ -88,7 +88,17 @@ enum ClockProbe {
         child.arguments = interact ? ["--test-clock"] : []
         try child.run()
         try? input.close()
-        defer { if child.isRunning { child.terminate() } }
+        defer {
+            if child.isRunning {
+                child.terminate()
+                let deadline = ProcessInfo.processInfo.systemUptime + 1
+                while child.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+                if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+            }
+            child.waitUntilExit()
+        }
         guard let line = response(source), let id = CGWindowID(line), id != kCGNullWindowID else { return "unverified" }
         for _ in 0..<12 {
             if visible(child,id) { break }

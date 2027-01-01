@@ -72,6 +72,15 @@ void (async () => {
         if (!String(e).includes("sin contexto adicional")) throw e;
       }
       await denied(a.project, crypto.randomUUID());
+      const archive = (archived) =>
+        native({
+          op: "chat",
+          project: a.project,
+          operation: { action: "archive", thread: a.thread, archived },
+        });
+      await archive(true);
+      await denied(a.project, a.thread);
+      await archive(false);
       await send("/computer");
       await wait(
         () =>
@@ -81,6 +90,11 @@ void (async () => {
         "denegación",
       );
       await send("Sigue operativo");
+      await wait(
+        () => active(".conversation")?.textContent.includes("Respondiendo"),
+        "chat en curso",
+      );
+      if (await window.prepareQuit()) throw Error("cierre con chat en curso");
       await wait(
         () => active(".answer")?.textContent.includes("Sigue operativo"),
         "chat tras denegación",
@@ -118,6 +132,18 @@ void (async () => {
         await wait(() => !remove(), "retirar adjuntos");
         if ((await chat()).value !== "Borrador CLI")
           throw Error("Se perdió el texto al retirar adjuntos");
+      }
+      if (window.testPhase === "missing") {
+        await send("/clock-format");
+        await wait(
+          () =>
+            active(".clockCard[role=status]")?.textContent.includes(
+              "No se pudo leer",
+            ),
+          "perfil ilegible localizado",
+        );
+        if (active(".bottom [role=alert]"))
+          throw Error("Reconectar no repara el perfil");
       }
       const marker = "Chat disponible " + window.testPhase;
       await send(marker);

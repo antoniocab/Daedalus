@@ -563,6 +563,8 @@ void (async () => {
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";
         await wait(() => $(selector), action);
+        if (action === "show" && (await window.prepareQuit()))
+          throw Error("cierre con objetivo pendiente");
         if (action === "apply") {
           $('.tree [title="src"]').click();
           await wait(() => $('.tree [title="src/lib.rs"]'), "abrir fuente");

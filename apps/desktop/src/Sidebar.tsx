@@ -50,19 +50,29 @@ function Tree({
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const generation = useRef(0);
+  async function load(after?: string) {
+    const current = ++generation.current;
     setError("");
-    api
-      .files(path)
-      .then((list) => {
-        if (live) setEntries(list);
-      })
-      .catch((e) => {
-        if (live) setError(reason(e));
-      });
+    setLoading(true);
+    try {
+      const page = await api.files(path, after);
+      if (current !== generation.current) return;
+      if (page.more && !page.entries.length) throw Error("Página vacía");
+      setEntries((old) => (after ? [...old, ...page.entries] : page.entries));
+      setMore(page.more);
+    } catch (e) {
+      if (current === generation.current) setError(reason(e));
+    } finally {
+      if (current === generation.current) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    void load();
     return () => {
-      live = false;
+      ++generation.current;
     };
   }, [path, api, gitVersion]);
   return (
@@ -140,6 +150,15 @@ function Tree({
           </div>
         );
       })}
+      {more && (
+        <button
+          className="loadFiles"
+          disabled={loading}
+          onClick={() => load(entries.at(-1)?.name)}
+        >
+          Mostrar más archivos
+        </button>
+      )}
     </div>
   );
 }

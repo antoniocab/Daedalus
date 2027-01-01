@@ -19,8 +19,7 @@ extension Bridge {
     guard let uuid = UUID(uuidString: project) else { throw Failure("Proyecto desconocido") }
     let url = profile.appendingPathComponent("models-" + uuid.uuidString + ".json")
     func models() throws -> [String: String] {
-      guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
-      return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+      try PrivateState.read(url, fallback: [:])
     }
     switch input["action"] as? String {
     case "models":
@@ -57,7 +56,7 @@ extension Bridge {
           throw Failure("ID de modelo no válido para " + id)
         }
       }
-      try JSONEncoder().encode(values).write(to: url, options: .atomic)
+      try PrivateState.save(values, to: url)
       return ["models": values]
     case "set_mode":
       let previous = try settings(["action": "get"])

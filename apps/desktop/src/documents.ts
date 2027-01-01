@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   confirmTerminalEnd,
+  confirmWork,
   Client,
   native,
   pendingGit,
@@ -25,6 +26,7 @@ export type DocumentState =
 
 export const guards = new Map<string, () => Promise<boolean>>();
 window.prepareQuit = async () => {
+  if (!(await confirmWork())) return false;
   await window.flushDrafts();
   for (const allow of guards.values()) if (!(await allow())) return false;
   return pendingGit.size === 0 && (await confirmTerminalEnd());
@@ -94,7 +96,10 @@ export function useDocument(
   }
 
   async function allow() {
-    if (pendingGit.has(project)) return false;
+    if (pendingGit.has(project)) {
+      warn("Espera a que termine la operación Git.");
+      return false;
+    }
     if (pending.current) return false;
     const d = current.current;
     if (d?.kind !== "file" || d.text === d.saved) return true;

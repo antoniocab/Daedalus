@@ -70,7 +70,6 @@ export function TerminalPanel({
     if (active) focus.current();
   }, [active]);
   useEffect(() => {
-    liveTerminals.add(project);
     const term = new Terminal({
       documentOverride: terminalDocument(),
       fontFamily: "Menlo, monospace",
@@ -114,8 +113,28 @@ export function TerminalPanel({
     observer.observe(node);
     const call = <T,>(action: string, extra: Record<string, unknown> = {}) =>
       api.terminal<T>({ action, id, ...extra });
+    let idle = 0;
     function fail(error: unknown) {
-      if (!live) return;
+      if (!live || (stopped && !id)) return;
+      if (
+        !id ||
+        (error instanceof Error ? error.message : String(error)) ===
+          "not_active"
+      ) {
+        id = "";
+        liveTerminals.delete(project);
+      } else {
+        void call("close")
+          .then(() => {
+            if (live) {
+              id = "";
+              liveTerminals.delete(project);
+            }
+          })
+          .catch(() => {
+            /* Keep the warning if a process may still be alive. */
+          });
+      }
       stopped = true;
       finish(true);
       report(reason(error));
@@ -129,6 +148,7 @@ export function TerminalPanel({
         const data = await call<Output>("read");
         if (!live || stopped) return;
         if (data.bytes) {
+          idle = 0;
           const bytes = Uint8Array.from(atob(data.bytes), (c) =>
             c.charCodeAt(0),
           );
@@ -142,7 +162,7 @@ export function TerminalPanel({
           liveTerminals.delete(project);
           finish(true);
           report("Salida · " + data.exit);
-        } else schedule(visible.current ? 45 : 450);
+        } else schedule(visible.current ? Math.min(300, 45 * ++idle) : 900);
       } catch (e) {
         fail(e);
       }
@@ -185,6 +205,7 @@ export function TerminalPanel({
       for (let i = 0; i < bytes.length; i += 8192)
         queue.push(bytes.subarray(i, i + 8192));
       queued += bytes.length;
+      idle = 0;
       void drain();
     }
     term.onData((data) => input(new TextEncoder().encode(data)));
@@ -236,6 +257,7 @@ export function TerminalPanel({
           return;
         }
         id = r.id;
+        liveTerminals.add(project);
         opened(r);
         report("");
         resize();

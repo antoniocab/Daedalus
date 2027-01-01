@@ -74,9 +74,9 @@ func checkControls() {
             let other = NSWindow(contentRect: window.frame, styleMask: [.titled], backing: .buffered, defer: false)
             other.makeKeyAndOrderFront(nil)
             guard !window.isKeyWindow else { exit(1) }
-            expect("stopped")
+            expect("focus")
             window.makeKeyAndOrderFront(nil)
-            expect("stopped")
+            expect("focus")
             emit("OK · perder y recuperar el foco no reanuda la entrada")
         }
         guard label.stringValue == "—" else { exit(1) }

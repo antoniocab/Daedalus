@@ -32,6 +32,17 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
                 profile = tmp.appendingPathComponent("profile")
             } catch { fail(error.localizedDescription) }
         }
+        NotificationCenter.default.addObserver(forName: PrivateState.recovered, object: nil, queue: nil) { [weak self] note in
+            guard let name = note.object as? String else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.smoke { print("OK · recuperado " + name); return }
+                let alert = NSAlert()
+                alert.messageText = "Se han recuperado los ajustes predeterminados"
+                alert.informativeText = "El archivo ilegible se conserva en el perfil local como " + name
+                alert.beginSheetModal(for: self.window)
+            }
+        }
         bridge = Bridge(profile)
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -124,8 +135,20 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         guard message.frameInfo.isMainFrame, web.url == index, let input = message.body as? Frame,
               let op = input["op"] as? String else { reply(nil,"Origen no válido"); return }
         var selected: URL?
+        if op == "confirmWork" {
+            let git = input["git"] as? Bool == true
+            if smoke { reply(false,nil); return }
+            let alert = NSAlert()
+            alert.messageText = git ? "Hay una operación Git en curso" : "Hay trabajo de Legion en curso"
+            alert.informativeText = git ? "Espera a que termine antes de cerrar." :
+                "Un chat o un objetivo puede seguir consumiendo cuota o quedar interrumpido al salir. Puedes volver y detenerlo antes de cerrar."
+            alert.addButton(withTitle:"Volver")
+            if !git { alert.addButton(withTitle:"Cerrar de todos modos").hasDestructiveAction = true }
+            reply(alert.runModal() == .alertSecondButtonReturn,nil)
+            return
+        }
         if op == "confirmTerminalEnd" {
-            if smoke { reply(true,nil); return }
+            if smoke { reply(!CommandLine.arguments.contains("--failed-terminal"),nil); return }
             let alert = NSAlert()
             let group = input["group"] as? Int
             alert.messageText = group.map { "¿Detener el grupo de procesos \($0)?" } ??
@@ -181,11 +204,18 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
         } else if op == "finish" && smoke {
             if let error = input["error"] as? String { fail(error) }
             reply([:],nil)
+            if let ms = input["measurement"] as? Int { print("OK · borrador de B durante commit de A · \(ms) ms") }
             print("OK · Daedalus --smoke")
             NSApp.terminate(nil)
             return
         }
         let folder = selected
+        bridge.routeChat(input, reply: reply) {
+            self.enqueue(input, op: op, folder: folder, reply: reply)
+        }
+    }
+
+    private func enqueue(_ input: Frame, op: String, folder: URL?, reply: @escaping (Any?, String?) -> Void) {
         queue.async {
             do {
                 if op == "git_change" {
@@ -318,7 +348,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
     }
 
     private func chooseShell(_ path:String) -> String? {
-        if smoke { return "/bin/sh" }
+        if smoke { return CommandLine.arguments.contains("--failed-terminal") ? "/invalid-shell" : "/bin/sh" }
         return DispatchQueue.main.sync {
             let alert = NSAlert()
             alert.messageText = "Abrir terminal local"

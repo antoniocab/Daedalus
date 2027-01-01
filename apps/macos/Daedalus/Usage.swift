@@ -20,8 +20,7 @@ struct QuotaRoot: Codable, Equatable {
   static func file(_ profile: URL) -> URL { profile.appendingPathComponent("quota-roots.json") }
   static func load(_ profile: URL) throws -> [String: QuotaRoot] {
     let url = file(profile)
-    guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
-    return try JSONDecoder().decode([String: QuotaRoot].self, from: Data(contentsOf: url))
+    return try PrivateState.read(url, fallback: [:])
   }
   static func authorized(in profile: URL) -> [String] {
     guard let grants = try? load(profile) else { return [] }
@@ -96,7 +95,7 @@ extension Bridge {
       guard try QuotaRoot(root) == identity else { throw Failure("project_identity_conflict") }
       _ = try authorized(project, "usage", command)
       grants[project] = enabled ? identity : nil
-      try JSONEncoder().encode(grants).write(to: QuotaRoot.file(profile), options: .atomic)
+      try PrivateState.save(grants, to: QuotaRoot.file(profile))
       return ["enabled": enabled]
     default: throw Failure("invalid_request")
     }

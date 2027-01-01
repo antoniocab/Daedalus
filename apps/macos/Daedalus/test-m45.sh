@@ -9,7 +9,7 @@ cp apps/desktop/acceptance-m45.js "$app/Contents/Resources/smoke.js"
 codesign --force --sign - "$app"
 export HOME="$dir" DAEDALUS_TEST_DIR="$dir" GIT_CONFIG_NOSYSTEM=1
 run_phase() {
-    /usr/bin/timeout 45 "$app/Contents/MacOS/Daedalus" --smoke --git-test "$@"
+    /usr/bin/timeout 45 "$app/Contents/MacOS/Daedalus" --smoke --probe-session --git-test "$@"
     for i in $(seq 1 80); do
         if test ! -S "$dir/profile/host.sock"; then return 0; fi
         sleep 0.1

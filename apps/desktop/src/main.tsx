@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import {
   confirmTerminalEnd,
+  confirmWork,
+  clearWork,
   native,
   platform,
   modifier,
@@ -435,7 +437,9 @@ function App() {
   const [error, warn] = useState("");
   const restored = useRef(false);
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  const revisions = useRef(new Map<string, number>());
   function mark(id: string, value: boolean) {
+    revisions.current.set(id, (revisions.current.get(id) ?? 0) + 1);
     setDirty((old) => (!!old[id] === value ? old : { ...old, [id]: value }));
   }
   useEffect(() => {
@@ -490,21 +494,39 @@ function App() {
       warn(reason(e));
     }
   }
+  const closing = useRef(new Set<string>());
+  const latest = useRef(projects);
+  latest.current = projects;
   async function remove(p: Project) {
+    if (closing.current.has(p.project)) return;
+    closing.current.add(p.project);
     try {
+      // Capture the document before yielding. Undo or typing during a close
+      // request must never silently turn it into permission to close.
+      const guard = guards.get(p.project);
+      if (guard && !(await guard())) return;
+      const revision = revisions.current.get(p.project);
+      if (!(await confirmWork(p.project))) return;
       await savers.get(p.project)?.();
-      if (guards.has(p.project) && !(await guards.get(p.project)!())) return;
       if (!(await confirmTerminalEnd(p.project))) return;
+      if (revision !== revisions.current.get(p.project)) return;
       await native("forget", {
         project: p.project,
         operation: { action: "close" },
       });
       mark(p.project, false);
-      const remaining = projects.filter((x) => x.project !== p.project);
-      set(remaining);
-      if (active === p.project) focus(remaining.at(-1)?.project ?? "");
+      revisions.current.delete(p.project);
+      clearWork(p.project);
+      const remaining = latest.current.filter((x) => x.project !== p.project);
+      latest.current = remaining;
+      set((all) => all.filter((x) => x.project !== p.project));
+      focus((id) =>
+        id === p.project ? (remaining.at(-1)?.project ?? "") : id,
+      );
     } catch (e) {
       warn(reason(e));
+    } finally {
+      closing.current.delete(p.project);
     }
   }
   useEffect(() => {

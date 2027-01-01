@@ -216,27 +216,20 @@ impl Terminal {
             self.flush_input()?;
         }
         let mut bytes = [0; CHUNK];
-        let mut n = 0;
-        for attempt in 0..2 {
-            match self.io.read(&mut bytes) {
-                Ok(count) => {
-                    n = count;
-                    break;
-                }
-                Err(e) if e.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()) => break,
-                Err(e)
-                    if matches!(
+        // A poll never waits for a future byte on the shared IPC connection.
+        let n = match self.io.read(&mut bytes) {
+            Ok(count) => count,
+            Err(e)
+                if e.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error())
+                    || matches!(
                         e.kind(),
                         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
                     ) =>
-                {
-                    if attempt == 0 {
-                        thread::sleep(Duration::from_millis(15));
-                    }
-                }
-                Err(e) => return Err(e.into()),
+            {
+                0
             }
-        }
+            Err(e) => return Err(e.into()),
+        };
         if n == 0
             && self.exit.is_none()
             && let Some(status) = self.child.try_wait()?

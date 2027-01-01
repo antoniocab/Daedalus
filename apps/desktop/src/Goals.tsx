@@ -1,6 +1,6 @@
 import { goalFiles } from "./goalFiles";
 import { useEffect, useState, useRef } from "react";
-import { Client, reason } from "./platform";
+import { trackWork, Client, reason } from "./platform";
 import "./goals.css";
 
 import type { Settings } from "./Preferences";
@@ -55,6 +55,7 @@ const phases: Record<string, string> = {
 };
 
 export function Goals({
+  project,
   onApplied,
   picker,
   preferences,
@@ -63,6 +64,7 @@ export function Goals({
   initial,
   request,
 }: {
+  project: string;
   onApplied: () => void;
   picker: Picker;
   preferences?: Settings;
@@ -94,6 +96,9 @@ export function Goals({
   }, [goal, view?.phase, onApplied]);
   const done =
     view && ["failed", "cancelled", "applied", "rejected"].includes(view.phase);
+  useEffect(() => {
+    trackWork(project, "goal:" + thread, busy || (!!goal && !done));
+  }, [project, thread, goal, busy, done]);
   async function setup(text: string) {
     setBusy(true);
     report("");

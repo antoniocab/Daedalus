@@ -195,6 +195,23 @@ final class Session {
         lastSeq = 0
     }
 
+    // A second socket to the same helper, without a controller ticket.
+    func chatConnection() throws -> Session {
+        guard controls, let helper, helper.isRunning, let profile = launcherProfile,
+              let handle = try connectSocket(profile.appendingPathComponent("host.sock").path)
+        else { throw Failure("Chat sin conexión.") }
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout.size(ofValue: pid))
+        guard getsockopt(handle.fileDescriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
+              pid == helper.processIdentifier else { throw Failure("El auxiliar ha cambiado.") }
+        let chat = Session()
+        chat.connection = handle
+        let hello = try chat.call(["op":"negotiate","requested":["engine":["chat"]]])
+        guard let caps = hello["capabilities"] as? [String], caps.contains("chat.draft"),
+              !caps.contains("session.request_permission") else { throw Failure("Canal de chat incompatible.") }
+        return chat
+    }
+
     func startTest() throws {
         guard let project else {throw Failure("Selecciona un proyecto.")}
         let created = try call(["op":"chat","project":project,"operation":["action":"create","title":"Diagnóstico local"]])

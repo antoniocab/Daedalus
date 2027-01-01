@@ -3,16 +3,44 @@ import Foundation
 // All access to Session and the set of user-selected roots is serial.
 final class Bridge {
     let session = Session()
+    private let chatQueue = DispatchQueue(label: "Daedalus.Chat")
+    private var chatSocket: Session?
+    private var chatProjects = Set<String>()
+
+    // Keep permission-bearing commands on the controller. Never replay a
+    // mutation after a failed write, even if the socket disconnected.
+    func routeChat(_ input: Frame, reply: @escaping (Any?, String?) -> Void, fallback: @escaping () -> Void) {
+        guard input["op"] as? String == "chat", let id = input["project"] as? String,
+              let args = input["operation"] as? Frame, let action = args["action"] as? String,
+              ["draft","cancel","event","info","next"].contains(action) else { fallback(); return }
+        chatQueue.async {
+            guard self.chatProjects.contains(id), let channel = self.chatSocket, channel.connected
+            else { fallback(); return }
+            do {
+                let result = try channel.call(["op":"chat","project":id,"operation":args])
+                guard result["type"] as? String == "end" || result["project"] as? String == id
+                    else { throw Failure("Proyecto incorrecto") }
+                DispatchQueue.main.async { reply(result,nil) }
+            } catch {
+                DispatchQueue.main.async { reply(nil,error.localizedDescription) }
+            }
+        }
+    }
     private var roots: [String: URL] = [:]
     private var terminals: [String:String] = [:]
     let profile: URL
     init(_ profile: URL) { self.profile = profile }
 
     func connect() throws -> Frame {
-        if !session.connected { clockTurn = nil; terminals.removeAll(); _ = try session.open(profile: profile, quotaRoots: QuotaRoot.authorized(in:profile)) }
+        let reconnecting = !session.connected
+        if reconnecting { clockTurn = nil; terminals.removeAll(); _ = try session.open(profile: profile, quotaRoots: QuotaRoot.authorized(in:profile)) }
         guard session.controls else {
             session.close()
             throw Failure("El perfil ya tiene un controlador. Cierra la otra ventana y reconecta.")
+        }
+        if reconnecting {
+            let channel = try? session.chatConnection()
+            chatQueue.async { self.chatSocket = channel }
         }
         return ["connected": true]
     }
@@ -42,9 +70,7 @@ final class Bridge {
     private var layout = Layout()
     private var file: URL { profile.appendingPathComponent("tabs.json") }
     private func persist(_ next: Layout) throws {
-        let data = try JSONEncoder().encode(next)
-        try data.write(to:file, options:.atomic)
-        try FileManager.default.setAttributes([.posixPermissions:0o600], ofItemAtPath:file.path)
+        try PrivateState.save(next, to: file)
         if let turn = clockTurn, next.active != turn.project ||
            !next.tabs.contains(where: { $0.project == turn.project && $0.thread == turn.thread }) {
             clockTurn = nil
@@ -54,10 +80,7 @@ final class Bridge {
 
     private func restore() throws -> Frame {
         _ = try connect()
-        var saved = Layout()
-        if FileManager.default.fileExists(atPath:file.path) {
-            saved = try JSONDecoder().decode(Layout.self, from:Data(contentsOf:file))
-        }
+        let saved = try PrivateState.read(file, fallback: Layout())
         var projects = [Frame]()
         var valid = Layout(clockModes:saved.clockModes, strictChat:saved.strictChat)
         for tab in saved.tabs {
@@ -96,6 +119,7 @@ final class Bridge {
             try persist(next)
         }
         roots[id] = root
+        chatQueue.async { self.chatProjects.insert(id) }
         return ["project": id, "name": root.lastPathComponent, "path": root.path]
     }
 
@@ -159,7 +183,10 @@ final class Bridge {
                 next.tabs[index].thread = thread
             }
             try persist(next)
-            if op == "forget" { roots.removeValue(forKey:id) }
+            if op == "forget" {
+                roots.removeValue(forKey:id)
+                chatQueue.async { self.chatProjects.remove(id) }
+            }
             return [:]
         }
         // Never expose arbitrary Legion commands, tickets or an OS shell to the view.
@@ -193,6 +220,8 @@ final class Bridge {
                   let thread = args["thread"] as? String,
                   layout.tabs.contains(where: { $0.project == id && $0.thread == thread })
                   else { throw Failure("Selecciona el chat activo para la prueba.") }
+            let info = try authorized(id,nil,["op":"chat","project":id,"operation":["action":"info","thread":thread]])
+            guard info["archived"] as? Bool == false else { throw Failure("Selecciona el chat activo para la prueba.") }
             let mode = layout.clockModes?[id] ?? .review
             guard mode != .off else { return ["status":"off"] }
             var prompt = root.path
@@ -202,7 +231,7 @@ final class Bridge {
                 guard let raw = args["mode"] as? String, let adjustment = ClockProfile.Mode(rawValue:raw),
                       adjustment != .inspect else { throw Failure("Ajuste inválido") }
                 let store = try clockStore(id)
-                let initial = try store.read()
+                guard let initial = try? store.read() else { return ["status":"unreadable","unreadable":true] }
                 if initial.previous != nil && adjustment != .restore {
                     return ["status":"pending","pending":true,"hours":initial.hours]
                 }
@@ -391,7 +420,36 @@ final class Bridge {
                 do { _ = try session.call(["op":"release_permission"]) } catch { session.close() }
             }
         }
-        let result = try session.call(command)
+        var result = try session.call(command)
+        // The host drops the snapshot on release. Consume all pages before
+        // returning the grant, without interleaving another project's request.
+        if command["op"] as? String == "git", var operation = command["operation"] as? Frame {
+            var entries = [Frame]()
+            var patch = ""
+            let listing = operation["action"] as? String == "status"
+            var offset = 0
+            var revision: String?
+            while true {
+                guard result["project"] as? String == id else { throw Failure("Proyecto incorrecto") }
+                if listing, let rows = result["changes"] as? [Frame] {
+                    entries.append(contentsOf:rows)
+                    guard entries.count <= 100_000 else { throw Failure("git_limit") }
+                } else if !listing, let part = result["patch"] as? String {
+                    patch += part
+                    guard patch.utf8.count <= 2_097_152 else { throw Failure("git_limit") }
+                } else { throw Failure("Respuesta Git no válida") }
+                if result["next"] == nil || result["next"] is NSNull { break }
+                guard let next = result["next"] as? Frame, let index = next["offset"] as? Int,
+                      index > offset, index == (listing ? entries.count : patch.utf8.count),
+                      let token = next["revision"] as? String, revision == nil || revision == token
+                else { throw Failure("Página Git no válida") }
+                revision = token
+                offset = index
+                operation["cursor"] = next
+                result = try session.call(["op":"git","project":id,"operation":operation])
+            }
+            if listing { result["changes"] = entries } else { result["patch"] = patch }
+        }
         if result["type"] as? String != "end" && !(result["type"] as? String == "accepted" && command["op"] as? String == "cycle") {
             guard result["project"] as? String == id else { throw Failure("Proyecto incorrecto") }
         }

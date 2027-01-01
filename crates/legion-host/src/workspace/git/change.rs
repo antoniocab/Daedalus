@@ -39,6 +39,39 @@ fn trusted(root: &Path) -> Command {
     cmd
 }
 
+fn ssh_alias(dest: &str) -> bool {
+    dest.split_once(':').is_some_and(|(host, path)| {
+        host.as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+            && host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            && !path.is_empty()
+            && !path.starts_with([':', '-'])
+            && !path.starts_with("//")
+            && !matches!(
+                host.to_ascii_lowercase().as_str(),
+                "file" | "http" | "https" | "git" | "ssh" | "ext"
+            )
+    })
+}
+
+#[test]
+fn accepts_ssh_aliases_without_remote_helpers() {
+    assert!(ssh_alias("github-work:org/repo.git"));
+    for invalid in [
+        "ext::command",
+        "-option:repo",
+        "file:/tmp/x",
+        "foo://host",
+        "bad host:path",
+        "host:",
+    ] {
+        assert!(!ssh_alias(invalid));
+    }
+}
+
 fn target(root: &Path) -> Result<String> {
     let mut cmd = trusted(root);
     cmd.args(["remote", "get-url", "--push", "--all", "origin"]);
@@ -51,7 +84,7 @@ fn target(root: &Path) -> Result<String> {
     let secure = dest
         .strip_prefix("https://")
         .is_some_and(|s| !s.contains('@') && !s.is_empty());
-    let ssh = dest.starts_with("git@") || dest.starts_with("ssh://git@");
+    let ssh = ssh_alias(dest) || dest.starts_with("git@") || dest.starts_with("ssh://git@");
     ensure!(
         secure || ssh || Path::new(dest).is_absolute(),
         PermissionDenied
