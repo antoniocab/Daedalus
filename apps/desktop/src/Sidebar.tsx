@@ -35,12 +35,14 @@ type Menu = { path: string; directory: boolean; x: number; y: number };
 function Tree({
   api,
   path,
+  gitVersion,
   preview,
   menu,
   active,
 }: {
   api: Client;
   path: string;
+  gitVersion: number;
   preview: Preview;
   menu: (item: Menu) => void;
   active?: string;
@@ -49,11 +51,20 @@ function Tree({
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<string[]>([]);
   useEffect(() => {
+    let live = true;
+    setError("");
     api
       .files(path)
-      .then(setEntries)
-      .catch((e) => setError(reason(e)));
-  }, [path, api]);
+      .then((list) => {
+        if (live) setEntries(list);
+      })
+      .catch((e) => {
+        if (live) setError(reason(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [path, api, gitVersion]);
   return (
     <div className="tree">
       {error && <small>{error}</small>}
@@ -118,6 +129,7 @@ function Tree({
             </div>
             {open && (
               <Tree
+                gitVersion={gitVersion}
                 api={api}
                 path={full}
                 preview={preview}
@@ -438,6 +450,7 @@ export function Sidebar({
           </>
         ) : (
           <Tree
+            gitVersion={gitVersion}
             key={version}
             api={api}
             path=""

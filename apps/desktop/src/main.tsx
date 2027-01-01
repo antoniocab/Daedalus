@@ -372,6 +372,7 @@ function Workspace({
         <div className="chat" hidden={!!doc}>
           {current ? (
             <Chat
+              onApplied={state.patchApplied}
               preferences={preferences}
               command={(name) =>
                 name === "usage" ||

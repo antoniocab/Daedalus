@@ -11,6 +11,9 @@ struct Repo {
     publish: Client,
 }
 fn setup_write() -> Repo {
+    setup_checkout(false)
+}
+fn setup_checkout(linked: bool) -> Repo {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let root = dir.path().join("repo");
@@ -28,6 +31,17 @@ fn setup_write() -> Repo {
             dir.path().join("remote.git").to_str().unwrap(),
         ],
     );
+    let root = if linked {
+        git(&root, &["commit", "--allow-empty", "-m", "base"]);
+        let work = dir.path().join("linked checkout");
+        git(
+            &root,
+            &["worktree", "add", "-b", "feature", work.to_str().unwrap()],
+        );
+        work
+    } else {
+        root
+    };
     fs::write(root.join("a file"), "first\n").unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_legion-host"));
     cmd.arg("--profile")
@@ -246,4 +260,34 @@ fn confirmation_preserves_git_failures_and_never_removes_locks() {
         assert_eq!(fs::read_to_string(path).unwrap(), "busy");
         assert!(!r.root.join(".git/index").exists());
     }
+}
+
+#[test]
+#[ignore = "Git worktrees and local sockets"]
+fn linked_worktree_has_its_own_index_and_commit() {
+    let mut r = setup_checkout(true);
+    let main = r.host.dir.path().join("repo");
+    fs::write(main.join("main-only"), "private").unwrap();
+    git(&main, &["add", "main-only"]);
+    let index = fs::read(main.join(".git/index")).unwrap();
+    let head = fs::read(main.join(".git/refs/heads/main")).unwrap();
+    assert_eq!(r.read.call(status(&r.id))["branch"], "feature");
+    let cmd = reviewed(&mut r, "stage");
+    ok(&mut r.stage, cmd);
+    let cmd = reviewed(&mut r, "commit");
+    let reply = ok(&mut r.commit, cmd);
+    assert_eq!(
+        fs::read_to_string(main.join(".git/refs/heads/feature"))
+            .unwrap()
+            .trim(),
+        reply["head"].as_str().unwrap()
+    );
+    assert_eq!(index, fs::read(main.join(".git/index")).unwrap());
+    assert_eq!(head, fs::read(main.join(".git/refs/heads/main")).unwrap());
+    fs::write(
+        r.root.join(".git"),
+        format!("gitdir: {}\n", main.join(".git").display()),
+    )
+    .unwrap();
+    assert_eq!(r.read.call(status(&r.id))["code"], "not_repository");
 }

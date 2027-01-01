@@ -17,6 +17,7 @@ La firma es local. Cierra la aplicación antes de recompilar. El perfil de escri
 - **⌘O** abre una carpeta. El botón + añade otra pestaña. **⌘N** crea un chat en el proyecto activo.
 - **Intro** envía y **Mayús Intro** inserta un salto. Cabra repite el mensaje para ensayar el flujo sin gastar cuota. La vista recupera hasta 500 eventos recientes por hilo al abrirlo.
 - Los proveedores externos requieren su CLI o API configurada y el identificador de modelo. Con **Enter** o **Enviar** se comparte solo el mensaje con el modelo visible. **Mayús+Enter** añade una línea. En **Contexto** puedes activar la confirmación de todos los envíos externos del proyecto.
+- Si otra sesión modifica tu borrador, pulsa **Comparar borradores**. Puedes editar tu texto antes de elegir entre reemplazar la versión guardada o cargarla descartando la tuya. El guardado automático y el envío quedan en pausa hasta resolverlo. Si vuelve a cambiar la revisión, compara otra vez.
 - **Contexto** permite elegir hasta 20 turnos completos del hilo. Legion los ordena cronológicamente y comprueba que caben en 16 KiB de contexto. La búsqueda se limita a los últimos 512 eventos y 64 KiB de registros, hasta el último borrado o compactación. Si un turno queda fuera, se rechaza la selección completa. La confirmación nativa muestra el contenido exacto que prepara Legion. Cancelar conserva el borrador. El historial empieza vacío y la selección se borra al enviar, cambiar de modelo o hilo y reiniciar. Para los adjuntos, escribe una ruta relativa por línea (hasta ocho archivos de texto de 8 KiB cada uno). Pulsa **Revisar adjuntos** para recuperar las rutas de un borrador de la CLI. Para consultar el grafo, escribe una búsqueda de hasta 256 bytes. Se revisan hasta cinco coincidencias directas del proyecto (4 KiB). El mensaje completo con contexto admite 32 KiB. La autorización se limita al contenido revisado y al destino de ese envío. Las aplicaciones iniciadas desde Finder pueden tener un PATH distinto al de tu terminal.
 
 ## Conversaciones y memoria
@@ -39,6 +40,8 @@ Pulsa un archivo de texto en **Archivos**. Daedalus abre un editor de CodeMirror
 - Con clic derecho o **…** puedes **Abrir externamente** con la aplicación predeterminada, elegir **Abrir con…** o **Mostrar en Finder**. Las aplicaciones externas leen la versión en disco. Legion restringe la apertura de ejecutables, enlaces y formatos no admitidos. Finder también permite revelar carpetas.
 
 ## Git
+
+Puedes abrir cada worktree creado con `git worktree add` como un proyecto independiente. Git y Terminal toman la rama de esa carpeta. Cada worktree tiene su propio índice y bloqueos, aunque comparta historial y referencias. Legion comprueba que los metadatos apunten de vuelta a la carpeta abierta. Las redirecciones arbitrarias de `.git` quedan fuera de este flujo.
 
 1. En **Git**, pulsa un archivo para ver las diferencias. **+** prepara la versión en disco y **−** retira del índice sin descartar los cambios locales. Un archivo puede aparecer en ambos grupos si se ha vuelto a modificar. Guarda el editor antes de preparar ese archivo.
 2. Escribe el mensaje y pulsa **Commit**. Revisa la rama, el mensaje y la lista completa de archivos preparados en el diálogo de macOS. El commit es local. Cancelar mantiene el mensaje.
@@ -98,6 +101,7 @@ Escribe `/` en el chat y filtra por nombre o descripción. Usa las flechas, Tab 
 - `/goal` abre el objetivo del hilo. Usa `/goal status`, `/goal pause`, `/goal resume` o `/goal cancel` según las acciones disponibles. `/goal clear` solicita cancelar, conserva el registro. Tras reiniciar se consulta el último ciclo sin reenviar la tarea. Para recuperación avanzada usa Legion CLI.
 - **Ver propuesta** abre el parche en una ventana nativa de macOS. **Cambios** muestra los archivos, el recuento de líneas y el código con altas en verde y bajas en rojo. En **Informe** puedes consultar el objetivo, las verificaciones, el dictamen del revisor y el plan.
 - Revisa la propuesta antes de **Aprobar** o **Rechazar**. **Aplicar** requiere otra confirmación y modifica los archivos. El commit y la publicación quedan en Git.
+- Tras aplicar, Daedalus actualiza Git y el árbol de archivos. Si el documento abierto cambió en disco y estaba limpio, se recarga. Si tenías cambios sin guardar, se conserva tu edición con un aviso. Copia el texto que quieras conservar antes de recargar. Las diferencias antiguas se cierran.
 
 ## Prueba aislada
 

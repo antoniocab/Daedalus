@@ -18,6 +18,7 @@ export type DocumentState =
   | FileBuffer
   | {
       kind: "diff" | "loading" | "error";
+      side?: string;
       title: string;
       text: string;
     };
@@ -125,6 +126,43 @@ export function useDocument(
     show();
     return true;
   }
+  async function patchApplied() {
+    refresh((v) => v + 1);
+    const file = current.current;
+    if (!file) return;
+    if (file.kind === "diff") {
+      ++seq.current;
+      show();
+      return;
+    }
+    if (file.kind === "loading") {
+      await open(file.title, file.side);
+      return;
+    }
+    if (file.kind !== "file") return;
+    const request = ++seq.current;
+    const revision = file.revision;
+    try {
+      const disk = await api.read(file.title);
+      if (
+        request !== seq.current ||
+        file !== current.current ||
+        file.revision !== revision ||
+        disk.revision === revision
+      )
+        return;
+      if (pending.current || file.text !== file.saved) {
+        warn(
+          "El parche cambió el archivo en disco. Conservamos tu edición. Copia tus cambios antes de recargar.",
+        );
+        return;
+      }
+      show({ kind: "file", title: file.title, ...disk, saved: disk.text });
+    } catch (e) {
+      if (request === seq.current) warn(reason(e));
+    }
+  }
+
   async function open(title: string, side?: string, reload = false) {
     if (
       !reload &&
@@ -137,7 +175,7 @@ export function useDocument(
     const request = ++seq.current;
     const previous = current.current;
     const snapshot = previous?.text;
-    if (!reload) show({ kind: "loading", text: "Cargando…", title });
+    if (!reload) show({ kind: "loading", side, text: "Cargando…", title });
     try {
       const loaded: DocumentState = side
         ? { kind: "diff", title, text: await api.diff(title, side) }
@@ -170,6 +208,7 @@ export function useDocument(
     notice,
     warn,
     gitVersion,
+    patchApplied,
     gitChanged: (discarded?: string) => {
       const file = current.current;
       if (

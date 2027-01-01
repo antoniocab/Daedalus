@@ -93,13 +93,57 @@ fn capture(mut cmd: Command, no_index: bool) -> Result<Vec<u8>> {
     }
 }
 
-fn check_repo(root: &Path) -> Result<()> {
+// A linked checkout must point back to this exact root. A gitfile by
+// itself is not authority to use another project's index or HEAD.
+pub(super) fn metadata_dir(root: &Path) -> Result<std::path::PathBuf> {
+    fn pointer(path: &Path, prefix: &str) -> Option<std::path::PathBuf> {
+        let mut line = String::new();
+        legion::local::regular(path)
+            .ok()?
+            .take(8193)
+            .read_to_string(&mut line)
+            .ok()?;
+        let value = line
+            .strip_suffix('\n')
+            .unwrap_or(&line)
+            .strip_prefix(prefix)?;
+        if line.len() > 8192 || value.is_empty() || value.chars().any(char::is_control) {
+            return None;
+        }
+        let dest = path.parent()?.join(value);
+        if dest.symlink_metadata().ok()?.is_symlink() {
+            return None;
+        }
+        dest.canonicalize().ok()
+    }
+    let marker = root.join(".git");
+    let meta = marker.symlink_metadata().map_err(|_| NotRepository)?;
+    if meta.is_dir() {
+        return Ok(marker);
+    }
+    ensure!(meta.is_file(), NotRepository);
+    let admin = pointer(&marker, "gitdir: ").ok_or(NotRepository)?;
+    let parent = admin.parent().ok_or(NotRepository)?;
     ensure!(
-        root.join(".git")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_dir()),
+        admin.is_dir()
+            && parent.ends_with("worktrees")
+            && pointer(&admin.join("gitdir"), "").as_deref()
+                == Some(marker.canonicalize()?.as_path())
+            && pointer(&admin.join("commondir"), "").as_deref() == parent.parent()
+            && admin
+                .join("HEAD")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file()),
         NotRepository
     );
+    Ok(admin)
+}
+
+fn check_repo(root: &Path) -> Result<std::path::PathBuf> {
+    let admin = metadata_dir(root)?;
+    if let Ok(meta) = admin.join("index").symlink_metadata() {
+        ensure!(meta.is_file(), PermissionDenied);
+    }
     // Even status can invoke a clean filter. Fail closed on local drivers.
     let keys = run(root, &["config", "--name-only", "--null", "--list"], false)?;
     for key in keys.split(|b| *b == 0) {
@@ -112,7 +156,7 @@ fn check_repo(root: &Path) -> Result<()> {
             PermissionDenied
         );
     }
-    Ok(())
+    Ok(admin)
 }
 
 struct Status {

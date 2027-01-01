@@ -604,3 +604,17 @@ pre {
   padding: 5px;
   color: var(--accent);
 }
+
+.bottom .draftConflict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 28vh;
+  overflow: auto;
+}
+.draftConflict :is(strong, span, div, pre, small) {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0;
+}

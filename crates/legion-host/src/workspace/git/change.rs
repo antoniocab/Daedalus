@@ -147,8 +147,8 @@ fn plan(
     change: Mutation,
 ) -> Result<(Review, Option<Restore>)> {
     let mut restore = None;
-    check_repo(dir)?;
-    match dir.join(".git/index.lock").symlink_metadata() {
+    let admin = check_repo(dir)?;
+    match admin.join("index.lock").symlink_metadata() {
         Ok(_) => bail!(GitIndexLocked),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
@@ -169,7 +169,7 @@ fn plan(
         "rebase-merge",
         "sequencer",
     ] {
-        ensure!(!dir.join(".git").join(marker).try_exists()?, TaskConflict);
+        ensure!(!admin.join(marker).try_exists()?, TaskConflict);
     }
     let index = run(dir, &["ls-files", "--stage", "-z"], false)?;
     let mut review = Review {
@@ -184,6 +184,7 @@ fn plan(
     };
     let mut hash = Sha256::new();
     hash.update(project.as_bytes());
+    hash.update(admin.as_os_str().as_encoded_bytes());
 
     match &review.change {
         Mutation::Discard { path } => {
@@ -278,11 +279,12 @@ fn execute(dir: &Path, r: &Review) -> Result<()> {
             cmd.args(["reset", "--quiet", "--"]).args(&r.paths);
         }
         Mutation::Commit { message } => {
+            let admin = metadata_dir(dir)?;
             snapshot = tempfile::Builder::new()
                 .prefix("legion-index-")
-                .tempdir_in(dir.join(".git"))?;
+                .tempdir_in(&admin)?;
             let index = snapshot.path().join("index");
-            let source = dir.join(".git/index");
+            let source = admin.join("index");
             let mut original = legion::local::regular(&source).map_err(|_| PermissionDenied)?;
             let mut private = std::fs::File::create_new(&index)?;
             std::io::copy(&mut original, &mut private)?;
@@ -401,7 +403,7 @@ impl Workspace {
             if let Mutation::Discard { path } = &review.change {
                 let snapshot = restore.ok_or(InvalidRequest)?;
                 // Exclude cooperating Git writers from the last check through atomic replacement.
-                let lock = dir.join(".git/index.lock");
+                let lock = metadata_dir(&dir)?.join("index.lock");
                 let handle = std::fs::File::create_new(&lock).map_err(|_| GitIndexLocked)?;
                 let _lock = tempfile::TempPath::try_from_path(lock)?;
                 let _handle = handle;

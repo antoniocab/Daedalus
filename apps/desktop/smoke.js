@@ -117,6 +117,49 @@ void (async () => {
         () => $('.clockMode[data-mode="auto"]'),
         "perfil de Reloj persistente",
       );
+      const bridge = (args) =>
+        window.webkit.messageHandlers.desktop.postMessage(args);
+      const layout = await bridge({ op: "restore" });
+      const thread = layout.projects.find(
+        (p) => p.project === layout.active,
+      ).thread;
+      const chatOp = (action, data = {}) =>
+        bridge({
+          op: "chat",
+          project: layout.active,
+          operation: { thread, action, ...data },
+        });
+      for (const choice of ["local", "remote"]) {
+        const info = await chatOp("info");
+        await chatOp("draft", {
+          revision: info.draft_revision,
+          text: "Otra sesión " + choice,
+          attachments: [],
+        });
+        type("Local " + choice);
+        await wait(
+          () => $("[data-draft=compare]:enabled"),
+          "conflicto de borrador",
+        );
+        $("[data-draft=compare]").click();
+        await wait(
+          () =>
+            $(".draftConflict pre")?.textContent === "Otra sesión " + choice,
+          "comparar",
+        );
+        if ($(".composer textarea").value !== "Local " + choice)
+          throw Error("texto perdido");
+        $('[data-draft="' + choice + '"]').click();
+        await wait(() => !$(".draftConflict"), "resolver borrador");
+        await window.flushDrafts();
+        const expected =
+          choice === "remote" ? "Otra sesión remote" : "Local local";
+        if (
+          (await chatOp("info")).text !== expected ||
+          $(".composer textarea").value !== expected
+        )
+          throw Error("resolución de borrador");
+      }
       $(".configure").click();
       await wait(
         () =>
@@ -520,6 +563,26 @@ void (async () => {
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";
         await wait(() => $(selector), action);
+        if (action === "apply") {
+          $('.tree [title="src"]').click();
+          await wait(() => $('.tree [title="src/lib.rs"]'), "abrir fuente");
+          $('.tree [title="src/lib.rs"]').click();
+          await wait(
+            () => $(".cm-content")?.textContent.includes("{ 1 }"),
+            "editor original",
+          );
+          if (window.dirtyTest) {
+            $(".cm-content").focus();
+            if (!document.execCommand("insertText", false, "// local "))
+              throw Error("edición local");
+            await wait(() => $(".modified"), "cambio pendiente");
+          }
+          $(".switch button:last-child").click();
+          await wait(
+            () => $(".gitRef")?.textContent.includes("feature"),
+            "rama enlazada",
+          );
+        }
         $(selector).click();
         await new Promise((r) => setTimeout(r, 150));
       }
@@ -527,6 +590,36 @@ void (async () => {
         () => $(".goals")?.textContent.includes("Aplicado"),
         "aplicado",
       );
+      if (window.dirtyTest) {
+        await wait(
+          () =>
+            $(".fileNotice")?.textContent.includes("Conservamos tu edición"),
+          "aviso de cambios locales",
+        );
+        if (
+          !$(".cm-content").textContent.includes("// local ") ||
+          !$(".modified")
+        )
+          throw Error("edición perdida");
+      } else {
+        await wait(
+          () =>
+            /value\(\) -> u8\s*\{\s*3\s*\}/.test(
+              $(".cm-content")?.textContent ?? "",
+            ),
+          "editor sincronizado",
+        );
+      }
+      await wait(
+        () =>
+          $('.gitRow [title="tests/extra.rs"]') &&
+          $('.gitRow [title="src/lib.rs"]'),
+        "Git sincronizado",
+      );
+      if (!window.dirtyTest) {
+        $(".back").click();
+        await wait(() => !$(".cm-content"), "volver al chat");
+      }
       return finish(null);
     }
     const insert = (value) => {

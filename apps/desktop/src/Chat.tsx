@@ -51,6 +51,7 @@ type Row = { who: string; text: string; request?: string; complete?: boolean };
 type Page = { type: string; seq: number; body: Body; thread: string };
 
 export function Chat({
+  onApplied,
   preferences,
   command,
   api,
@@ -59,6 +60,7 @@ export function Chat({
   branch,
   visible,
 }: {
+  onApplied: () => void;
   preferences?: Settings;
   command: (name: string) => void;
   api: Client;
@@ -140,11 +142,71 @@ export function Chat({
     attachments: [] as string[],
   });
   const chain = useRef(Promise.resolve());
-  const op = <T,>(action: string, extra: Record<string, unknown> = {}) =>
-    api.chat<T>({ action, thread: thread.thread, ...extra });
+  const conflict = useRef(false);
+  const [disputed, dispute] = useState(false);
+  const [remote, compare] = useState<Info>();
+  async function op<T>(action: string, extra: Record<string, unknown> = {}) {
+    try {
+      return await api.chat<T>({ action, thread: thread.thread, ...extra });
+    } catch (e) {
+      if ((e instanceof Error ? e.message : String(e)) === "draft_conflict") {
+        conflict.current = true;
+        dispute(true);
+        compare(undefined);
+      }
+      throw e;
+    }
+  }
+  async function resolveDraft(choice: "compare" | "local" | "remote") {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await chain.current;
+      if (choice === "compare" || !remote) {
+        compare(await op<Info>("info"));
+        report("");
+        return;
+      }
+      const d = draft.current;
+      if (choice === "local") {
+        const value = d.value;
+        const result = await op<{ revision: string }>("draft", {
+          revision: remote.draft_revision,
+          text: value,
+          attachments: d.attachments,
+        });
+        d.revision = result.revision;
+        d.saved = value;
+      } else {
+        const latest = await op<Info>("info");
+        if (latest.draft_revision !== remote.draft_revision) {
+          compare(latest);
+          report(
+            "La otra sesión volvió a editar el borrador. Revisa la versión nueva.",
+          );
+          return;
+        }
+        d.revision = latest.draft_revision;
+        d.attachments = latest.attachments;
+        d.saved = d.value = latest.text;
+        setText(latest.text);
+        resetHistory();
+      }
+      conflict.current = false;
+      dispute(false);
+      compare(undefined);
+      setSaving(d.value !== d.saved);
+      report("");
+    } catch (e) {
+      report(reason(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   function save() {
     const d = draft.current;
     const task = chain.current.then(async () => {
+      if (conflict.current) throw Error("draft_conflict");
       if (!d.revision || d.saved === d.value) {
         setSaving(false);
         return;
@@ -346,7 +408,7 @@ export function Chat({
     if (visible) end.current?.scrollIntoView();
   }, [rows, visible]);
   useEffect(() => {
-    if (!saving) return;
+    if (!saving || disputed) return;
     const timer = setTimeout(
       () =>
         save()
@@ -355,7 +417,7 @@ export function Chat({
       300,
     );
     return () => clearTimeout(timer);
-  }, [text, saving]);
+  }, [text, saving, disputed]);
   const external = !picker.team && !!provider && provider !== "cabra";
   const slash = text.trimStart().startsWith("/");
   const menu =
@@ -549,6 +611,7 @@ export function Chat({
       command(name);
   }
   const blocked =
+    disputed ||
     busy ||
     !ready ||
     !text.trim() ||
@@ -693,6 +756,7 @@ export function Chat({
     <>
       {ready && (
         <Goals
+          onApplied={onApplied}
           picker={picker}
           preferences={preferences}
           api={api}
@@ -703,30 +767,71 @@ export function Chat({
       )}
       {conversation}
       <div className="bottom">
-        {notice && (
-          <div role="alert">
-            <CloudOff />
-            {notice}
-            <button
-              onClick={async () => {
-                try {
-                  await save();
-                  report("");
-                  setReady(false);
-                  reload((v) => v + 1);
-                } catch (e) {
-                  report(reason(e));
-                }
-              }}
-            >
-              Reconectar
-            </button>
+        {disputed ? (
+          <div className="draftConflict" role="alert">
+            <strong>Dos versiones del borrador</strong>
+            <span>{notice || "Tu texto sigue en el editor."}</span>
+            {remote ? (
+              <>
+                <div>Guardado en otra sesión</div>
+                <pre>{remote.text || "(sin texto)"}</pre>
+                {remote.attachments.length > 0 && (
+                  <small>Adjuntos · {remote.attachments.join(", ")}</small>
+                )}
+                <button
+                  disabled={busy}
+                  data-draft="local"
+                  onClick={() => resolveDraft("local")}
+                >
+                  Reemplazar el guardado con mi borrador
+                </button>
+                <button
+                  disabled={busy}
+                  data-draft="remote"
+                  onClick={() => resolveDraft("remote")}
+                >
+                  Descartar el mío y cargar el guardado
+                </button>
+              </>
+            ) : (
+              <button
+                disabled={busy}
+                data-draft="compare"
+                onClick={() => resolveDraft("compare")}
+              >
+                Comparar borradores
+              </button>
+            )}
           </div>
+        ) : (
+          notice && (
+            <div role="alert">
+              <CloudOff />
+              {notice}
+              <button
+                onClick={async () => {
+                  try {
+                    await save();
+                    report("");
+                    setReady(false);
+                    reload((v) => v + 1);
+                  } catch (e) {
+                    report(reason(e));
+                  }
+                }}
+              >
+                Reconectar
+              </button>
+            </div>
+          )
         )}
         {draft.current.attachments.length > 0 && (
           <small>
             Adjuntos del borrador · {draft.current.attachments.join(", ")}
-            <button disabled={busy || !ready} onClick={removeAttachments}>
+            <button
+              disabled={disputed || busy || !ready}
+              onClick={removeAttachments}
+            >
               Quitar adjuntos
             </button>
             {external && (
@@ -952,26 +1057,29 @@ export function Chat({
             </>
           )}
           <div className="grow" />
-          {saving
-            ? "Borrador pendiente"
-            : slash
-              ? "Comando local"
-              : picker.team
-                ? "Revisar antes de iniciar /goal"
-                : external
-                  ? extra
-                    ? "Revisar · " +
-                      [
-                        selected.length && selected.length + " turnos",
-                        attachments.length && attachments.length + " adjuntos",
-                        recall.trim() && "recuerdos",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : strict
-                      ? "Solo mensaje · confirmar"
-                      : "Solo el mensaje actual"
-                  : "Sin consumo de cuota"}
+          {disputed
+            ? "Borrador en conflicto"
+            : saving
+              ? "Borrador pendiente"
+              : slash
+                ? "Comando local"
+                : picker.team
+                  ? "Revisar antes de iniciar /goal"
+                  : external
+                    ? extra
+                      ? "Revisar · " +
+                        [
+                          selected.length && selected.length + " turnos",
+                          attachments.length &&
+                            attachments.length + " adjuntos",
+                          recall.trim() && "recuerdos",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : strict
+                        ? "Solo mensaje · confirmar"
+                        : "Solo el mensaje actual"
+                    : "Sin consumo de cuota"}
         </footer>
       </div>
     </>

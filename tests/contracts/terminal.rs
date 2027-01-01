@@ -218,3 +218,16 @@ fn stop_job_checks_membership_and_keeps_both_shells_alive() {
         client.call(action(p, id, "close"));
     }
 }
+
+#[test]
+#[ignore = "Git worktrees and local PTY"]
+fn linked_worktree_terminal_reports_own_branch() {
+    let (h, mut a, _, pa, _) = setup();
+    let main = h.dir.path().join("beta");
+    super::git::git(&main, &["init", "-b", "main"]);
+    super::git::git(&main, &["commit", "--allow-empty", "-m", "base"]);
+    super::git::git(&main, &["worktree", "add", "-b", "linked", "../alpha"]);
+    let opened = a.call(open(&pa));
+    assert_eq!(opened["branch"], "linked", "{opened}");
+    a.call(action(&pa, &opened["id"], "close"));
+}

@@ -183,8 +183,7 @@ export function reason(e: unknown) {
       "El archivo cambió en disco. Tu edición sigue aquí. Copia los cambios que quieras conservar antes de recargar.",
     operation_uncertain:
       "No se pudo confirmar el guardado. Comprueba el archivo en disco antes de continuar.",
-    draft_conflict:
-      "El borrador cambió en otra sesión. Copia tu texto antes de recargar.",
+    draft_conflict: "El borrador cambió en otra sesión. Tu texto sigue aquí.",
     provider_unavailable:
       "El proveedor no está disponible. Comprueba su CLI y el modelo.",
     terminal_unavailable: "La terminal no está disponible.",

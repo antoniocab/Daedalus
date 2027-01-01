@@ -7,6 +7,12 @@ app="$dir/Test.app"
 cp -R "${DAEDALUS_APP:-target/Daedalus.app}" "$app"
 swiftc -D GOAL_FIXTURE -module-cache-path "$PWD/target/swift-cache" apps/macos/Shared/Session.swift apps/macos/Daedalus/*.swift -o "$app/Contents/MacOS/Daedalus"
 codesign --force --sign - "$app"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git init -q -b main "$dir/base"
+git -C "$dir/base" config user.name Fixture
+git -C "$dir/base" config user.email fixture@example.invalid
+git -C "$dir/base" commit -q --allow-empty -m base
+git -C "$dir/base" worktree add -q -b feature "$dir/A"
 mkdir -p "$dir/A/src" "$dir/A/tests" "$dir/bin"
 cp piloto/ciclo/Cargo.toml piloto/ciclo/Cargo.lock "$dir/A/"
 cat > "$dir/A/src/lib.rs" <<'RS'
@@ -14,6 +20,8 @@ pub fn value() -> u8 { 1 }
 #[test] fn check() { assert_eq!(value(), 3); }
 RS
 printf '%s\n' '#[test] fn old() { assert_eq!(reloj_legion::value(), 3); }' > "$dir/A/tests/value.rs"
+git -C "$dir/A" add .
+git -C "$dir/A" commit -qm fixture
 cat > "$dir/bin/opencode" <<'PY'
 #!/usr/bin/python3
 import sys,pathlib,json
@@ -60,7 +68,7 @@ chmod 600 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal() {
     /usr/bin/timeout 105 "$app/Contents/MacOS/Daedalus" --smoke --goal-test --compact-test "$@"
 }
-run_goal > "$dir/review.log"
+run_goal "$@" > "$dir/review.log" || { cat "$dir/review.log"; exit 1; }
 cat "$dir/review.log"
 for action in show approve apply; do
     grep -q "revisión nativa · $action" "$dir/review.log"

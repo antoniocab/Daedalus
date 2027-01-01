@@ -60,10 +60,8 @@ fn shell_path(request: Option<String>) -> Result<String> {
     Ok(shell)
 }
 fn branch(dir: &Path) -> Option<String> {
-    let path = dir.join(".git/HEAD");
-    if !dir.join(".git").symlink_metadata().ok()?.is_dir()
-        || !path.symlink_metadata().ok()?.is_file()
-    {
+    let path = super::git::metadata_dir(dir).ok()?.join("HEAD");
+    if !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
     let mut text = String::new();

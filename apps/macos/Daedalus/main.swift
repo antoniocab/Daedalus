@@ -108,7 +108,8 @@ final class Desktop: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWith
             let script = try! String(contentsOf:url,encoding:.utf8)
             let goalTest = CommandLine.arguments.contains("--goal-test")
             let gitTest = CommandLine.arguments.contains("--git-test")
-            web.evaluateJavaScript("window.goalTest = \(goalTest); window.gitTest = \(gitTest); window.testPhase = '\(phase)';\n" + script) { _, error in
+            let dirtyTest = CommandLine.arguments.contains("--dirty-test")
+            web.evaluateJavaScript("window.dirtyTest = \(dirtyTest); window.goalTest = \(goalTest); window.gitTest = \(gitTest); window.testPhase = '\(phase)';\n" + script) { _, error in
                 if let error { self.fail(error.localizedDescription) }
             }
         }

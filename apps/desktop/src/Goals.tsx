@@ -1,5 +1,5 @@
 import { goalFiles } from "./goalFiles";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Client, reason } from "./platform";
 import "./goals.css";
 
@@ -55,6 +55,7 @@ const phases: Record<string, string> = {
 };
 
 export function Goals({
+  onApplied,
   picker,
   preferences,
   api,
@@ -62,6 +63,7 @@ export function Goals({
   initial,
   request,
 }: {
+  onApplied: () => void;
   picker: Picker;
   preferences?: Settings;
   api: Client;
@@ -83,6 +85,13 @@ export function Goals({
   const [task, setTask] = useState("");
   const [key, newKey] = useState("");
   const view = status?.view;
+  const notified = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (goal && view?.phase === "applied" && notified.current !== goal) {
+      notified.current = goal;
+      onApplied();
+    }
+  }, [goal, view?.phase, onApplied]);
   const done =
     view && ["failed", "cancelled", "applied", "rejected"].includes(view.phase);
   async function setup(text: string) {
