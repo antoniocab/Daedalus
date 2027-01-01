@@ -145,10 +145,11 @@ Ejecuta desde la raíz en macOS arm64 con las dependencias de escritorio y Cargo
 set -e
 bash piloto/d024/accept.sh checks
 bash piloto/d024/accept.sh tests
-export DAEDALUS_APP=target/M45/Daedalus.app
+export DAEDALUS_APP="$PWD/target/M456/Daedalus.app"
 sh apps/macos/Daedalus/build.sh
-sh apps/macos/Daedalus/test.sh
 codesign --verify --deep --strict "$DAEDALUS_APP"
+sh apps/macos/Daedalus/test.sh
+sh apps/macos/Daedalus/test-goals.sh --dirty-test
 ```
 
 La primera batería incluye los contratos normalmente omitidos que requieren sockets y procesos locales. La segunda usa el cliente empaquetado y perfiles desechables. Las aprobaciones nativas se simulan en el ensayo. Las ventanas de Reloj, SQLite, la terminal y Git se ejecutan localmente.
@@ -157,6 +158,20 @@ La primera batería incluye los contratos normalmente omitidos que requieren soc
 - `test-m45.sh` cierra y vuelve a abrir A, deniega la observación y comprueba la respuesta local del chat. Con B activo, rechaza peticiones de A y de un hilo ajeno. Reinicia con una restauración pendiente y con un perfil ilegible, comprueba los avisos y verifica que el archivo no cambia.
 - `test-clock.sh` ejercita las interrupciones y el cambio manual. Un resultado ilegible debe quedar sin verificar. La comprobación del formato incluye detener tras escribir y restaurar desde un proceso nuevo.
 - `test-goals.sh`, `test-lifecycle.sh` y la prueba principal conservan la cobertura de M3. La transacción de borrado y la búsqueda se verifican en la base temporal. Las credenciales y los servicios externos quedan fuera del ensayo.
+
+### Aceptación integral M4.5.6
+
+Para repetir la parte local, ejecuta la batería anterior y la verificación conjunta de [Rust, Swift y TypeScript](#verificar-daedalus-desde-legion-m453). El ensayo adicional con `--dirty-test` conserva la edición sin guardar al aplicar un parche. Usa agentes simulados y no consume cuota.
+
+En macOS arm64 pasaron las 366 pruebas Rust, incluidos 118 contratos, el formato, la compilación, Clippy con avisos como errores, la firma local y las pruebas gráficas. En una ejecución separada, Legion verificó el repositorio con 11 comandos y registró 205 pruebas Rust, una de Node y una de Swift. El ensayo de estabilidad guardó el borrador de B durante el commit de A.
+
+El ensayo con proveedores se hizo por separado sobre `7eaff0c` en macOS arm64. La CLI se conectó por socket privado al host incluido en la app con un perfil y una base desechables. Se autorizó solo un ejemplo Rust sintético de paginación. Para repetirlo se necesita autorización de cuota nueva.
+
+- DeepSeek V4.1 Flash Fast de OpenCode Go planificó y revisó. Codex Luna ejecutó una subtarea. Esfuerzo bajo, tres llamadas de Legion, un intento, sin reintentos.
+- Antes del cambio pasaban 3 de 5 casos. Fallaban la página parcial y el límite de `u64`. El parche sustituyó solo `items / size` por `items.div_ceil(size)` y conservó la protección frente a tamaño cero.
+- Se comprobó el diff antes de autorizar y aplicar con permisos separados. Pasaron los cinco casos y Clippy tras la aplicación. La lectura posterior al cierre del host confirmó un único evento de aplicación.
+
+El ensayo real valida el host y los adaptadores. La interacción gráfica con proveedores reales sobre el propio Daedalus queda para M4.6. Windows, Linux y el uso diario prolongado quedan fuera de esta aceptación.
 
 ## Regresión de estabilidad (macOS)
 
