@@ -63,7 +63,7 @@ El menú de comandos pertenece a Daedalus y funciona con independencia del prove
 | `/plan` · `/review` · `/test` | Preparar un plan, solicitar revisión o ejecutar las pruebas autorizadas de la tarea. |
 | `/audit` · propuesta | [Auditoría independiente](#modo-auditoria) de un commit o conjunto de cambios con presupuesto y evidencias locales. |
 | `/new` · `/resume` · `/fork` · `/compact` · `/clear` | Crear, retomar, bifurcar o resumir el hilo. Limpiar el contexto visible conserva el historial y la memoria. Un hilo derivado no hereda tareas activas ni permisos. |
-| `/model` · `/agents` · `/permissions` · `/mcp` | Elegir modelo, configurar el equipo, revisar permisos y ver conexiones MCP. |
+| `/model` · `/agents` · `/permissions` · `/mcp` | Elegir modelo, configurar el equipo, revisar permisos y gestionar [conexiones MCP de Legion Server](#legion-server-mcp). |
 | `/status` · `/memory` · `/help` | Consultar tarea, objetivo, proveedor, cuotas conocidas, fuentes del grafo y catálogo de comandos. |
 | `/git` · `/diff` · `/commit` · `/terminal` | Abrir Git, ver diferencias solo en Git, preparar el mensaje de commit o abrir la terminal del proyecto. Ningún comando publica por sí solo. |
 | `/init` · `/stop` | Proponer un archivo de instrucciones para revisión o detener la ejecución activa del hilo. |
@@ -359,6 +359,25 @@ El modo determina dónde se trabaja y se combina con Directo, Equipo, Autónomo 
 3. **Reconciliar al reconectar.** Sincronizar cambios lógicos, sin compartir el fichero SQLite. Mantener una cola local persistente con UUID de operación, dispositivo y revisión base. Recuperar cambios desde la última secuencia confirmada, validar permisos vigentes y deduplicar reenvíos. Integrar adiciones independientes, conservar marcas de borrado y pedir resolución ante ediciones incompatibles o borrado concurrente. Sincronizar el código mediante Git. No reproducir aprobaciones, comandos, publicaciones ni acciones de escritorio desde la cola.
 
 **Aceptación remota.** Interrumpir una migración y retomarla sin pérdida ni doble propietario. Desconectar un portátil, editar la misma decisión en ambos lados, borrar un hilo, reiniciar y reconectar dos veces. Verificar que ambas réplicas convergen tras resolver el conflicto, sin resucitar el hilo, duplicar tareas ni perder decisiones independientes. Probar también un dispositivo revocado. Mantener copias recuperables independientes de la sincronización.
+
+<a id="legion-server-mcp"></a>
+#### Conector MCP de Legion Server · después de la primera alpha local
+
+**Objetivo.** Permitir que Hermes Agent y cualquier otro cliente compatible con Model Context Protocol (MCP) gestionen el trabajo de Daedalus en el nodo 24/7, incluso con el escritorio cerrado. El conector será opcional, estará desactivado por defecto y se habilitará por proyecto en Legion Server cuando estén disponibles la autenticación remota y la gestión de proyectos del nodo. Legion Local seguirá funcionando sin abrir puertos. El puente local de coordinación conserva su función independiente.
+
+**Flujo previsto.** Desde Hermes, pedir que se continúe un objetivo de un proyecto alojado en el servidor. El conector devuelve el identificador de la tarea, permite seguir las pruebas y comunica cuándo hay una propuesta pendiente. Al abrir Daedalus, el usuario encuentra el mismo hilo, las evidencias y el diff para decidir.
+
+| Capacidad autorizada | Operaciones previstas |
+|---|---|
+| Consulta | Enumerar solo los proyectos accesibles, abrir hilos, consultar tareas, modelos disponibles, cuotas, estado de Git y diferencias. Leer archivos y memoria únicamente con permiso de lectura para ese contenido. |
+| Trabajo | Crear o continuar conversaciones, iniciar `/goal` o `/audit`, delegar en un equipo permitido y ejecutar verificaciones autorizadas dentro del presupuesto del proyecto. |
+| Seguimiento y control | Recuperar eventos desde el último cursor, consultar resultados y motivos de parada, pausar, reanudar o cancelar tareas y solicitar revisión humana. |
+
+- **Un único motor.** Traducir las herramientas MCP a operaciones del host existente. Reutilizar su cola, historial, permisos y contabilidad. Identificar instancia, proyecto, hilo y tarea. Deduplicar peticiones que inicien trabajo y consultar al propietario tras una desconexión. En modo híbrido el conector actúa solo sobre la copia del servidor.
+- **Acceso revocable.** Autenticar cada cliente y limitarlo por proyecto y operación. Empezar en solo lectura. Revalidar permisos antes de cada efecto y registrar qué cliente lo solicitó. Mostrar y revocar conexiones desde `/mcp`. No entregar credenciales del nodo ni acceso al escritorio del usuario.
+- **Decisión humana.** El agente puede presentar una propuesta y pedir aprobación. Aprobar, aplicar, crear un commit y publicar siguen siendo decisiones separadas del usuario desde un cliente autorizado. Una respuesta del agente nunca concede permisos ni eleva el presupuesto.
+
+**Aceptación.** Con el escritorio cerrado, iniciar un objetivo desde Hermes y repetir la misma petición tras un corte. Comprobar una sola ejecución y un solo cargo. Recuperar el hilo y las pruebas desde otro cliente MCP autorizado y desde Daedalus. Verificar que un proyecto ajeno queda oculto, que la revocación impide nuevas operaciones y que la propuesta sigue sin aplicar hasta la decisión humana. Repetir con el conector desactivado y comprobar que el uso local sigue intacto.
 
 #### Equipo de contingencia local · después de Legion Server v1
 
