@@ -29,6 +29,7 @@ const labels: Record<string, string> = {
   approve: "Aprobar",
   reject: "Rechazar",
   apply: "Aplicar",
+  reconcile: "Revisar recuperación",
 };
 const phases: Record<string, string> = {
   queued: "En cola",
@@ -50,7 +51,10 @@ const phases: Record<string, string> = {
   quota: "Esperando cuota",
   quota_hold: "Pausado por cuota",
   stalled: "Sin progreso",
-  reconcile: "Requiere reconciliación",
+  reconcile: "Aplicación incierta",
+  unavailable: "Recuperación no disponible",
+  awaiting_coordinator: "Esperando coordinador",
+  dispatch_uncertain: "Envío sin confirmar",
   resume_plan: "Plan pendiente",
 };
 
@@ -205,6 +209,10 @@ export function Goals({
       } else setStatus(await api.goal<Status>({ action, goal, thread }));
     } catch (e) {
       const code = e instanceof Error ? e.message : String(e);
+      if (action === "reconcile" && ["patch_conflict", "operation_uncertain"].includes(code)) {
+        report("No se pudo confirmar la recuperación. Actualiza el estado y vuelve a revisar los archivos.");
+        return;
+      }
       report(
         action === "run" &&
           quota &&
@@ -425,8 +433,10 @@ export function Goals({
                       view.progress.total +
                       " tareas · "
                     : ""}
-                  {view.progress.events} eventos · {view.progress.quota_calls}{" "}
-                  llamadas registradas
+                  {view.progress.events} eventos
+                  {view.progress.quota_calls > 0
+                    ? ` · Llamadas del gestor de cuotas · ${view.progress.quota_calls}`
+                    : " · Sin datos de consumo del gestor de cuotas"}
                 </small>
                 <div>
                   {view.actions.map((a) => {

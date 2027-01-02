@@ -3,7 +3,7 @@
 <p align="center">Work with one coding agent or put several on the same task. Choose who plans, writes code and reviews the patch. You decide what gets applied.</p>
 
 <p align="center">
-  <a href="https://github.com/antoniocab/Daedalus/blob/m46/selector/PLAN.md#m46"><img alt="Legion 0.1.0-dev" src="https://img.shields.io/badge/Legion-0.1.0--dev-6554cb"></a>
+  <a href="https://github.com/antoniocab/Daedalus/blob/main/PLAN.md#m46"><img alt="Legion 0.1.0-dev" src="https://img.shields.io/badge/Legion-0.1.0--dev-6554cb"></a>
   <img alt="macOS · Apple silicon" src="https://img.shields.io/badge/macOS-Apple_silicon-374151?logo=apple">
   <a href="docs/legion.md"><img alt="Rust" src="https://img.shields.io/badge/Rust-2024-a44522?logo=rust"></a>
   <a href="#privacy"><img alt="Zero telemetry" src="https://img.shields.io/badge/telemetry-off-167959"></a>
@@ -16,22 +16,22 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="#how-legion-works">How it works</a> · <a href="https://github.com/antoniocab/Daedalus/blob/m46/selector/PLAN.md#m46">Roadmap</a> · <a href="https://github.com/antoniocab/Daedalus/issues/new">Report an issue</a>
+  <a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="#how-legion-works">How it works</a> · <a href="https://github.com/antoniocab/Daedalus/blob/main/PLAN.md#m46">Roadmap</a> · <a href="https://github.com/antoniocab/Daedalus/issues/new">Report an issue</a>
 </p>
 
 <p align="center">
   <a href="docs/images/daedalus-team-en.png"><img src="docs/images/daedalus-team-en.png" width="920" alt="Daedalus team picker with DeepSeek Flash coordinating, GPT-5.4 coding and Claude Sonnet reviewing a pagination fix"></a>
 </p>
-<p align="center"><sub>M4.6.A preview from the development branch <a href="https://github.com/antoniocab/Daedalus/tree/m46/selector"><code>m46/selector</code></a> with sample data. The controls are in Spanish.</sub></p>
+<p align="center"><sub>M4.6.A preview with sample data. The controls are in Spanish.</sub></p>
 
 **Development build for Apple silicon Macs.** Daedalus bundles Legion, a local Rust process that manages projects, permissions and agent runs. The macOS app builds from source. Windows and Linux are planned. There is no public alpha download yet.
 
 ## Clone and build
 
-Install Git, stable Rust with Cargo, Node.js with npm, and the Xcode Command Line Tools. These commands build the branch shown above. The first build needs a network connection to download dependencies. The app build runs Cargo offline.
+Install Git, stable Rust with Cargo, Node.js with npm, and the Xcode Command Line Tools. The first build needs a network connection to download dependencies. The app build runs Cargo offline.
 
 ```sh
-git clone --branch m46/selector https://github.com/antoniocab/Daedalus.git
+git clone https://github.com/antoniocab/Daedalus.git
 cd Daedalus
 cargo fetch --locked
 npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
@@ -94,13 +94,13 @@ The desktop profile lives at `~/Library/Application Support/Daedalus/desktop`, s
 | Stage | Scope |
 | --- | --- |
 | Available from source | macOS workspace, persistent chat, team cycles, Git, terminal, graph memory and patch recovery. |
-| [M4.6](https://github.com/antoniocab/Daedalus/blob/m46/selector/PLAN.md#m46-estabilidad) | Improve startup, project checks, failure diagnosis and handoffs. Complete a change to Daedalus from within the app. |
+| [M4.6](https://github.com/antoniocab/Daedalus/blob/main/PLAN.md#m46-estabilidad) | Improve startup, project checks, failure diagnosis and handoffs. Complete a change to Daedalus from within the app. |
 | Planned | Independent `/audit` mode, native agent sessions and Windows and Linux desktop adapters. |
 | After the local alpha | Optional Legion Server for self-hosting and MCP clients. Hybrid synchronization follows later. |
 
 ## Development
 
-[Legion CLI guide](docs/legion.md) · [Build and test](docs/legion.md#development) · [Desktop guide (Spanish)](apps/desktop/README.md) · [Full plan (Spanish)](https://github.com/antoniocab/Daedalus/blob/m46/selector/PLAN.md)
+[Legion CLI guide](docs/legion.md) · [Build and test](docs/legion.md#development) · [Desktop guide (Spanish)](apps/desktop/README.md) · [Full plan (Spanish)](https://github.com/antoniocab/Daedalus/blob/main/PLAN.md)
 
 Enable [Gitleaks](docs/legion.md#secret-scanning-with-gitleaks) before your first commit. When [reporting a bug](https://github.com/antoniocab/Daedalus/issues/new), include the revision, macOS version, steps to reproduce and expected behavior. Remove credentials, private paths and project content.
 

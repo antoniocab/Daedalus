@@ -236,6 +236,17 @@ fn real_patch_requires_two_distinct_permissions() -> anyhow::Result<()> {
 #[test]
 #[ignore = "Unix sockets and temporary patch recovery"]
 fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> anyhow::Result<()> {
+    uncertain_patch(None)
+}
+
+#[test]
+#[ignore = "Unix sockets and temporary checkout replacements"]
+fn uncertain_patch_survives_bind_and_move() -> anyhow::Result<()> {
+    uncertain_patch(Some(legion::ProjectDecision::Bind))?;
+    uncertain_patch(Some(legion::ProjectDecision::Move))
+}
+
+fn uncertain_patch(relink: Option<legion::ProjectDecision>) -> anyhow::Result<()> {
     use legion::{
         Store,
         cycle::Proposal,
@@ -250,34 +261,58 @@ fn uncertain_patch_requires_fresh_scoped_confirmation_then_unblocks_peer() -> an
     ]);
     patch::materialize(&repo, &base)?;
     let mut store = Store::open(&dir.path().join("legion.sqlite3"), &repo)?;
-    let propose = |s: &mut Store, key: &str, file: &str, text: &str| -> anyhow::Result<_> {
-        let old = patch::snapshot(&repo)?;
-        let mut new = old.clone();
-        new.insert(file.into(), text.into());
-        let receipt = Receipt {
-            scope: vec![],
-            task: key.into(),
-            base: patch::base_digest(&repo, &old)?,
-            result: Proposal {
-                plan: key.into(),
-                review: "ok".into(),
-                evidence: "local".into(),
-                attempt: 1,
-                diff: patch::diff(&old, &new)?,
-            },
+    let propose =
+        |repo: &Path, s: &mut Store, key: &str, file: &str, text: &str| -> anyhow::Result<_> {
+            let old = patch::snapshot(repo)?;
+            let mut new = old.clone();
+            new.insert(file.into(), text.into());
+            let receipt = Receipt {
+                scope: vec![],
+                task: key.into(),
+                base: patch::base_digest(repo, &old)?,
+                result: Proposal {
+                    plan: key.into(),
+                    review: "ok".into(),
+                    evidence: "local".into(),
+                    attempt: 1,
+                    diff: patch::diff(&old, &new)?,
+                },
+            };
+            let detail = serde_json::to_string(&receipt)?;
+            let (goal, _) = s.run_cycle(key, key, |_| Ok((detail.clone(), vec![])))?;
+            let token = patch::token(goal.id, &detail, &s.approval_salt()?)?;
+            s.approve_receipt(goal.id, &token)?;
+            Ok((goal.id, token))
         };
-        let detail = serde_json::to_string(&receipt)?;
-        let (goal, _) = s.run_cycle(key, key, |_| Ok((detail.clone(), vec![])))?;
-        let token = patch::token(goal.id, &detail, &s.approval_salt()?)?;
-        s.approve_receipt(goal.id, &token)?;
-        Ok((goal.id, token))
-    };
-    let (a, t) = propose(&mut store, "first", "a.py", "a=2\n")?;
+    let (a, t) = propose(&repo, &mut store, "first", "a.py", "a=2\n")?;
     let checked = store.pending_patch(a, &t)?.check()?;
     let claim = store.claim_patch(checked)?;
     fs::write(repo.join("a.py"), "local=1\n")?;
     assert!(claim.execute().is_err());
-    let (b, key) = propose(&mut store, "second", "b.py", "b=2\n")?;
+    let repo = if let Some(decision) = relink {
+        let project = store.project_id().parse()?;
+        let stale = store.patch_intent(a)?.inspect()?.confirmation()?;
+        let saved = dir.path().join("saved");
+        fs::rename(&repo, &saved)?;
+        let dest = if decision == legion::ProjectDecision::Move {
+            dir.path().join("new")
+        } else {
+            repo
+        };
+        fs::create_dir(&dest)?;
+        for name in ["a.py", "b.py"] {
+            fs::copy(saved.join(name), dest.join(name))?;
+        }
+        store.resolve_project(project, &dest, decision)?;
+        let inspection = store.patch_intent(a)?.inspect()?;
+        assert_ne!(inspection.confirmation()?, stale);
+        assert!(store.confirm_recovery(inspection, &stale).is_err());
+        assert!(store.approve_receipt(a, &t).is_err());
+        dest
+    } else {
+        repo
+    };
+    let (b, key) = propose(&repo, &mut store, "second", "b.py", "b=2\n")?;
     drop(store);
     let h = launch_at(dir);
     let mut c = h.raw();

@@ -777,6 +777,16 @@ pub fn run(
         if last.elapsed() >= timeout {
             // A tick can replace a pending timer with a new worker. Recheck
             // ownership after looking at the durable queue, not just before.
+            // The desktop redeems proofs through a private pipe, not grants.
+            // Give it time to reconnect, but release the profile promptly on EOF.
+            let launching = last.elapsed() < Duration::from_secs(120)
+                && ticket
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Control interrumpido"))?
+                    .launcher_open;
+            if launching {
+                continue;
+            }
             if workspace.scheduled_work()? {
                 last = Instant::now();
             } else if Arc::strong_count(&workspace) == 1 {

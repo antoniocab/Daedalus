@@ -140,6 +140,18 @@ impl Control {
         }
         Some(lease.permission)
     }
+    // Identity loss closes the terminal. Expiry during the catalog lookup
+    // parks it, just as expiry before the lookup does.
+    fn after_validation(&mut self, project: Uuid, valid: bool, now: Instant) -> Option<Lease> {
+        if !valid {
+            self.terminals.remove(&project);
+            self.clear_lease();
+            return None;
+        }
+        self.expire(now);
+        self.lease.take()
+    }
+
     pub fn execute(
         &mut self,
         cmd: Command,
@@ -149,7 +161,7 @@ impl Control {
     ) -> Reply {
         let denied = || Reply::error(ErrorCode::PermissionDenied);
         self.expire(Instant::now());
-        let Some(lease) = self.lease.take() else {
+        let Some(lease) = self.lease.as_ref() else {
             return denied();
         };
         // A Git read grant can preview a change, never confirm one.
@@ -157,14 +169,12 @@ impl Control {
         if lease.project != project
             || (lease.permission != needed && !(preview && lease.permission == Permission::Git))
         {
-            self.lease = Some(lease);
             return denied();
         }
-        if ws.authorized_root(&lease.root, project).is_err() || Instant::now() >= lease.until {
-            self.clear_lease();
-            self.terminals.remove(&project);
+        let valid = ws.authorized_root(&lease.root, project).is_ok();
+        let Some(lease) = self.after_validation(project, valid, Instant::now()) else {
             return denied();
-        }
+        };
         let closing = matches!(
             cmd,
             Command::Terminal {
@@ -299,6 +309,11 @@ fn expiry_is_monotonic_and_never_extends_on_status() {
     };
     c.expire(now);
     let _ = c.status(&Capabilities::default());
-    c.expire(now + TTL);
+    let project = c.lease.as_ref().unwrap().project;
+    c.terminals.insert(project, terminal::Session::default());
+    assert!(c.after_validation(project, true, now + TTL).is_none());
     assert!(c.lease.is_none());
+    assert!(c.terminals.contains_key(&project));
+    assert!(c.after_validation(project, false, now + TTL).is_none());
+    assert!(!c.terminals.contains_key(&project));
 }

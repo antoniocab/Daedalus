@@ -708,3 +708,27 @@ echo '{"type":"turn.completed"}'
         }
     }
 }
+
+#[test]
+#[ignore = "Unix sockets and real idle deadline"]
+fn launcher_keeps_reconnect_window_but_exit_releases_profile() {
+    let (mut h, mut pipe) = renewable();
+    std::thread::sleep(Duration::from_millis(2500));
+    let mut c = h.raw();
+    assert_eq!(c.call(hello(Some(h.ticket)))["pid"], h.child.id());
+    drop(c);
+    std::thread::sleep(Duration::from_millis(2500));
+    let next = renew(&mut h, &mut pipe);
+    let mut owner = h.raw();
+    assert_eq!(owner.call(hello(Some(next)))["pid"], h.child.id());
+    drop(owner);
+    drop(h.child.stdin.take());
+    for _ in 0..60 {
+        if let Some(status) = h.child.try_wait().unwrap() {
+            assert!(status.success());
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("desktop helper retained the profile after launcher exit")
+}

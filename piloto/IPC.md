@@ -427,7 +427,19 @@ Desde M3.5, `release_permission` libera el permiso activo del controlador sin ce
 
 ## D-024.1 · Esperas y desconexiones
 
-El cliente reserva 25 segundos para Usage y 180 para consultas o cambios Git. Una respuesta completa, incluido un error de protocolo tipado, restaura la espera original. Si falla el transporte o no se puede restaurar el plazo, se descarta la conexión. Un cambio Git confirmado que pierde la respuesta devuelve `operation_uncertain`. Reconecta y consulta el estado antes de decidir sobre otra operación. La reconexión requiere permisos nuevos.
+Los plazos de lectura del socket dependen de la operación. Se restaura el valor interactivo al terminar. Si falla la restauración, el cliente descarta la conexión.
+
+| Operación | Rust | macOS |
+| --- | ---: | ---: |
+| Interactiva | 5 s | 4 s |
+| Consulta de cuotas sin actualizar | 25 s | 4 s |
+| Actualización de cuotas | 25 s | 35 s |
+| Registro de instancia | 35 s | 35 s |
+| Git, aplicación y reconciliación de parches | 180 s | 180 s |
+
+El sondeo de cuenta puede tardar 15 s. Git puede combinar lecturas de 10 s con un hook o una publicación de hasta 90 s. Ante `operation_uncertain`, comprueba el estado antes de repetir una escritura.
+
+Mientras el canal privado de renovación siga abierto, el host admite hasta 120 s de inactividad para conectar o reconectar. Esto no amplía la vigencia de los permisos. Tras caducar un permiso de terminal, la misma sesión puede renovarlo y recuperar su terminal si el proyecto sigue siendo válido. Una desconexión real cierra las terminales de esa sesión y exige permisos nuevos.
 
 En el modo de diagnóstico con `--chat-db`, un turno activo envía `chat_pending` cada dos segundos de silencio. El cursor permanece en el último evento entregado. Un lector desconectado no cancela el turno.
 
