@@ -20,6 +20,7 @@ pub fn value() -> u8 { 1 }
 #[test] fn check() { assert_eq!(value(), 3); }
 RS
 printf '%s\n' '#[test] fn old() { assert_eq!(reloj_legion::value(), 3); }' > "$dir/A/tests/value.rs"
+echo '// ONLY_CONTEXT' > "$dir/A/src/contract.rs"
 git -C "$dir/A" add .
 git -C "$dir/A" commit -qm fixture
 cat > "$dir/bin/opencode" <<'PY'
@@ -43,14 +44,29 @@ if exe.name=='opencode':
   sys.exit(0)
  if 'Planifica sin herramientas' in msg:
   assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#low',sys.argv
-  reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs','tests/value.rs','tests/extra.rs'],after=[],slot=0)])
+  assert json.loads(msg.splitlines()[-1])['paralelismo']==2
+  reply=dict(reason='dependent',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0),dict(task='tests',files=['tests/value.rs','tests/extra.rs'],after=[0],slot=0)])
  else:
   assert sys.argv[sys.argv.index('--model')+1]=='opencode/test-free#high',sys.argv
+  review=json.loads(msg.splitlines()[-1])
+  assert json.loads(review['plan'])['tasks'][1]['after']==[0]
+  assert 'ONLY_CONTEXT' in review['contexto']['src/contract.rs']
+  assert '{ 1 }' in review['originales']['src/lib.rs'] and 'src/lib.rs' in review['diff'] and review['pruebas']
+  assert any(line.startswith('+') and line[1:].strip() in ('3','pub fn value() -> u8 { 3 }') for line in review['diff'].splitlines())
   reply=dict(approved=True,review='verified')
  print(json.dumps(dict(type='text',part=dict(text=json.dumps(reply)))))
 else:
  assert 'model_reasoning_effort="medium"' in sys.argv,sys.argv
- pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps([dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }'),dict(file='tests/value.rs',before='fn old()',after='fn value()'),dict(file='tests/extra.rs',before='',after='#[test] fn extra() { assert_eq!(reloj_legion::value(), 3); }')]))
+ data=json.loads(msg.splitlines()[-1])
+ inputs=data['solo_lectura']
+ assert 'ONLY_CONTEXT' in inputs['contexto']['src/contract.rs']
+ if data['encargo']=='fix':
+  assert not inputs['dependencias'] and list(data['editables'])==['src/lib.rs']
+  edits=[dict(file='src/lib.rs',before='{ 1 }',after='{ 3 }')]
+ else:
+  assert '{ 3 }' in inputs['dependencias']['src/lib.rs'] and 'src/lib.rs' not in data['editables']
+  edits=[dict(file='tests/value.rs',before='fn old()',after='fn value()'),dict(file='tests/extra.rs',before='',after='#[test] fn extra() { assert_eq!(reloj_legion::value(), 3); }')]
+ pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(edits))
 PY
 cp "$dir/bin/opencode" "$dir/bin/codex"
 cat > "$dir/bin/claude" <<'SH'
@@ -79,8 +95,8 @@ cargo test --manifest-path "$dir/A/Cargo.toml" --locked --offline --quiet
 sleep 2
 touch -t 202501010000 "$LEGION_CLAUDE_USAGE_FILE"
 run_goal --restart
-test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\nopencode\nopencode\nopencode\ncodex\nopencode')"
+test "$(cat "$dir/bin/calls")" = "$(printf 'opencode\nopencode\nopencode\nopencode\ncodex\ncodex\nopencode')"
 echo "OK · Reloj, permiso separado, restauración temporal y formato permanente"
 echo "OK · un Enter, una llamada sin contexto, modelo y esfuerzo verificados"
 echo "OK · cuotas por perfil, 5 horas, 7 días, caducidad y autorización del planificador"
-echo "OK · /goal, revisión, aprobación, aplicación y recuperación sin repetir llamadas"
+echo "OK · /goal, dos tareas dependientes, contexto de lectura, revisión del coordinador, aprobación, aplicación y recuperación sin repetir llamadas"

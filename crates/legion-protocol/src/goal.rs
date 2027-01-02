@@ -96,7 +96,16 @@ pub struct Progress {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct PlannedTask {
+    pub task: String,
+    pub files: Vec<String>,
+    pub after: Vec<usize>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct View {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<PlannedTask>,
     pub uuid: Uuid,
     pub kind: Kind,
     pub thread: Option<Uuid>,

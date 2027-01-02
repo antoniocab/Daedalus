@@ -248,6 +248,7 @@ pub struct Outcome {
 /// A single, preauthorized review of a verified production diff. Separate from
 /// the simulation catalog. No relay retries or feedback to a different account.
 pub struct ReviewRoute {
+    pub(crate) coordinator_inputs: bool,
     pub(crate) effort: Option<legion::Effort>,
     adapter: String,
     model: String,
@@ -261,19 +262,34 @@ impl ReviewRoute {
     }
 
     pub fn packet(&self, task: &str, checked: &legion::cycle::Checked) -> Result<String> {
+        self.review_packet(task, checked, || serde_json::json!({}))
+    }
+
+    pub(crate) fn review_packet(
+        &self,
+        task: &str,
+        checked: &legion::cycle::Checked,
+        inputs: impl FnOnce() -> serde_json::Value,
+    ) -> Result<String> {
         ensure!(
             !checked.diff.is_empty() && !checked.evidence.is_empty(),
             "Faltan pruebas o cambios"
         );
-        let body = serde_json::to_string(
-            &serde_json::json!({"objetivo":task,"diff":checked.diff,"pruebas":checked.evidence}),
-        )?;
+        let mut data = if self.coordinator_inputs {
+            inputs()
+        } else {
+            serde_json::json!({})
+        };
+        data["objetivo"] = serde_json::json!(task);
+        data["diff"] = serde_json::json!(checked.diff);
+        data["pruebas"] = serde_json::json!(checked.evidence);
+        let body = serde_json::to_string(&data)?;
         ensure!(body.len() <= 65536, "Relevo superior a 64 KiB");
         Ok(body)
     }
 }
 
-/// Autonomous reviews send only the task, verified diff and evidence.
+/// Only the exact coordinator route can reuse explicitly shared planning inputs.
 /// A selected reviewer can share a connection with another role.
 pub fn goal_review(
     mode: &Mode,
@@ -286,8 +302,8 @@ pub fn goal_review(
     let Mode::Team { team } = mode else {
         return Err(E::UnsupportedRole);
     };
-    if !job.autonomous
-        || job.delegation.as_deref() != Some("auto")
+    if !(job.autonomous && matches!(job.delegation.as_deref(), Some("auto" | "propose"))
+        || (job.delegation.as_deref() == Some("adaptive") && job.share_inputs))
         || job.reviewer.is_some()
         || !job.agents.is_empty()
         || job.share_diff
@@ -311,6 +327,9 @@ pub fn goal_review(
     let effort = crate::effort::selected(&s.review_effort, &job.task, id)?;
     crate::adapters::check(id, Capability::Reviewer, &s.review_model)?;
     Ok(Some(ReviewRoute {
+        coordinator_inputs: job.share_inputs
+            && *id == leader
+            && job.coordinator_model.as_ref() == Some(&s.review_model),
         adapter: id.clone(),
         model: s.review_model.clone(),
         effort,
@@ -373,8 +392,57 @@ pub fn review_route(
     }
     crate::adapters::check(id, Capability::Reviewer, model)?;
     Ok(Some(ReviewRoute {
+        coordinator_inputs: false,
         effort: None,
         adapter: id.into(),
         model: model.into(),
     }))
+}
+
+#[test]
+fn selected_review_is_scoped_to_the_exact_coordinator() -> Result<()> {
+    let mode: Mode = serde_json::from_value(
+        serde_json::json!({"mode":"team","team":{"coordinator":"codex","workers":["claude"],"role":"coordinate_only","default_worker":"claude"}}),
+    )?;
+    let mut job: legion_protocol::cycle::Job = serde_json::from_value(serde_json::json!({
+        "task":"test","key":"test","files":[],"context":[],"attempts":2,
+        "worker":"claude","worker_model":"sonnet","coordinator_model":"luna",
+        "autonomous":true,"delegation":"auto",
+        "selection":{"coordinator":"codex","coordinator_effort":"auto","worker_effort":"low",
+          "review_adapter":"codex","review_model":"luna","review_effort":"high","share_review":true}
+    }))?;
+    let checked = legion::cycle::Checked {
+        diff: "change".into(),
+        evidence: "pass".into(),
+    };
+    for (share, model, full) in [
+        (false, "luna", false),
+        (true, "other", false),
+        (true, "luna", true),
+    ] {
+        job.share_inputs = share;
+        job.selection.as_mut().unwrap().review_model = model.into();
+        let route = goal_review(&mode, &job).unwrap().unwrap();
+        let packet =
+            route.review_packet("test", &checked, || serde_json::json!({"plan":"private"}))?;
+        assert_eq!(packet.contains("private"), full);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&packet)?
+                .as_object()
+                .unwrap()
+                .len(),
+            if full { 4 } else { 3 }
+        );
+        assert_eq!(
+            route
+                .review_packet(
+                    "test",
+                    &checked,
+                    || serde_json::json!({"plan":"x".repeat(65536)})
+                )
+                .is_err(),
+            full
+        );
+    }
+    Ok(())
 }

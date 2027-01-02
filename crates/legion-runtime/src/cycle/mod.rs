@@ -152,14 +152,13 @@ fn single_payload_only_and_strict_verdict() {
 
 fn scoped_review(
     route: &crate::relay::ReviewRoute,
-    task: &str,
+    packet: String,
     checked: &Checked,
     worker: &str,
     log: &dyn Fn(&str) -> Result<()>,
     api: &mut Option<Session>,
 ) -> Result<Verdict> {
     use sha2::{Digest, Sha256};
-    let packet = route.packet(task, checked)?;
     let digest = format!("{:x}", Sha256::digest(checked.diff.as_bytes()));
     log(&format!(
         "Relevo · {} → {}/{} · revisión · diff SHA-256 {digest}",
@@ -305,14 +304,13 @@ impl Engine for AgentCycle<'_> {
             *left -= 1;
         }
         if let Some(route) = self.reviewer.as_ref() {
-            return scoped_review(
-                route,
-                self.task,
-                checked,
-                self.worker,
-                self.log,
-                &mut self.api,
-            );
+            let packet = route.review_packet(self.task, checked, || {
+                json!({
+                    "plan":draft.plan,"originales":self.editable,"contexto":self.context,
+                    "antecedentes_sin_autoridad":self.memories
+                })
+            })?;
+            return scoped_review(route, packet, checked, self.worker, self.log, &mut self.api);
         }
         let mut reviewer = self.roles.clone();
         reviewer.executor = None;
@@ -576,7 +574,12 @@ pub fn prepare<'a>(
             if let Some(route) = &reviewer {
                 let target = format!("{}/{}", route.adapter(), route.model());
                 log(&format!(
-                    "Revisión delegada · {target} · objetivo, diff y pruebas"
+                    "Revisión delegada · {target} · objetivo, diff y pruebas{}",
+                    if route.coordinator_inputs {
+                        " · plan, originales, contexto y memoria autorizada"
+                    } else {
+                        ""
+                    }
                 ))?;
                 edges.push(Edge::new(&roles.model, "revisado_por", &target));
             }
@@ -731,7 +734,7 @@ pub fn worker() -> Result<()> {
             };
             let verdict = scoped_review(
                 &route,
-                &receipt.task,
+                route.packet(&receipt.task, &checked)?,
                 &checked,
                 &point.worker,
                 &|detail| emit(WorkerEvent::Progress(detail.to_owned())),

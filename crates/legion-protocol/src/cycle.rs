@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_inputs: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<RoleSelection>,
     /// Local origin only. The host strips this before preparing worker input.

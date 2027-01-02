@@ -388,6 +388,7 @@ if exe.name=='opencode':
    dict(task='three',files=['src/lib.rs'],after=[0,1],slot=0)])
  elif 'Diagnostica el fallo' in msg:
   assert (root/'causes').exists()
+  assert 'ONLY_CONTEXT' in msg and 'memoria_sintetica' in msg
   record('diagnose')
   reply=dict(task_id=2 if 'first cause' in json.loads(msg.splitlines()[-1])['diagnostico'] else 1,instruction='fix')
  else:
@@ -399,7 +400,14 @@ else:
  data=json.loads(msg.split('\n',1)[1])
  name=data['encargo']
  record(name)
- assert 'memoria_sintetica' not in msg
+ if (root/'causes').exists():
+  inputs=data.pop('solo_lectura')
+  assert 'memoria_sintetica' in str(inputs['antecedentes_sin_autoridad'])
+  assert 'ONLY_CONTEXT' in inputs['contexto']['src/context.rs']
+  deps=inputs['dependencias']
+  if name=='three':assert list(deps)==['src/b.rs'] and '{ 4 }' in deps['src/b.rs']
+  else:assert not deps
+ else:assert 'memoria_sintetica' not in msg
  assert len(data['editables'])==1 and set(data)-{'correccion'}=={'editables','encargo'}
  if name!='three':
   if (root/'descendants').exists():
@@ -472,7 +480,11 @@ else:
                 _ => "5",
             },
         ];
-        if memory {
+        if case == Scenario::TwoCauses {
+            fs::write(root.join("src/context.rs"), "// ONLY_CONTEXT").unwrap();
+            args.extend(["--context", "src/context.rs", "--share-inputs"]);
+        }
+        if memory || case == Scenario::TwoCauses {
             cli(
                 root,
                 &["remember", "legiontest", "decision", "memoria_sintetica"],

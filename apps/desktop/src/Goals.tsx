@@ -10,6 +10,7 @@ type Status = {
   retry_at?: number;
   view: {
     objective: string;
+    plan?: { task: string; files: string[]; after: number[] }[];
     phase: string;
     reserve_protected?: boolean;
     actions: string[];
@@ -275,6 +276,8 @@ export function Goals({
                   reviewEffort: review.effort,
                   task: task.trim(),
                   files: goalFiles(String(fields.files)),
+                  context: goalFiles(String(fields.context ?? "")),
+                  parallel: Number(fields.parallel),
                   budget: Number(fields.budget),
                   verification: fields.verification,
                   quota,
@@ -308,6 +311,42 @@ export function Goals({
                     Revisa las diferencias antes de aplicar.
                   </small>
                 </label>
+                <details>
+                  <summary>Delegación, contexto y memoria</summary>
+                  <label>
+                    Reparto
+                    <select name="delegation" defaultValue="auto">
+                      <option value="auto">Automático</option>
+                      <option value="propose">Revisar el plan antes de ejecutar</option>
+                      <option value="adaptive">Adaptativo según complejidad y presupuesto</option>
+                    </select>
+                  </label>
+                  <label>
+                    Tareas simultáneas como máximo
+                    <select name="parallel" defaultValue="1">
+                      {[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}
+                    </select>
+                  </label>
+                  <small>
+                    Con cuota gestionada se ejecuta una tarea por turno. Con cuota o
+                    verificación asistida, el modo adaptativo pasa a automático.
+                    Las dependencias y las escrituras coincidentes se ejecutan en orden.
+                  </small>
+                  <label>
+                    Contexto de solo lectura · una ruta por línea
+                    <textarea name="context" placeholder="src/contrato.rs" />
+                  </label>
+                  <label>
+                    Buscar en la memoria del proyecto
+                    <input name="recall" placeholder="Opcional" />
+                  </label>
+                  <small>
+                    Coordinación y ejecución comparten el contexto y los recuerdos
+                    seleccionados. Cada tarea puede leer los archivos modificados por
+                    sus dependencias directas. Un revisor externo recibe el objetivo,
+                    las diferencias y las pruebas.
+                  </small>
+                </details>
                 {valid && lead && worker && review ? (
                   <>
                     <input
@@ -423,6 +462,20 @@ export function Goals({
             view && (
               <>
                 <p>{view.objective}</p>
+                {view.plan && (
+                  <section>
+                    <strong>Plan propuesto · revisa antes de reanudar</strong>
+                    <ol>
+                      {view.plan.map((step, index) => (
+                        <li key={index}>
+                          {step.task} · {step.files.join(", ")}
+                          {step.after.length > 0 &&
+                            " · depende de " + step.after.map((i) => i + 1).join(", ")}
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
                 {view.reserve_protected && (
                   <small>
                     Reserva protegida · La siguiente llamada superaría el saldo

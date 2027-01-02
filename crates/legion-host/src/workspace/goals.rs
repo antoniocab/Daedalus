@@ -178,7 +178,24 @@ impl Workspace {
                 _ => return Err(ErrorCode::StorageError.into()),
             };
             let (objective, next) = page(&s.objective, 0)?;
+            // Show only the grants and dependencies before the first dispatch.
+            let plan = if matches!(phase, P::ResumePlan) && s.completed == Some(0) {
+                store
+                    .staged_cycle(goal)?
+                    .plan
+                    .tasks
+                    .into_iter()
+                    .map(|t| legion_protocol::goal::PlannedTask {
+                        task: t.task,
+                        files: t.files,
+                        after: t.after,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let view = View {
+                plan,
                 uuid: s.uuid,
                 thread: s.thread,
                 objective,

@@ -42,6 +42,14 @@ extension Bridge {
         [planner, model, reviewModel].allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
         let budget = args["budget"] as? Int, (3...10).contains(budget)
       else { throw Failure("Comprueba los modelos, archivos y presupuesto") }
+      let context = args["context"] as? [String] ?? []
+      let recall = (args["recall"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+      let delegation = args["delegation"] as? String ?? "auto"
+      let parallel = args["parallel"] as? Int ?? 1
+      guard ["auto", "propose", "adaptive"].contains(delegation), (1...4).contains(parallel),
+        context.allSatisfy({ !$0.isEmpty && !$0.contains("\n") && !$0.contains("\r") }),
+        !recall.contains("\n"), !recall.contains("\r")
+      else { throw Failure("Comprueba la delegación y el contexto") }
       let verification = args["verification"] as? String ?? "auto"
       guard ["auto", "manual", "assisted"].contains(verification) else { throw Failure("Verificación desconocida") }
       if let mode {
@@ -73,6 +81,9 @@ extension Bridge {
         quotaNotice = "Cuota · \(label) · estimación por intento \(Double(cost)/100)% · prioridad \(important ? "alta":"normal")\nPermite consultas y reanudaciones automáticas en segundo plano. El consumo real puede ser mayor."
       }
       let setup = mode == nil ? "Se guardará este equipo en el proyecto.\n" : ""
+      let fullReview = coordinator == reviewer && planner == reviewModel
+      let effective = delegation == "adaptive" && (!quota.isEmpty || verification == "assisted") ? "auto" : delegation
+      let policy = ["auto":"automático", "propose":"pausa tras el plan", "adaptive":"adaptativo · puede enviar todos los editables al ejecutor en una tarea"]
       guard
         confirm(
           """
@@ -81,8 +92,13 @@ extension Bridge {
           Ejecuta · \(worker) / \(model) · \(workerEffort)
           Revisa · \(reviewer) / \(reviewModel) · \(reviewEffort)
           El revisor recibirá el objetivo, las diferencias y las pruebas en cada revisión.
+          \(fullReview ? "El mismo coordinador revisará también el plan, los originales, el contexto y la memoria." : "El revisor no recibe el plan, los originales ni la memoria por separado.")
+          Coordinador y ejecutores comparten contexto y recuerdos. Las tareas leen los archivos modificados por sus dependencias directas.
+          Contexto · \(context.isEmpty ? "ninguno" : context.joined(separator: ", "))
+          Memoria · \(recall.isEmpty ? "ninguna" : recall)
+          Reparto · \(policy[effective]!) · máximo \(quota.isEmpty ? parallel : 1) en paralelo
           Verificación · \(verification)
-          Hasta \(budget) llamadas · 600 s · 2 intentos · delegación automática
+          Hasta \(budget) llamadas · 600 s · 2 intentos
           \(quotaNotice)
           Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
           Se compartirán la tarea, el código seleccionado y los cambios necesarios para la revisión.
@@ -103,10 +119,10 @@ extension Bridge {
           ["operation": ["action": "set_mode", "value": ["mode": "team", "team": team]]])
       }
       var job: Frame = [
-        "key": key, "task": task, "thread": thread, "files": files, "context": [String](),
+        "key": key, "task": task, "thread": thread, "files": files, "context": context, "share_inputs": true,
         "options": ["verification": verification],
-        "attempts": 2, "autonomous": true, "delegation": "auto", "call_budget": budget,
-        "parallel": 1, "time_budget": 600, "coordinator_model": planner, "worker": worker,
+        "attempts": 2, "autonomous": true, "delegation": delegation, "call_budget": budget,
+        "parallel": parallel, "time_budget": 600, "coordinator_model": planner, "worker": worker,
         "worker_model": model,
         "selection": [
           "coordinator":coordinator, "coordinator_effort":coordinatorEffort, "worker_effort":workerEffort,
@@ -114,6 +130,7 @@ extension Bridge {
           "review_effort":reviewEffort,"share_review":true
         ] as Frame,
       ]
+      if !recall.isEmpty { job["recall"] = recall }
       if !quota.isEmpty {
         job["quota"] = quota
         job["quota_cost"] = cost

@@ -565,7 +565,15 @@ void (async () => {
         throw Error("equipo del objetivo");
       $(".goals [name=files]").value =
         "src/lib.rs\ntest:tests/value.rs\n+tests/extra.rs";
+      $(".goals [name=context]").value = "src/contract.rs";
+      $(".goals [name=parallel]").value = "2";
+      $(".goals [name=delegation]").value = "propose";
       $(".goals button[type=submit]").click();
+      await wait(() => $('.goals [data-action=continue]:enabled'), "pausa tras el plan");
+      if (!$(".goals ol")?.textContent.includes("tests/extra.rs") ||
+          !$(".goals ol").textContent.includes("depende de 1"))
+        throw Error("faltan dependencias en la propuesta");
+      $('.goals [data-action=continue]').click();
       for (const action of ["show", "approve", "apply"]) {
         const selector = ".goals [data-action=" + action + "]:enabled";
         await wait(() => $(selector), action);

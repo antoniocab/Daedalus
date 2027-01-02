@@ -351,7 +351,7 @@ export function ModelPicker({
           {p.saved
             ? p.saved.role === "participate"
               ? "El coordinador puede ejecutar."
-              : "El coordinador no ejecuta."
+              : "El coordinador guardado y el elegido para este objetivo quedan fuera de la ejecución."
             : "Configura el equipo del proyecto."}{" "}
           Enviar abre /goal para revisar archivos y presupuesto.
         </small>

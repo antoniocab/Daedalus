@@ -386,7 +386,9 @@ impl Workspace {
         );
         ensure!(
             job.selection.is_none()
-                || (job.autonomous && job.delegation.as_deref() == Some("auto")),
+                || (job.autonomous
+                    && (matches!(job.delegation.as_deref(), Some("auto" | "propose"))
+                        || (job.share_inputs && job.delegation.as_deref() == Some("adaptive")))),
             ErrorCode::InvalidRequest
         );
         let (mode, delegation, known) = self.project_store(project, |store| {
@@ -822,6 +824,11 @@ fn goal_rotation_stays_inside_project_permissions() -> Result<()> {
     job.selection.as_mut().unwrap().coordinator = "api".into();
     assert_eq!(goal_mode(saved, &job), Err(ErrorCode::PermissionDenied));
     job.selection.as_mut().unwrap().coordinator = "codex".into();
+    job.share_inputs = true;
+    for policy in ["auto", "propose", "adaptive"] {
+        job.delegation = Some(policy.into());
+        assert!(validate_split(&job, &rotated).is_ok());
+    }
     job.selection.as_mut().unwrap().share_review = false;
     assert!(matches!(
         legion_runtime::relay::goal_review(&rotated, &job),

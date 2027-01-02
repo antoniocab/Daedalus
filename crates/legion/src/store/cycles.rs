@@ -915,6 +915,7 @@ mod tests {
         let (goal, _) = store.claim_cycle_in_thread("test", "pause", Some(thread))?;
         let id = goal.id;
         let stage = Stage {
+            writers: Default::default(),
             retries: vec![],
             memory_digest: None,
             pending: None,

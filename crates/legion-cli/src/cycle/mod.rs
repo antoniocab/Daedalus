@@ -107,6 +107,10 @@ pub struct Job {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     recall: Option<String>,
+    /// Comparte contexto, recuerdos y archivos de dependencias directas con las subtareas
+    #[arg(long)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    share_inputs: bool,
     /// En modo equipo, modelo del coordinador para plan y revisión
     #[arg(long, requires = "worker_model")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,6 +157,7 @@ impl From<Job> for legion_protocol::cycle::Job {
         Self {
             thread: None,
             selection: None,
+            share_inputs: job.share_inputs,
             autonomous: job.autonomous,
             quota: job.quota,
             quota_cost: job.quota_cost,

@@ -37,6 +37,9 @@ pub struct Stage {
     pub plan: Plan,
     pub completed: Vec<usize>,
     pub edits: Vec<Edit>,
+    /// Missing on old checkpoints. Never infer authorship from a file grant.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub writers: std::collections::BTreeMap<String, usize>,
     /// Fingerprints already checked before each correction, across pauses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repairs: Vec<String>,
