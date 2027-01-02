@@ -16,6 +16,9 @@ pub struct Task {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    /// Indices into the local verification menu, never commands from an agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<usize>,
     pub reason: String,
     pub tasks: Vec<Task>,
 }
@@ -114,6 +117,7 @@ mod tests {
     #[test]
     fn cabra_reserves_writes_and_waits_for_dependencies() {
         let mut p = Plan {
+            checks: vec![],
             reason: "two branches".into(),
             tasks: vec![
                 task("a", vec![]),

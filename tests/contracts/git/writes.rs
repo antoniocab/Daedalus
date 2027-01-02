@@ -291,3 +291,14 @@ fn linked_worktree_has_its_own_index_and_commit() {
     .unwrap();
     assert_eq!(r.read.call(status(&r.id))["code"], "not_repository");
 }
+
+#[test]
+#[ignore = "Git local y sockets Unix"]
+fn lfs_stage_requires_native_git() {
+    let mut r = setup_write();
+    fs::write(r.root.join(".gitattributes"), "* filter=lfs\n").unwrap();
+    git(&r.root, &["config", "filter.lfs.clean", "touch marker"]);
+    let reply = r.read.call(change(&r.id, "stage"));
+    assert_eq!(reply["code"], "git_filtered_path", "{reply}");
+    assert!(!r.root.join("marker").exists());
+}

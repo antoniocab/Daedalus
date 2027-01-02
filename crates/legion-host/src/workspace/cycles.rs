@@ -100,7 +100,7 @@ fn validate_split(job: &Job, mode: &Mode) -> Result<()> {
         ) && job.coordinator_model.is_some()
             && job.worker_model.is_some()
             && job.reviewer.is_none()
-            && job.options.verification == "auto"
+            && (job.options.verification == "auto" || job.autonomous)
             && job.options.advisor.is_none()
             && (1..=4).contains(&job.parallel.unwrap_or(2))
             && (3..=10).contains(&job.call_budget.unwrap_or(6))
@@ -417,6 +417,13 @@ impl Workspace {
                 job.delegation = Some(policy.clone());
             }
         }
+        if job.autonomous
+            && job.options.verification == "assisted"
+            && job.delegation.as_deref() == Some("adaptive")
+        {
+            // Keep the advisor inside a metered planning turn, even for simple tasks.
+            job.delegation = Some("auto".into());
+        }
         if job.quota.is_some() && job.delegation.as_deref() == Some("adaptive") {
             // Fixed routes lack durable pre-dispatch checkpoints.
             job.delegation = Some("auto".into());
@@ -444,6 +451,8 @@ impl Workspace {
             if split || adaptive {
                 validate_split(&job, &mode)?;
             }
+            let root = self.project_store(project, |store| store.cycle_root())?;
+            super::git::check_cycle(&root, &job.files, &job.context)?;
             let worker = legion_runtime::adapters::cycle(
                 &mode,
                 job.coordinator_model.as_deref(),

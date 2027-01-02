@@ -50,11 +50,27 @@ pub fn manifest(name: &str) -> bool {
     kind(name).is_some()
 }
 pub fn snapshot(root: &Path) -> Result<Sources> {
-    let mut result = Sources::new();
-    collect(root, root, &mut result, &mut (16 * 1024 * 1024))?;
-    Ok(result)
+    Ok(snapshot_report(root)?.0)
 }
-fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Result<()> {
+pub fn snapshot_report(root: &Path) -> Result<(Sources, usize)> {
+    let mut result = Sources::new();
+    let mut omitted = 0;
+    collect(
+        root,
+        root,
+        &mut result,
+        &mut (16 * 1024 * 1024),
+        &mut omitted,
+    )?;
+    Ok((result, omitted))
+}
+fn collect(
+    root: &Path,
+    dir: &Path,
+    result: &mut Sources,
+    left: &mut u64,
+    omitted: &mut usize,
+) -> Result<()> {
     ensure!(
         dir.strip_prefix(root)?.components().count() <= 64,
         "Árbol demasiado profundo"
@@ -74,47 +90,51 @@ fn collect(root: &Path, dir: &Path, result: &mut Sources, left: &mut u64) -> Res
             continue;
         }
         let kind = item.file_type()?;
-        ensure!(
-            !kind.is_symlink(),
-            "Enlace no admitido en la copia · {}",
-            path.display()
-        );
         if kind.is_dir() {
-            collect(root, &path, result, left)?;
+            collect(root, &path, result, left, omitted)?;
             continue;
         }
-        if !kind.is_file()
-            || !(manifest(name)
-                || matches!(
-                    name,
-                    "Cargo.lock" | "go.sum" | "package-lock.json" | "tsconfig.json"
+        let relevant = manifest(name)
+            || name == ".daedalus"
+            || matches!(
+                name,
+                "Cargo.lock" | "go.sum" | "package-lock.json" | "tsconfig.json"
+            )
+            || path == root.join(".daedalus/legion.json")
+            || matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some(
+                    "rs" | "py"
+                        | "js"
+                        | "cjs"
+                        | "jsx"
+                        | "tsx"
+                        | "ts"
+                        | "go"
+                        | "sql"
+                        | "mjs"
+                        | "css"
+                        | "swift"
+                        | "sb"
                 )
-                || path == root.join(".daedalus/legion.json")
-                || matches!(
-                    path.extension().and_then(|s| s.to_str()),
-                    Some(
-                        "rs" | "py"
-                            | "js"
-                            | "cjs"
-                            | "jsx"
-                            | "tsx"
-                            | "ts"
-                            | "go"
-                            | "sql"
-                            | "mjs"
-                            | "css"
-                            | "swift"
-                            | "sb"
-                    )
-                ))
-        {
+            );
+        if kind.is_symlink() {
+            ensure!(
+                !relevant,
+                "Enlace en una fuente o configuración · {}",
+                path.strip_prefix(root)?.display()
+            );
+            *omitted += 1;
+            continue;
+        }
+        if !kind.is_file() || !relevant {
             continue;
         }
         let rel = path.strip_prefix(root)?.to_str().context("Ruta no UTF-8")?;
         let size = item.metadata()?.len();
         ensure!(
             result.len() < 2048 && size <= *left,
-            "Proyecto demasiado grande para el ciclo local"
+            "Instantánea limitada a 2048 archivos y 16 MiB · se supera en {rel}"
         );
         *left -= size;
         let content =
@@ -136,8 +156,8 @@ fn validate_source(name: &str) -> Result<()> {
                     "node_modules" | "target" | "vendor" | "dist" | "venv" | "__pycache__"
                 )
                 && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))),
-        "Ruta de fuente no válida · {name}"
+                    .all(|c| c.is_ascii_alphanumeric() || b"_.- []()@+".contains(&c))),
+        "Ruta no admitida · {name} · usa fuentes Rust, Swift, Python, JS/TS o Go y rutas relativas"
     );
     Ok(())
 }
@@ -198,7 +218,7 @@ pub fn scope(base: &Sources, paths: &[String], writable: bool) -> Result<Sources
         bytes += text.len();
         ensure!(
             bytes <= 128 * 1024 && files.len() < 32,
-            "Reduce los archivos del encargo"
+            "Máximo 32 archivos y 128 KiB por selección"
         );
         ensure!(
             !files.keys().any(|k: &String| k.eq_ignore_ascii_case(name)),
@@ -399,6 +419,15 @@ fn rejects_ambiguous_edits_and_out_of_scope_paths() {
 #[cfg(unix)]
 #[test]
 fn symlink_cannot_replace_a_source() {
+    let dir = crate::local::scratch().unwrap();
+    let path = "app/@team/(group)/[id]/page 1.tsx";
+    let base = Sources::from([(path.into(), "old".into())]);
+    assert!(scope(&base, &[path.into()], true).is_ok());
+    std::os::unix::fs::symlink("missing", dir.path().join("docs")).unwrap();
+    let (empty, count) = snapshot_report(dir.path()).unwrap();
+    assert_eq!(count, 1);
+    assert!(scope(&empty, &["docs/secret.ts".into()], false).is_err());
+    assert!(editable(dir.path(), &empty, &["+docs/file.ts".into()]).is_err());
     let d = crate::local::scratch().unwrap();
     let root = d.path();
     for name in ["Cargo.toml", "Cargo.lock"] {

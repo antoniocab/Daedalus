@@ -199,6 +199,8 @@ export function reason(e: unknown) {
     terminal_unavailable: "La terminal no está disponible.",
     not_active: "La sesión de terminal terminó. Abre otra para continuar.",
     terminal_busy: "La terminal está ocupada.",
+    git_config_unsupported: "La configuración local de Git incluye rutas externas o core.worktree. Usa Git en la terminal.",
+    git_filtered_path: "Este archivo usa un filtro de Git. Usa la terminal con Git LFS o el filtro configurado.",
     not_repository: "Esta carpeta no es un repositorio Git.",
     task_conflict:
       "El contexto cambió. Revisa la selección antes de volver a enviar.",

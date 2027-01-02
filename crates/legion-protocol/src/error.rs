@@ -29,6 +29,8 @@ error_codes! {
     GitRejected => "git_rejected",
     GitSigningFailed => "git_signing_failed",
     GitIdentityMissing => "git_identity_missing",
+    GitConfigUnsupported => "git_config_unsupported",
+    GitFilteredPath => "git_filtered_path",
     GitLimit => "git_limit",
     InvalidRequest => "invalid_request",
     IncompatibleVersion => "incompatible_version",

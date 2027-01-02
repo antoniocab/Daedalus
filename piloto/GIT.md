@@ -32,7 +32,11 @@ unset permiso
 
 El permiso de lectura permite consultar contenido modificado, incluidos archivos nuevos sin seguimiento. Concédelo solo para repositorios de confianza. Es independiente del explorador, la edición, la aprobación de propuestas y la publicación. El host lanza Git con argumentos fijos, rutas literales y bloqueos opcionales desactivados. Desactiva los hooks, el monitor externo, los conversores de texto, los programas externos de diferencias y el acceso a transportes Git.
 
-Esta versión requiere un directorio `.git` en la raíz y nombres UTF-8. Excluye submódulos y árboles enlazados con un archivo `.git`. Rechaza repositorios con filtros configurados localmente, inclusiones de configuración o `core.worktree` explícito. Para los archivos nuevos se admiten archivos regulares sin enlaces adicionales. Cada proceso Git de lectura tiene un máximo de 10 segundos y 2 MiB de salida. Si se supera, se devuelve `git_limit` sin mostrar una comparación parcial.
+Se admiten nombres UTF-8 y repositorios con un directorio `.git` o un worktree con referencias recíprocas verificadas. Se rechazan las inclusiones locales de configuración y `core.worktree` explícito con `git_config_unsupported`. Otros filtros locales distintos de LFS siguen bloqueados.
+
+**Git LFS.** El estado y las diferencias ordinarias se calculan con los filtros LFS desactivados. Un archivo descargado puede aparecer como modificado frente al puntero del índice. Las diferencias, la preparación y el descarte de archivos filtrados requieren Git en la terminal (`git_filtered_path`). También se comprueban los archivos seleccionados y el contexto al iniciar un ciclo desde el host. La lectura ignora la configuración global. Antes de preparar o descartar se consultan también los atributos del usuario. Los commits y la publicación conservan la identidad, firma y hooks del usuario.
+
+Para los archivos nuevos se admiten archivos regulares sin enlaces adicionales. Cada proceso Git de lectura tiene un máximo de 10 segundos y 2 MiB de salida. Si se supera, se devuelve `git_limit` sin mostrar una comparación parcial.
 
 ## Pruebas
 

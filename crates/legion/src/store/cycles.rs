@@ -923,6 +923,7 @@ mod tests {
             last_failure: Some("failure".into()),
             repairs: vec!["fingerprint".into()],
             plan: Plan {
+                checks: vec![],
                 reason: "test".into(),
                 tasks: vec![Task {
                     task: "edit".into(),

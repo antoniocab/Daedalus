@@ -42,6 +42,8 @@ extension Bridge {
         [planner, model, reviewModel].allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
         let budget = args["budget"] as? Int, (3...10).contains(budget)
       else { throw Failure("Comprueba los modelos, archivos y presupuesto") }
+      let verification = args["verification"] as? String ?? "auto"
+      guard ["auto", "manual", "assisted"].contains(verification) else { throw Failure("Verificación desconocida") }
       if let mode {
         guard let team = mode["team"] as? Frame, let leader = team["coordinator"] as? String,
           let workers = team["workers"] as? [String],
@@ -79,6 +81,7 @@ extension Bridge {
           Ejecuta · \(worker) / \(model) · \(workerEffort)
           Revisa · \(reviewer) / \(reviewModel) · \(reviewEffort)
           El revisor recibirá el objetivo, las diferencias y las pruebas en cada revisión.
+          Verificación · \(verification)
           Hasta \(budget) llamadas · 600 s · 2 intentos · delegación automática
           \(quotaNotice)
           Puede consumir cuota y ejecutar pruebas del proyecto. Usa solo proyectos de confianza.
@@ -101,6 +104,7 @@ extension Bridge {
       }
       var job: Frame = [
         "key": key, "task": task, "thread": thread, "files": files, "context": [String](),
+        "options": ["verification": verification],
         "attempts": 2, "autonomous": true, "delegation": "auto", "call_budget": budget,
         "parallel": 1, "time_budget": 600, "coordinator_model": planner, "worker": worker,
         "worker_model": model,

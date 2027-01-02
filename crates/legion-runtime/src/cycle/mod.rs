@@ -482,7 +482,10 @@ pub fn prepare<'a>(
                 }
             }
             log(&serde_json::to_string(&decision)?)?;
-            let base = files::snapshot(root)?;
+            let (base, omitted) = files::snapshot_report(root)?;
+            if omitted > 0 {
+                log(&format!("Enlaces fuera de la copia omitidos · {omitted}"))?;
+            }
             let hash = files::base_digest(root, &base)?;
             let editable = files::editable(root, &base, &job.files)?;
             let mut planned = base.clone();
@@ -492,10 +495,18 @@ pub fn prepare<'a>(
                 editable.keys().all(|k| !context.contains_key(k)),
                 "Archivo marcado editable y de solo lectura"
             );
+            // Assisted goals use the already metered planning turn, never a separate advisor.
+            let goal_options = discovery::Options::default();
+            let planning = if job.autonomous && options.verification == discovery::Method::Assisted
+            {
+                &goal_options
+            } else {
+                &options
+            };
             let checks = discovery::plan(
                 &planned,
                 &editable.keys().cloned().collect::<Vec<_>>(),
-                &options,
+                planning,
                 Some((root, brain.as_ref().and_then(Peer::advisor))),
             )?;
             discovery::ready(&checks)?;

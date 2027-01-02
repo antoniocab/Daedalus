@@ -691,6 +691,21 @@ else:
         Clear,
     }
     fn autonomous_goal(case: GoalCase) {
+        verified_goal(case, "auto");
+    }
+
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn verification_manual_goal_resumes() {
+        verified_goal(GoalCase::Recover, "manual");
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn verification_assisted_goal_resumes() {
+        verified_goal(GoalCase::Recover, "assisted");
+    }
+
+    fn verified_goal(case: GoalCase, verification: &str) {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = dir.path();
         fs::create_dir(root.join("src")).unwrap();
@@ -724,6 +739,9 @@ if exe.name=='opencode':
  if 'Planifica sin herramientas' in msg:
   record('plan')
   reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
+  if (root/'assisted').exists():
+   assert 'checks' in msg and 'cargo' in msg
+   reply['checks']=[0]
  elif 'Diagnostica el fallo' in msg:
   assert 'diagnostico' in msg and ('failed' in msg.lower() or 'remove_export' in msg)
   record('diagnose')
@@ -796,6 +814,13 @@ else:
                 "5"
             },
         ];
+        args.extend(["--verification", verification]);
+        if verification == "manual" {
+            fs::create_dir(root.join(".daedalus")).unwrap();
+            fs::write(root.join(".daedalus/legion.json"),r#"{"verification":{"rust:.":{"commands":[["cargo","test","--offline","--locked"]]}}}"#).unwrap();
+        } else if verification == "assisted" {
+            fs::write(root.join("assisted"), "").unwrap();
+        }
         if case != GoalCase::Repair && case != GoalCase::Clear {
             args.extend(["--delegation", "auto"])
         }

@@ -70,6 +70,16 @@ D-014 declara que el frontend depende del backend y el backend del núcleo. Un c
 
 ## Límites de esta versión
 
-El laboratorio de macOS usa una copia filtrada de texto, sin red, con fuentes de solo lectura y caché temporal. Admite hasta 2048 archivos y 16 MiB. No copia node_modules, entornos virtuales, vendor ni carpetas ocultas salvo la configuración indicada. No descarga dependencias. Los proyectos que precisen recursos externos, archivos adicionales, herramientas fuera del PATH aislado o escritura sobre las fuentes pueden fallar. TypeScript requiere herramientas compatibles ya disponibles. Los recuentos se extraen de los formatos de salida admitidos. Un resumen desconocido nunca constituye evidencia de éxito por sí solo.
+El laboratorio de macOS usa una copia filtrada de texto, sin red, con fuentes de solo lectura y caché temporal. Admite hasta 2048 archivos y 16 MiB. No copia `node_modules`, entornos virtuales, vendor ni carpetas ocultas salvo la configuración indicada. No descarga dependencias. Los proyectos que precisen recursos externos, archivos adicionales, herramientas fuera del PATH aislado o escritura sobre las fuentes pueden fallar. TypeScript requiere herramientas compatibles ya disponibles. Los recuentos se extraen de los formatos de salida admitidos. Un resumen desconocido nunca constituye evidencia de éxito por sí solo.
 
 El asesor actual selecciona comprobaciones adicionales para tecnologías compatibles. La lectura de README y CI y la propuesta de verificadores para lenguajes desconocidos quedan pendientes.
+
+## M4.6.C · Dependencias y objetivos
+
+Para Node con dependencias directas o de desarrollo prepara la instalación local con npm antes de iniciar el objetivo. Legion compara el manifiesto con `package-lock.json` y el índice `node_modules/.package-lock.json`. Comprueba versiones e integridad declarada, sin recalcular el contenido de cada paquete. Solo da lectura a las dependencias del componente. Rechaza dependencias directas enlazadas o ausentes. No instala paquetes ni comparte la caché de escritura. Detecta TypeScript declarado junto a `tsconfig.json` aunque no exista un script llamado `check`.
+
+La instantánea omite y cuenta los enlaces ajenos a las fuentes y configuración admitidas. No recorre directorios enlazados. Rechaza enlaces que sustituyan una fuente o un manifiesto. Las rutas pueden incluir espacios, corchetes, paréntesis, `@` y `+`. Los límites por selección son 32 archivos y 128 KiB. No se autorizan cambios en manifiestos, scripts de configuración ni documentos arbitrarios.
+
+En `/goal --verification manual` se exige una prueba reconocible por componente en `.daedalus/legion.json`. Con `--verification assisted` el coordinador elige índices de comprobaciones opcionales durante el propio reparto. No se admite un asesor separado en el objetivo. La selección queda en el plan y se valida también al reanudar. Las pruebas obligatorias siguen activas. Si no existen opciones adicionales se informa antes de llamar al modelo.
+
+Para medir Cargo ejecuta `cargo test -p legion-runtime --locked --offline rust_workspace_with_cached_dependencies -- --ignored --nocapture` en macOS. Compara dos compilaciones dentro de un mismo laboratorio y comprueba que un segundo laboratorio comienza sin artefactos. Cada intento nuevo sigue usando un directorio privado.

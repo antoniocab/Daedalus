@@ -145,6 +145,42 @@ fn git_restricts_capabilities_paths_and_drivers() {
 
 #[test]
 #[ignore = "Git local y sockets Unix"]
+fn lfs_status_never_runs_filters_and_unrelated_diffs_still_work() {
+    let (_h, mut c, p, root) = setup();
+    git(&root, &["init", "-b", "main"]);
+    fs::write(root.join("asset.bin"),"version https://git-lfs.github.com/spec/v1\noid sha256:0000000000000000000000000000000000000000000000000000000000000000\nsize 4\n").unwrap();
+    git(&root, &["add", "asset.bin"]);
+    fs::write(
+        root.join(".gitattributes"),
+        "*.bin filter=lfs diff=lfs -text\n",
+    )
+    .unwrap();
+    fs::write(root.join("asset.bin"), "real").unwrap();
+    fs::write(root.join("source.js"), "ok").unwrap();
+    for key in ["filter.lfs.clean", "filter.lfs.process"] {
+        git(&root, &["config", key, "touch marker"]);
+    }
+    git(&root, &["config", "filter.lfs.required", "true"]);
+    let view = c.call(status(&p));
+    assert_eq!(view["branch"], "main", "{view}");
+    assert_eq!(
+        c.call(diff(&p, "source.js", "worktree"))["type"],
+        "git_diff"
+    );
+    assert_eq!(
+        c.call(diff(&p, "asset.bin", "worktree"))["code"],
+        "git_filtered_path"
+    );
+    assert!(!root.join("marker").exists());
+    git(&root, &["config", "filter.lfs.other.clean", "cat"]);
+    assert_eq!(c.call(status(&p))["code"], "permission_denied");
+    git(&root, &["config", "--unset", "filter.lfs.other.clean"]);
+    git(&root, &["config", "includeIf.gitdir:/tmp/.path", "missing"]);
+    assert_eq!(c.call(status(&p))["code"], "git_config_unsupported");
+}
+
+#[test]
+#[ignore = "Git local y sockets Unix"]
 fn git_pages_are_stable_across_external_changes() {
     let (_h, mut c, p, root) = setup();
     git(&root, &["init"]);

@@ -11,7 +11,7 @@ pub enum Method {
 }
 #[derive(clap::Args, Clone, Default, Serialize, Deserialize)]
 pub struct Options {
-    /// El modo asistido usa OpenCode. /goal requiere auto sin --advisor
+    /// En /goal, assisted usa el coordinador sin --advisor. Fuera de /goal usa OpenCode.
     #[arg(long, value_enum, default_value = "auto")]
     pub(super) verification: Method,
     /// Modelo OpenCode explícito para proponer verificaciones adicionales

@@ -286,6 +286,14 @@ fn plan(
             review.target = Some(target(dir)?);
         }
     }
+    if let Mutation::Stage { path } | Mutation::Discard { path } = &review.change {
+        // Check both the isolated view and the user's attributes before a mutation.
+        let args = ["check-attr", "-z", "filter", "--", path.as_str()];
+        unfiltered(&run(dir, &args, false)?)?;
+        let mut cmd = trusted(dir);
+        cmd.args(args);
+        unfiltered(&capture(cmd, false)?)?;
+    }
     let body = serde_json::to_vec(&review)?;
     let limit = if review.diff.is_some() {
         legion_protocol::pages::MAX_MESSAGE
@@ -303,6 +311,9 @@ fn execute(dir: &Path, r: &Review) -> Result<()> {
     // another client must not expand the commit after the user reviews it.
     let snapshot;
     let mut cmd = trusted(dir);
+    if !matches!(r.change, Mutation::Publish) {
+        cmd.args(NO_LFS);
+    }
     match &r.change {
         Mutation::Discard { .. } => bail!(InvalidRequest),
         Mutation::Stage { path } => {

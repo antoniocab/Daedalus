@@ -106,24 +106,45 @@ impl Lab {
     pub(super) fn for_plan(base: &Sources, project: &Path, plan: &Plan) -> Result<Self> {
         let mut lab = Self::new(base)?;
         for component in plan {
-            if component.kind != "node"
-                || !component.commands.iter().any(|cmd| {
-                    cmd.first().is_some_and(|s| s == "node")
-                        && cmd
-                            .get(1)
-                            .is_some_and(|s| s == "node_modules/typescript/bin/tsc")
-                })
-            {
+            if component.kind != "node" {
                 continue;
             }
             let dir = &component.dir;
-            let modules = project.canonicalize()?.join(dir).join("node_modules");
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(lab.src.join(dir).join("package.json"))?)?;
+            let typescript = component.commands.iter().any(|cmd| {
+                cmd.get(1)
+                    .is_some_and(|s| s == "node_modules/typescript/bin/tsc")
+            });
+            let required: Vec<_> = ["dependencies", "devDependencies"]
+                .into_iter()
+                .filter_map(|key| manifest[key].as_object())
+                .flat_map(|deps| deps.keys())
+                .collect();
+            if !typescript && required.is_empty() {
+                continue;
+            }
+            let lock_path = lab.src.join(dir).join("package-lock.json");
+            ensure!(
+                lock_path.is_file(),
+                "Falta package-lock.json · {dir} · se requiere una instalación npm aislable"
+            );
+            let root = project.canonicalize()?;
+            let modules = if dir == "." { root } else { root.join(dir) }.join("node_modules");
             ensure!(
                 modules.canonicalize().ok().as_ref() == Some(&modules) && modules.is_dir(),
                 "Faltan dependencias locales o node_modules está enlazado · {dir} · ejecuta npm ci"
             );
-            let lock: serde_json::Value =
-                serde_json::from_slice(&fs::read(lab.src.join(dir).join("package-lock.json"))?)?;
+            let lock: serde_json::Value = serde_json::from_slice(&fs::read(lock_path)?)?;
+            for group in ["dependencies", "devDependencies"] {
+                if let Some(deps) = manifest[group].as_object() {
+                    ensure!(
+                        deps.iter().all(|(name, spec)| spec.is_string()
+                            && lock["packages"][""][group][name] == *spec),
+                        "package-lock.json no coincide con package.json · {dir} · {group}"
+                    );
+                }
+            }
             let index = modules.join(".package-lock.json");
             let meta = index
                 .symlink_metadata()
@@ -144,11 +165,36 @@ impl Lab {
                     "Dependencias npm desactualizadas · {name}"
                 );
             }
-            ensure!(
-                modules.join("typescript/bin/tsc").is_file()
-                    && installed["packages"]["node_modules/typescript"]["version"].is_string(),
-                "Falta TypeScript · {dir}"
-            );
+            for name in required {
+                let key = format!("node_modules/{name}");
+                ensure!(
+                    name.split('/').all(|part| !part.is_empty()
+                        && !part.starts_with('.')
+                        && part
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"-_.@".contains(&c)))
+                        && (if name.starts_with('@') {
+                            name.matches('/').count() == 1
+                        } else {
+                            !name.contains('/')
+                        })
+                        && installed["packages"][&key]["version"].is_string()
+                        && modules.join(name).canonicalize().ok() == Some(modules.join(name))
+                        && modules
+                            .join(name)
+                            .join("package.json")
+                            .symlink_metadata()
+                            .is_ok_and(|m| m.is_file()),
+                    "Dependencia ausente o enlazada · {dir} · {name} · ejecuta npm ci"
+                );
+            }
+            if typescript {
+                ensure!(
+                    modules.join("typescript/bin/tsc").is_file()
+                        && installed["packages"]["node_modules/typescript"]["version"].is_string(),
+                    "Falta TypeScript · {dir}"
+                );
+            }
             #[cfg(unix)]
             std::os::unix::fs::symlink(&modules, lab.src.join(dir).join("node_modules"))?;
             lab.modules.insert(dir.clone(), modules);
@@ -412,6 +458,23 @@ fn rust_workspace_with_cached_dependencies() {
     )
     .unwrap();
     lab.preflight(&plan).unwrap();
+    let build = || {
+        let start = std::time::Instant::now();
+        lab.exec(
+            ".",
+            "cargo",
+            &["build", "--offline", "--locked", "--workspace", "--quiet"],
+            "",
+        )
+        .unwrap();
+        start.elapsed()
+    };
+    let cold = build();
+    let warm = build();
+    eprintln!("Cargo build · laboratorio nuevo {cold:?} · repetición local {warm:?}");
+    let other = Lab::new(&Sources::new()).unwrap();
+    assert_ne!(other.cache, lab.cache);
+    assert!(!other.cache.join("target").exists());
     assert!(lab.verify(&plan).unwrap().contains("superadas"));
 }
 
@@ -482,5 +545,47 @@ edition = "2024"
     lab.format(&mut edits, &base, &editions)?;
     assert!(edits["old/src/lib.rs"].contains("fn gen() -> u32"));
     assert!(lab.verify(&plan)?.contains("2 pruebas superadas"));
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "Node in isolated macOS lab"]
+fn verification_node_dependencies_without_literal_script() -> Result<()> {
+    let dir = legion::local::scratch()?;
+    let root = dir.path();
+    let modules = root.join("node_modules");
+    fs::create_dir_all(modules.join("demo"))?;
+    fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"demo":"1.0.0"}}"#,
+    )?;
+    let lock = r#"{"packages":{"":{"dependencies":{"demo":"1.0.0"}},"node_modules/demo":{"version":"1.0.0"}}}"#;
+    fs::write(root.join("package-lock.json"), lock)?;
+    fs::write(
+        modules.join(".package-lock.json"),
+        r#"{"packages":{"node_modules/demo":{"version":"1.0.0"}}}"#,
+    )?;
+    fs::write(
+        modules.join("demo/package.json"),
+        r#"{"name":"demo","version":"1.0.0"}"#,
+    )?;
+    fs::write(modules.join("demo/index.js"), "module.exports=42")?;
+    fs::write(
+        root.join("demo.test.js"),
+        r#"const assert=require('node:assert');
+require('node:test')('dependency',()=>{
+ assert.equal(require('demo'),42);
+ assert.throws(()=>require('fs').writeFileSync(require.resolve('demo'),'changed'));
+});"#,
+    )?;
+    fs::create_dir(root.join("docs"))?;
+    std::os::unix::fs::symlink("../README.md", root.join("docs/readme-link.md"))?;
+    let run = || super::discovery::inspect(root, &[], &Default::default(), true);
+    let (plan, result) = run()?;
+    assert!(result.unwrap()?.contains("prueba superada"));
+    assert!(serde_json::to_string(&plan)?.contains("omitidos"));
+    fs::write(modules.join(".package-lock.json"), r#"{"packages":{}}"#)?;
+    assert!(run()?.1.unwrap().is_err());
     Ok(())
 }

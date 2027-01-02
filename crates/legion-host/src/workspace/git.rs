@@ -19,6 +19,17 @@ use std::{
 };
 use uuid::Uuid;
 
+// Never run external LFS processes when inspecting raw working-tree bytes.
+const NO_LFS: [&str; 8] = [
+    "-c",
+    "filter.lfs.clean=",
+    "-c",
+    "filter.lfs.smudge=",
+    "-c",
+    "filter.lfs.process=",
+    "-c",
+    "filter.lfs.required=false",
+];
 const LIMIT: usize = 2 * 1024 * 1024;
 
 fn run(root: &Path, args: &[&str], no_index: bool) -> Result<Vec<u8>> {
@@ -51,6 +62,7 @@ fn run(root: &Path, args: &[&str], no_index: bool) -> Result<Vec<u8>> {
             "-c",
             "color.ui=false",
         ])
+        .args(NO_LFS)
         .args(args);
     capture(cmd, no_index)
 }
@@ -145,15 +157,27 @@ fn check_repo(root: &Path) -> Result<std::path::PathBuf> {
         ensure!(meta.is_file(), PermissionDenied);
     }
     // Even status can invoke a clean filter. Fail closed on local drivers.
-    let keys = run(root, &["config", "--name-only", "--null", "--list"], false)?;
+    let keys = run(
+        root,
+        &["config", "--no-includes", "--name-only", "--null", "--list"],
+        false,
+    )?;
     for key in keys.split(|b| *b == 0) {
         let k = String::from_utf8_lossy(key).to_ascii_lowercase();
         ensure!(
             !k.starts_with("filter.")
-                && !k.starts_with("includeif.")
-                && k != "include.path"
-                && k != "core.worktree",
+                || matches!(
+                    key,
+                    b"filter.lfs.clean"
+                        | b"filter.lfs.smudge"
+                        | b"filter.lfs.process"
+                        | b"filter.lfs.required"
+                ),
             PermissionDenied
+        );
+        ensure!(
+            !k.starts_with("includeif.") && k != "include.path" && k != "core.worktree",
+            GitConfigUnsupported
         );
     }
     Ok(admin)
@@ -246,6 +270,39 @@ fn status(root: &Path) -> Result<Status> {
     Ok(state)
 }
 
+pub(super) fn check_cycle(root: &Path, files: &[String], context: &[String]) -> Result<()> {
+    if !root.join(".git").try_exists()? {
+        return Ok(());
+    }
+    check_repo(root)?;
+    let paths = files
+        .iter()
+        .map(|s| {
+            s.strip_prefix('+')
+                .or_else(|| s.strip_prefix("test:"))
+                .unwrap_or(s)
+        })
+        .chain(context.iter().map(String::as_str));
+    let mut args = vec!["check-attr", "-z", "filter", "--"];
+    args.extend(paths);
+    ensure!(
+        args.len() <= 68 && args[4..].iter().all(|p| p.len() <= 512),
+        InvalidRequest
+    );
+    unfiltered(&run(root, &args, false)?)
+}
+fn unfiltered(output: &[u8]) -> Result<()> {
+    let raw = output.strip_suffix(&[0]).ok_or(GitUnavailable)?;
+    let mut fields = raw.split(|b| *b == 0);
+    while fields.next().is_some() {
+        ensure!(
+            fields.next() == Some(b"filter".as_slice())
+                && matches!(fields.next(), Some(b"unspecified" | b"unset")),
+            GitFilteredPath
+        );
+    }
+    Ok(())
+}
 fn diff(dir: &Path, root: &Root, path: &str, side: Side) -> Result<(String, bool)> {
     let status = status(dir)?;
     let change = status
@@ -294,6 +351,11 @@ fn diff(dir: &Path, root: &Root, path: &str, side: Side) -> Result<(String, bool
             args.push(old);
         }
     }
+    unfiltered(&run(
+        dir,
+        &["check-attr", "-z", "filter", "--", path],
+        false,
+    )?)?;
     let bytes = run(dir, &args, new)?;
     let Ok(text) = String::from_utf8(bytes) else {
         return Ok((String::new(), true));

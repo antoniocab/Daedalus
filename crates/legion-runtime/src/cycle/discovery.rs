@@ -175,7 +175,11 @@ fn automatic(c: &mut Component, base: &Sources) -> Result<()> {
                 .context("package.json inválido")?;
             let script = json.pointer("/scripts/test").and_then(|v| v.as_str());
             let mut cmds = Vec::new();
-            let typescript = has("tsconfig.json") && json["scripts"]["check"] == "tsc --noEmit";
+            let typescript = has("tsconfig.json")
+                && (json["scripts"]["check"] == "tsc --noEmit"
+                    || ["dependencies", "devDependencies"]
+                        .iter()
+                        .any(|key| json[*key]["typescript"].is_string()));
             if typescript {
                 if !has("package-lock.json") {
                     c.problems.push("Falta package-lock.json".into());
@@ -392,7 +396,8 @@ pub fn plan(
     Ok(plan)
 }
 
-fn advise(plan: &mut Plan, base: &Sources, ask: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+pub(super) type Choices = Vec<(usize, Vec<String>)>;
+pub(super) fn choices(plan: &Plan, base: &Sources) -> Result<Choices> {
     let mut choices = Vec::new();
     for (idx, c) in plan.iter().enumerate() {
         let extra = match c.kind.as_str() {
@@ -425,22 +430,36 @@ fn advise(plan: &mut Plan, base: &Sources, ask: impl FnOnce(&str) -> Result<Stri
         !choices.is_empty(),
         "No hay comprobaciones adicionales admisibles"
     );
-    let menu: Vec<_> = choices
+    Ok(choices)
+}
+pub(super) fn menu<'a>(
+    plan: &'a Plan,
+    choices: &'a Choices,
+) -> Vec<(usize, &'a String, &'a [String])> {
+    choices
         .iter()
         .enumerate()
         .map(|(i, (idx, args))| (i, &plan[*idx].kind, &args[..args.len().min(2)]))
-        .collect();
+        .collect()
+}
+fn advise(plan: &mut Plan, base: &Sources, ask: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+    let choices = choices(plan, base)?;
+    let menu = menu(plan, &choices);
     let reply = ask(&format!(
         "Elige comprobaciones adicionales útiles para un proyecto por componente. Ya se ejecutan pruebas obligatorias. Python compileall con advertencias como errores, Node comprueba sintaxis, Rust comprueba todos los targets y Go baraja las pruebas. Devuelve únicamente un array JSON de índices enteros de este menú (vacío si ninguna aplica). Sin herramientas. {}",
         serde_json::to_string(&menu)?
     ))?;
     let ids: Vec<usize> = super::decode(&reply)?;
+    append_checks(plan, &choices, &ids)
+}
+pub(super) fn append_checks(plan: &mut Plan, choices: &Choices, ids: &[usize]) -> Result<()> {
     ensure!(ids.len() <= choices.len(), "Demasiadas comprobaciones");
     let mut seen = BTreeSet::new();
-    for id in ids {
+    for &id in ids {
         let (idx, args) = choices.get(id).context("Propuesta fuera del catálogo")?;
         ensure!(seen.insert(id), "Comprobación duplicada");
-        plan[*idx].commands.push(args.clone());
+        let c = &mut plan[*idx];
+        c.commands.push(args.clone());
     }
     Ok(())
 }
@@ -463,13 +482,20 @@ pub fn inspect(
     options: &legion_protocol::cycle::Options,
     execute: bool,
 ) -> Result<(Plan, Option<Result<String>>)> {
-    let base = files::snapshot(root)?;
-    let plan = plan(
+    let (base, omitted) = files::snapshot_report(root)?;
+    let mut plan = plan(
         &base,
         files,
         &Options::try_from(options)?,
         Some((root, None)),
     )?;
+    if omitted > 0
+        && let Some(first) = plan.first_mut()
+    {
+        first
+            .warnings
+            .push(format!("Enlaces fuera de la copia omitidos · {omitted}"));
+    }
     let result = execute.then(|| {
         ready(&plan)?;
         let lab = Lab::for_plan(&base, root, &plan)?;

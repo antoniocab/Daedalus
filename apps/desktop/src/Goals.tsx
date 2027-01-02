@@ -276,6 +276,7 @@ export function Goals({
                   task: task.trim(),
                   files: goalFiles(String(fields.files)),
                   budget: Number(fields.budget),
+                  verification: fields.verification,
                   quota,
                   important: fields.important === "on",
                   cost: Math.round(Number(fields.cost ?? 1) * 100),
@@ -353,6 +354,14 @@ export function Goals({
                     name="budget"
                     required
                   />
+                </label>
+                <label>
+                  Verificación
+                  <select name="verification" defaultValue="auto">
+                    <option value="auto">Automática</option>
+                    <option value="manual">Manual · .daedalus/legion.json</option>
+                    <option value="assisted">Asistida · coordinador</option>
+                  </select>
                 </label>
                 <label>
                   Gestión de cuota
