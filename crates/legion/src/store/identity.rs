@@ -274,9 +274,38 @@ fn revoke_checkout(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
             "Reanudación automática suspendida al cambiar la carpeta",
         )?;
     }
+    // A claimed intent is evidence, never permission to execute again.
+    // Carry only a verified receipt across the salt rotation. An invalid
+    // receipt stays quarantined. No snapshot or user file is touched here.
+    let salt = Uuid::new_v4().to_string();
+    let mut pending = tx.prepare(
+        "SELECT i.goal,i.token,p.approval_salt,
+                (SELECT CAST(detail AS BLOB) FROM events
+                 WHERE goal=g.id AND state='review' ORDER BY seq LIMIT 1)
+         FROM cycle_intents i JOIN goals g ON g.id=i.goal JOIN projects p ON p.id=g.project
+         WHERE g.project=? AND g.kind='cycle' AND g.state='review' AND i.expected IS NOT NULL",
+    )?;
+    let mut rows = pending.query([id])?;
+    while let Some(row) = rows.next()? {
+        let goal: i64 = row.get(0)?;
+        let token: String = row.get(1)?;
+        let previous: String = row.get(2)?;
+        let raw: Option<Vec<u8>> = row.get(3)?;
+        let Some(detail) = raw.as_deref().and_then(|v| std::str::from_utf8(v).ok()) else {
+            continue;
+        };
+        if crate::patch::token(goal, detail, &previous)? != token {
+            continue;
+        }
+        tx.execute(
+            "UPDATE cycle_intents SET token=? WHERE goal=? AND expected IS NOT NULL",
+            params![crate::patch::token(goal, detail, &salt)?, goal],
+        )?;
+        transitions::record(tx, id, goal, State::Review, "operation_uncertain")?;
+    }
     tx.execute(
         "UPDATE projects SET approval_salt=? WHERE id=?",
-        params![Uuid::new_v4().to_string(), id],
+        params![salt, id],
     )?;
     Ok(())
 }

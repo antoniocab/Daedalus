@@ -123,13 +123,38 @@ extension Bridge {
     let labels = [
       "pause": "Pausar", "continue": "Reanudar (puede consumir cuota)", "cancel": "Cancelar",
       "reject": "Rechazar", "show": "Ver propuesta", "approve": "Aprobar",
-      "apply": "Aplicar al proyecto",
+      "apply": "Aplicar al proyecto", "reconcile": "Revisar recuperación",
     ]
     guard let label = labels[action], let view = current["view"] as? Frame,
       let actions = view["actions"] as? [String], actions.contains("cycle." + action)
     else { throw Failure("Acción no disponible") }
     var operation: Frame = ["action": action, "goal": id]
     let prompt = "\(label) · #\(id) · \(project)\n\(view["objective"] as? String ?? "")\n\n"
+    if action == "reconcile" {
+      guard actions.contains("cycle.reconcile_confirm") else { throw Failure("Acción no disponible") }
+      let preview = try cycle(operation)
+      guard preview["type"] as? String == "patch_recovery",
+        preview["project"] as? String == project, preview["goal"] as? Int == id,
+        let code = preview["confirmation"] as? String, !code.isEmpty,
+        let outcome = preview["outcome"] as? String
+      else { throw Failure("No se pudo verificar el intento pendiente") }
+      let consequence: String
+      switch outcome {
+      case "applied":
+        consequence = "Los archivos coinciden con el resultado esperado. Marcar como aplicado."
+      case "review":
+        consequence = "La base está intacta. Volver a revisión y exigir otra aprobación."
+      case "rejected":
+        consequence = "Hay cambios distintos de la base y del resultado esperado. Cerrar el intento como rechazado y conservar los archivos tal como están."
+      default: throw Failure("Resultado de recuperación desconocido")
+      }
+      guard confirm("Recuperar objetivo #\(id) · \(root.path)\n\n\(consequence)\n\nLegion no escribirá archivos ni repetirá el parche.")
+      else { return current }
+      operation["confirm"] = code
+      let result = try cycle(operation, "apply")
+      guard result["type"] as? String == "accepted" else { throw Failure("operation_uncertain") }
+      return try status(id)
+    }
     if let decision = PatchReview.Decision(rawValue: action) {
       var detail = ""
       var offset = 0

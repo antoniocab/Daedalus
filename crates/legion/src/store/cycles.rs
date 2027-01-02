@@ -796,6 +796,67 @@ mod tests {
         Ok((id, token, receipt))
     }
     #[test]
+    fn rebind_preserves_only_verified_claims_across_restart() -> Result<()> {
+        for (value, damaged) in [(1, false), (2, false), (1, true)] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path().join("repo");
+            fs::create_dir(&root)?;
+            let (mut store, id, old, mut receipt) = approved(&root)?;
+            let checked = store.pending_patch(id, &old)?.check()?;
+            store.claim_patch(checked)?;
+            let project = store.project_id().parse()?;
+            if damaged {
+                receipt.task = "substituted".into();
+                store.db.execute(
+                    "UPDATE events SET detail=? WHERE goal=? AND seq=(SELECT MIN(seq) FROM events WHERE goal=? AND state='review')",
+                    params![serde_json::to_string(&receipt)?, id, id],
+                )?;
+            }
+            drop(store);
+            let saved = dir.path().join("saved");
+            fs::rename(&root, &saved)?;
+            fs::create_dir(&root)?;
+            for name in ["a", "b"] {
+                fs::write(root.join(format!("{name}.py")), format!("{name}={value}\n"))?;
+            }
+            let db = saved.join("db");
+            let mut store = Store::open_catalog(&db)?;
+            store.resolve_project(project, &root, crate::ProjectDecision::Bind)?;
+            assert!(store.pending_patch(id, &old).is_err());
+            drop(store);
+            let mut store = Store::open_catalog(&db)?;
+            store.recover_host_cycles()?;
+            assert!(store.select_project(project)?);
+            let status = store.goal_status(id)?;
+            assert_eq!(
+                status.state,
+                if value == 2 {
+                    State::Applied
+                } else {
+                    State::Review
+                }
+            );
+            assert_eq!(status.receipt_unavailable, damaged);
+            assert_eq!(status.applying, damaged);
+            assert!(store.approve_receipt(id, &old).is_err());
+            if value == 1 && !damaged {
+                let fresh = patch::token(
+                    id,
+                    &serde_json::to_string(&receipt)?,
+                    &store.approval_salt()?,
+                )?;
+                assert!(store.pending_patch(id, &fresh).is_err());
+                store.approve_receipt(id, &fresh)?;
+            }
+            assert_eq!(
+                fs::read_to_string(root.join("a.py"))?,
+                format!("a={value}\n")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejected_during_check_cannot_be_claimed() -> Result<()> {
         let d = tempfile::tempdir()?;
         let (mut store, id, token, _) = approved(d.path())?;
