@@ -192,7 +192,7 @@ export function reason(e: unknown) {
     patch_conflict:
       "El archivo cambió en disco. Tu edición sigue aquí. Copia los cambios que quieras conservar antes de recargar.",
     operation_uncertain:
-      "No se pudo confirmar el guardado. Comprueba el archivo en disco antes de continuar.",
+      "Legion no pudo confirmar el resultado. Comprueba el estado del proyecto antes de repetir la operación.",
     draft_conflict: "El borrador cambió en otra sesión. Tu texto sigue aquí.",
     provider_unavailable:
       "El proveedor no está disponible. Comprueba su CLI y el modelo.",

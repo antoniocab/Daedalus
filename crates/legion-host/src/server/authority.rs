@@ -18,6 +18,7 @@ type Grant = (Capabilities, Option<crate::workspace::files::Root>);
 #[derive(Default)]
 pub(crate) struct Tickets {
     pub(super) grants: Grants,
+    pub(super) launcher_open: bool,
     pending: Option<(Uuid, Instant)>,
     controller: Weak<Controller>,
 }
@@ -87,6 +88,7 @@ fn issue(tickets: &Ticket) -> Result<()> {
 pub(crate) fn start(grants: Grants, renewable: bool) -> Result<Ticket> {
     let tickets = Arc::new(Mutex::new(Tickets {
         grants,
+        launcher_open: renewable,
         ..Default::default()
     }));
     if renewable {
@@ -107,6 +109,9 @@ pub(crate) fn start(grants: Grants, renewable: bool) -> Result<Ticket> {
                     if issue(&shared).is_err() {
                         break;
                     }
+                }
+                if let Ok(mut state) = shared.lock() {
+                    state.launcher_open = false;
                 }
             })?;
     }

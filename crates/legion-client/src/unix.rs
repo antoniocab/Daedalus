@@ -614,8 +614,14 @@ impl Live {
     pub fn call(&mut self, command: Command) -> Result<Reply> {
         let timeout = match &command {
             Command::Usage { .. } => Some(Duration::from_secs(25)),
+            Command::Instances {
+                operation: legion_protocol::instances::Operation::Register { .. },
+                ..
+            } => Some(Duration::from_secs(35)),
             Command::Cycle {
-                operation: legion_protocol::cycle::CycleOp::Reconcile { .. },
+                operation:
+                    legion_protocol::cycle::CycleOp::Reconcile { .. }
+                    | legion_protocol::cycle::CycleOp::Apply { .. },
                 ..
             }
             | Command::GitChange { .. }
@@ -629,6 +635,9 @@ impl Live {
                     confirm: Some(_),
                     ..
                 } | legion_protocol::cycle::CycleOp::Apply { .. },
+                ..
+            } | Command::Instances {
+                operation: legion_protocol::instances::Operation::Register { .. },
                 ..
             } | Command::Files {
                 operation: legion_protocol::files::FileOp::Save { .. },
@@ -706,9 +715,10 @@ pub fn watch_barrier_with(
 }
 
 #[test]
-fn audit_usage_timeout() -> Result<()> {
+fn slow_operations_restore_the_interactive_timeout() -> Result<()> {
     let (a, b) = UnixStream::pair()?;
     a.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let probe = a.try_clone()?;
     let project = Uuid::new_v4();
     let mut live = Live {
         pages: false,
@@ -717,9 +727,13 @@ fn audit_usage_timeout() -> Result<()> {
     };
     let peer = thread::spawn(move || {
         let mut reader = BufReader::new(b);
-        for i in 0..3 {
+        for (i, seconds) in [25, 180, 180, 180, 35, 5].into_iter().enumerate() {
             let req: Request =
                 serde_json::from_slice(&line(&mut reader).unwrap().unwrap()).unwrap();
+            assert_eq!(
+                probe.read_timeout().unwrap(),
+                Some(Duration::from_secs(seconds))
+            );
             send(
                 reader.get_mut(),
                 &Response {
@@ -749,6 +763,25 @@ fn audit_usage_timeout() -> Result<()> {
         err.downcast_ref::<legion_protocol::ErrorCode>(),
         Some(&legion_protocol::ErrorCode::PermissionDenied)
     );
+    use legion_protocol::cycle::CycleOp;
+    for operation in [
+        CycleOp::Apply {
+            goal: 1,
+            token: "fixture".into(),
+        },
+        CycleOp::Reconcile {
+            goal: 1,
+            confirm: None,
+        },
+    ] {
+        live.call(Command::Cycle { project, operation })?;
+    }
+    live.call(Command::Instances {
+        project,
+        operation: serde_json::from_str(
+            r#"{"action":"register","alias":"demo","current_account":true,"target":{"adapter":"codex","role":"chat"}}"#,
+        )?,
+    })?;
     live.call(Command::Providers {})?;
     peer.join().unwrap();
     assert_eq!(

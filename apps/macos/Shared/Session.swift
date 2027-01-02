@@ -151,6 +151,22 @@ final class Session {
         return wire
     }
 
+    static func responsePolicy(_ command: Frame) -> (seconds: Int, mutation: Bool) {
+        let op = command["op"] as? String
+        let operation = command["operation"] as? Frame
+        let action = operation?["action"] as? String
+        let patch = op == "cycle" && (action == "apply" || action == "reconcile")
+        let registration = op == "instances" && action == "register"
+        let mutation = (op == "git_change" && command["confirm"] != nil)
+            || (patch && (action == "apply" || operation?["confirm"] != nil))
+            || (op == "files" && action == "save") || registration
+        // Git may run several 10 s reads plus a 90 s hook or push. Account
+        // probes can take 15 s. Keep ordinary interactive calls short.
+        if op == "git" || op == "git_change" || patch { return (180, mutation) }
+        else if registration || (op == "usage" && command["refresh"] != nil) { return (35, mutation) }
+        return (4, mutation)
+    }
+
     func call(_ command: Frame) throws -> Frame {
         guard let handle = connection else { throw Failure("Sin conexión.") }
         let id = UUID()
@@ -163,16 +179,14 @@ final class Session {
         var request: Frame = ["version":1,"request":id.uuidString,"command":command]
         if paged { request["pages"] = true }
         let wire = try encode(request, id:id, paged:paged)
-        // The host gives Git hooks and pushes up to 90 seconds.
-        let mutation = command["op"] as? String == "git_change" && command["confirm"] != nil
+        let (seconds, mutation) = Self.responsePolicy(command)
         func timeout(_ seconds: Int) -> Bool {
             var value = timeval(tv_sec:seconds, tv_usec:0)
             return setsockopt(handle.fileDescriptor, SOL_SOCKET, SO_RCVTIMEO, &value,
                               socklen_t(MemoryLayout<timeval>.size)) == 0
         }
-        let refresh = command["op"] as? String == "usage" && command["refresh"] != nil
-        if (mutation || refresh) && !timeout(refresh ? 35 : 100) { throw Failure("No se pudo ajustar el tiempo de espera.") }
-        defer { if (mutation || refresh) && connected && !timeout(4) { close() } }
+        if seconds != 4 && !timeout(seconds) { throw Failure("No se pudo ajustar el tiempo de espera.") }
+        defer { if seconds != 4 && connected && !timeout(4) { close() } }
         var result: Frame
         do {
             try handle.write(contentsOf:wire)
@@ -241,6 +255,22 @@ final class Session {
         return "Cabra · \(lastSeq) eventos"
     }
 
+    // Finder starts apps with a minimal PATH. Preserve explicit search order
+    // without evaluating shell startup files or searching the project directory.
+    static func launcherEnvironment(_ inherited: [String:String]) -> [String:String] {
+        var env = inherited
+        var paths = (inherited["PATH"] ?? "").split(separator: ":").map(String.init)
+        paths += ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        if let home = inherited["HOME"], home.hasPrefix("/"), !home.contains(":") {
+            paths += [".local/bin", ".cargo/bin", ".opencode/bin", ".npm-global/bin", ".bun/bin"]
+                .map { home + "/" + $0 }
+        }
+        paths += ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"]
+        var seen = Set<String>()
+        env["PATH"] = paths.filter { $0.hasPrefix("/") && seen.insert($0).inserted }.joined(separator: ":")
+        return env
+    }
+
     func open(profile: URL, quotaRoots: [String] = []) throws -> String {
         let fm = FileManager.default
         try fm.createDirectory(at: profile, withIntermediateDirectories: true,
@@ -277,6 +307,7 @@ final class Session {
             }
             if helper == nil {
                 let process = Process()
+                process.environment = Self.launcherEnvironment(ProcessInfo.processInfo.environment)
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/legion-host")
                 process.arguments = ["--profile", profile.path, "--issue-desktop", "--renew-desktop"]
                 for root in quotaRoots { process.arguments?.append(contentsOf:["--quota-root",root]) }
