@@ -719,7 +719,7 @@ impl Workspace {
                                     id,
                                     p,
                                     changed
-                                        || (p.completed.is_empty()
+                                        || (p.completed.is_empty() && p.retries.iter().all(|r|matches!(r,legion::subtasks::Retry::Plan))
                                             && job.delegation.as_deref() == Some("propose")),
                                 )?,
                             Barrier::Goal(_)

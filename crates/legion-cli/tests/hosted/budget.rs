@@ -33,6 +33,9 @@ if msg.startswith('Planifica'):
   (p/'planning').write_text(str(os.getpid()))
   time.sleep(30)
  reply=dict(reason='clock',tasks=[dict(slot=0,task='Fix',files=['src/lib.rs'],after=[])])
+ if (p/'malformed').exists() and 'Corrige el formato' not in msg:
+  (p/'unknown').touch()
+  reply='bad plan'
 elif msg.startswith('Diagnostica'):
  record('diagnose')
  reply=dict(task_id=0,instruction='Correct value')
@@ -164,6 +167,10 @@ fn trial(case: &str) {
     if case == "duplicate" {
         fs::write(root.join("duplicate"), "").unwrap();
     }
+    if case == "malformed" {
+        fs::write(root.join("malformed"), "").unwrap();
+        fs::write(root.join("limited"), "").unwrap();
+    }
     let memory = case.starts_with("memory_");
     let closing = matches!(case, "close" | "close_cancel" | "close_failed");
     let compare = closing || matches!(case, "straight" | "pauses");
@@ -241,6 +248,9 @@ fn trial(case: &str) {
         "--quota",
         "balanced",
     ];
+    if case == "malformed" {
+        args.extend(["--call-budget", "4", "--attempts", "2"]);
+    }
     if compare || memory {
         args.extend(["--call-budget", "3"]);
     }
@@ -320,6 +330,31 @@ fn trial(case: &str) {
         }
         last.clone()
     };
+    if case == "malformed" {
+        wait(|| state().to_string().contains("sin verificar"));
+        drop(h);
+        fs::remove_file(root.join("unknown")).unwrap();
+        let host = boot(root);
+        run(root, &host.1[0], &["/goal", "resume", "1"]);
+        wait(|| state()["state"] == "review");
+        assert_eq!(
+            calls().replace("read\n", ""),
+            "plan\nplan\nimplement\nreview\n"
+        );
+        assert_eq!(
+            catalog(root)
+                .query_row("SELECT calls FROM quota_schedule WHERE goal=1", [], |row| {
+                    row.get::<_, usize>(0)
+                })
+                .unwrap(),
+            4
+        );
+        assert_eq!(
+            fs::read_to_string(demo.join("src/lib.rs")).unwrap(),
+            original
+        );
+        return;
+    }
     if memory {
         wait(|| state().to_string().contains("sin verificar"));
         drop(h);
@@ -607,6 +642,11 @@ fn trial(case: &str) {
         fs::read_to_string(demo.join("src/lib.rs")).unwrap(),
         original
     );
+}
+#[test]
+#[ignore = "Unix host, mock CLI and local Cargo checks"]
+fn diagnostic_plan_budget_survives_quota_hold() {
+    trial("malformed")
 }
 #[test]
 #[ignore = "Unix host, mock CLI and local Cargo checks"]

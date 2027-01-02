@@ -176,6 +176,7 @@ impl Store {
                 )
             }
             _ if changed => anyhow::bail!(CycleError::Conflict),
+            RetryPlan if phase=="planning" => ("planning","Corrección de formato del plan autorizada".into()),
             Plan if phase.is_empty() => ("planning", "Planificación autorizada".into()),
             Plan if phase == "requested" => (
                 "planning_requested",
@@ -914,6 +915,7 @@ mod tests {
         let (goal, _) = store.claim_cycle_in_thread("test", "pause", Some(thread))?;
         let id = goal.id;
         let stage = Stage {
+            retries: vec![],
             memory_digest: None,
             pending: None,
             base: "base".into(),

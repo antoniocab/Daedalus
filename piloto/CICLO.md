@@ -299,3 +299,17 @@ Para reproducir el reinicio y el cierre de dos hijos bloqueados con agentes simu
 cargo build --workspace --locked
 cargo test -p legion-cli --test cycle --locked -- --ignored --test-threads=1 branches_timeout slash_goal_time
 ```
+
+<a id="diagnostico-m46d"></a>
+## M4.6.D · Diagnóstico y reparación
+
+Cuando falla un comando, Legion lee hasta 512 KiB por canal y reserva espacio para el principio y el final de cada salida. El extracto combinado admite hasta 3500 caracteres. Así conserva el error final aunque la compilación haya generado muchos avisos. Un comando exitoso con salida excesiva sigue sin acreditar pruebas.
+
+En `/goal`, el nombre del test se combina con indicios de la causa, como la aserción o la posición del fallo. Un cambio de causa permite otra reparación si queda presupuesto. La repetición de la misma señal reconocida o de una propuesta ya probada detiene el ciclo. Cuando el formato no permite identificar la causa, siguen vigentes los límites de tiempo, llamadas e intentos.
+
+El coordinador y los ejecutores pueden envolver una única respuesta JSON en texto o en un bloque Markdown. Las revisiones exigen una respuesta estructurada sin prosa adicional. Los comandos de herramientas y las aprobaciones no se extraen del texto libre.
+
+- Cada paso admite como máximo `--attempts` respuestas, incluida la primera. El límite de verificaciones y el de llamadas totales siguen aplicándose.
+- Con tres subtareas independientes, plan y revisión, el mínimo son cinco llamadas. Con seis, una subtarea puede corregir su JSON o el fragmento original una vez. Con cinco, se detiene si necesita una llamada extra.
+- Las ediciones se validan sobre una copia. Si el fragmento falta o es ambiguo, se vuelve a pedir la edición con el texto actual. No se buscan coincidencias aproximadas. Un archivo fuera de alcance, una respuesta demasiado grande o un envío incierto no autorizan un reintento de formato.
+- Los pasos completados y los reintentos se guardan en el punto de recuperación. Si la cuota se agota antes de obtener un plan válido, el host conserva el número de llamadas cobradas. Las escrituras del proyecto siguen requiriendo aprobación y aplicación explícitas.

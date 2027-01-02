@@ -382,8 +382,13 @@ impl Workspace {
                 ensure!(a == b, ErrorCode::MemoryConflict);
             }
             let memories = checked_facts(s, job.recall.as_deref(), admission.or(stage))?;
-            let input =
-                serde_json::to_vec(&(root, &job, mode, policy, memories, &w.admission.stage))?;
+            // Before the first valid plan there is no Stage. Carry already
+            // charged calls through a quota wait without resetting attempts.
+            let resume = match &w.admission.stage {
+                Some(stage) => serde_json::to_value(stage)?,
+                None => serde_json::json!(s.quota_calls(w.goal)?),
+            };
+            let input = serde_json::to_vec(&(root, &job, mode, policy, memories, resume))?;
             s.quota_resume(w)?;
             self.launch(s, w.project, w.goal, input, &job, permit)
         })

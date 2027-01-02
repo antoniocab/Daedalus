@@ -109,11 +109,45 @@ struct AgentCycle<'a> {
 fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     let s = text.trim();
     let raw = s
-        .strip_prefix("```json")
-        .or_else(|| s.strip_prefix("```"))
+        .strip_prefix("```")
         .and_then(|v| v.strip_suffix("```"))
+        .map(|body| {
+            if body
+                .get(..4)
+                .is_some_and(|tag| tag.eq_ignore_ascii_case("json"))
+            {
+                &body[4..]
+            } else {
+                body
+            }
+        })
         .unwrap_or(s);
     serde_json::from_str(raw.trim()).context("Respuesta JSON inválida")
+}
+
+// Only planning and edit payloads tolerate surrounding prose. Never
+// extract an approval from free text or choose among competing objects.
+fn payload<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+    let Some(start) = text.find(['{', '[']) else {
+        bail!("Falta JSON")
+    };
+    let mut stream = serde_json::Deserializer::from_str(&text[start..]).into_iter::<T>();
+    let value = stream.next().context("Falta JSON")??;
+    let suffix = &text[start + stream.byte_offset()..];
+    ensure!(
+        !suffix.contains(['{', '[', ']', '}']) && !text[..start].contains([']', '}']),
+        "Respuesta ambigua"
+    );
+    Ok(value)
+}
+
+#[test]
+fn single_payload_only_and_strict_verdict() {
+    let text = "Propuesta:\n\x60\x60\x60JSON\n[{\"before\":\"}]\",\"file\":\"a\",\"after\":\"b\"}]\n\x60\x60\x60\nFin.";
+    assert_eq!(payload::<Vec<Edit>>(text).unwrap()[0].before, "}]");
+    assert!(payload::<Vec<Edit>>("[] y []").is_err());
+    assert!(decode::<Verdict>("No: {\"approved\":true,\"review\":\"ok\"}").is_err());
+    assert!(decode::<Vec<Edit>>("\x60\x60\x60JSON\n[]\n\x60\x60\x60").is_ok());
 }
 
 fn scoped_review(
@@ -325,16 +359,20 @@ pub type Prepared<'a> = (
     Box<dyn FnOnce(&dyn Fn(&str) -> Result<()>) -> WorkResult + 'a>,
 );
 pub type WorkResult = Result<(String, Vec<Edge>)>;
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Resume {
+    Planning(usize),
+    Stage(Box<legion::subtasks::Stage>),
+}
+
 pub fn prepare<'a>(
     root: &'a Path,
     job: &'a Job,
     mode: Mode,
     policy: &legion::effort::Policy,
     memories: Vec<legion::Fact>,
-    hosted: Option<(
-        &'a std::sync::mpsc::Receiver<()>,
-        Option<legion::subtasks::Stage>,
-    )>,
+    hosted: Option<(&'a std::sync::mpsc::Receiver<()>, Option<Resume>)>,
     identity: &impl Serialize,
 ) -> Result<Prepared<'a>> {
     let (barrier, stage) = match hosted {
@@ -715,7 +753,7 @@ pub fn worker() -> Result<()> {
             Mode,
             legion::effort::Policy,
             Vec<legion::Fact>,
-            Option<legion::subtasks::Stage>,
+            Option<Resume>,
         ) = serde_json::from_str(&line)?;
         let (_, work) = prepare(
             &root,

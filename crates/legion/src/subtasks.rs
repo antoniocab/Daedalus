@@ -24,6 +24,9 @@ pub struct Plan {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Stage {
+    /// Completed, unusable replies still cost one call, including after resume.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retries: Vec<Retry>,
     /// Hash of the ordered facts actually selected, including an empty selection.
     /// Missing for jobs without recall and checkpoints predating D-024.3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,6 +51,13 @@ pub struct Stage {
 pub enum Pending {
     Diagnose(String),
     Repair(usize, String),
+}
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Retry {
+    Plan,
+    Task(usize),
+    Diagnosis(usize),
+    Repair(usize),
 }
 impl Plan {
     pub fn validate(&self, files: &Sources, slots: usize, budget: usize) -> Result<()> {

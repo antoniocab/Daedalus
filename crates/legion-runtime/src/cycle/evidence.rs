@@ -89,14 +89,7 @@ impl Check {
                 .try_fold(0usize, |sum, n| sum.checked_add(n.parse().ok()?))
                 .unwrap_or(0),
             Self::Unittest => unittest_passes(out).unwrap_or(0),
-            Self::Pytest => out
-                .lines()
-                .rev()
-                .find_map(|l| {
-                    l.split_once(" passed")
-                        .and_then(|(p, _)| p.split_whitespace().last()?.parse().ok())
-                })
-                .unwrap_or(0),
+            Self::Pytest => pytest_passes(out).unwrap_or(0),
             Self::GoTest => out.lines().filter(|s| s.starts_with("--- PASS:")).count(),
             Self::NodeTest => node_count(out),
             Self::Auxiliary | Self::Unknown => return None,
@@ -188,4 +181,51 @@ fn unittest_counts_only_real_successes() {
     ] {
         assert_eq!(Check::Unittest.count(text), Some(expected), "{text}");
     }
+}
+
+// Only pytest's final nonempty stdout line can attest passes.
+fn pytest_passes(out: &str) -> Option<usize> {
+    let footer = out
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|s| !s.is_empty())?
+        .trim_matches('=')
+        .trim();
+    let (counts, elapsed) = footer.rsplit_once(" in ")?;
+    let seconds = elapsed.strip_suffix('s')?;
+    if !seconds.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+        || !seconds.parse::<f64>().ok()?.is_finite()
+    {
+        return None;
+    }
+    let mut passes = None;
+    for field in counts.split(',') {
+        let (n, label) = field.trim().split_once(' ')?;
+        let n = n.parse::<usize>().ok()?;
+        match label {
+            "passed" if passes.is_none() => passes = Some(n),
+            "skipped" | "deselected" | "xfailed" | "xpassed" | "warning" | "warnings" | "rerun"
+            | "reruns" => {}
+            _ => return None,
+        }
+    }
+    passes
+}
+
+#[test]
+fn pytest_requires_a_final_success_summary() {
+    for s in [
+        "fake 99 passed\n1 skipped in 0.02s",
+        "9 passed in 1.0s\ntrailing log",
+        "5 passed",
+        "1 passed, 1 failed in 0.02s",
+        "1 passed, 4 passed in 1s",
+    ] {
+        assert_eq!(Check::Pytest.count(s), Some(0), "{s}");
+    }
+    assert_eq!(
+        Check::Pytest.count("99 passed\n=== 2 passed, 3 skipped, 1 warning in 0.05s ===\n"),
+        Some(2)
+    );
 }

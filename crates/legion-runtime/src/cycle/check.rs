@@ -9,11 +9,54 @@ use std::{
     process::Command,
 };
 
-fn excerpt(out: &str) -> String {
-    out.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .take(3500)
-        .collect()
+const OUTPUT_LIMIT: usize = 512 * 1024;
+
+fn read_output(file: &mut fs::File) -> Result<String> {
+    let len = file.metadata()?.len();
+    file.rewind()?;
+    let mut buf = Vec::new();
+    if len > OUTPUT_LIMIT as u64 {
+        // Preserve the tail even when the real error is beyond the read limit.
+        file.take(8192).read_to_end(&mut buf)?;
+        buf.extend_from_slice("\n…\n".as_bytes());
+        file.seek(std::io::SeekFrom::End(-((OUTPUT_LIMIT - buf.len()) as i64)))?;
+    }
+    file.take((OUTPUT_LIMIT - buf.len()) as u64)
+        .read_to_end(&mut buf)?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn excerpt(err: &str, out: &str) -> String {
+    fn shorten(s: &str, limit: usize) -> String {
+        if s.chars().count() <= limit {
+            return s.to_owned();
+        }
+        let head = limit / 5;
+        let tail = s.char_indices().rev().nth(limit - head - 4).unwrap().0;
+        format!(
+            "{}\n…\n{}",
+            &s[..s.char_indices().nth(head).unwrap().0],
+            &s[tail..]
+        )
+    }
+    let (err, out) = (super::clean(err), super::clean(out));
+    let err_limit = 1750.max(3499usize.saturating_sub(out.chars().count()));
+    let err = shorten(&err, err_limit);
+    let out = shorten(&out, 3499 - err.chars().count());
+    format!("{err}\n{out}")
+}
+
+#[test]
+fn diagnostic_retains_both_streams_beyond_read_limit() -> Result<()> {
+    let mut f = tempfile::tempfile()?;
+    write!(f, "inicio {} error[E0308]", "🐐".repeat(OUTPUT_LIMIT / 4))?;
+    let detail = excerpt(
+        &read_output(&mut f)?,
+        &format!("{} \nquota --- FAILED\núltimo error", "x".repeat(9000)),
+    );
+    assert!(detail.chars().count() <= 3500 && detail.starts_with("inicio"));
+    assert!(detail.contains("error[E0308]") && detail.ends_with("quota --- FAILED\núltimo error"));
+    Ok(())
 }
 
 /// Only paths relative to the snapshot survive the preflight lab.
@@ -261,23 +304,20 @@ impl Lab {
             .stdout(stdout.try_clone()?)
             .stderr(stderr.try_clone()?)
             .status()?;
-        let read = |file: &mut fs::File| -> Result<String> {
-            file.rewind()?;
-            let mut buf = Vec::new();
-            file.take(512 * 1024).read_to_end(&mut buf)?;
-            Ok(String::from_utf8_lossy(&buf).into_owned())
-        };
-        let raw = read(&mut stdout)?;
+        let raw = read_output(&mut stdout)?;
         let source = self.src.to_string_lossy();
-        let err = read(&mut stderr)?.replace(source.as_ref(), ".");
+        let err = read_output(&mut stderr)?.replace(source.as_ref(), ".");
         if !status.success() {
             let out = raw.replace(source.as_ref(), ".");
-            let detail = excerpt(&format!("{err}\n{out}"));
+            let detail = excerpt(&err, &out);
             bail!("{tool} {} ({status}) · {detail}", args.join(" "))
         }
-        ensure!(stdout.metadata()?.len() <= 512 * 1024, "Salida excesiva");
         ensure!(
-            stderr.metadata()?.len() <= 512 * 1024,
+            stdout.metadata()?.len() <= OUTPUT_LIMIT as u64,
+            "Salida excesiva"
+        );
+        ensure!(
+            stderr.metadata()?.len() <= OUTPUT_LIMIT as u64,
             "Salida de error excesiva"
         );
         if swift_test {
@@ -287,6 +327,10 @@ impl Lab {
                 &[],
                 "",
             );
+        }
+        if tool == "pytest" || (tool == "python3" && args.windows(2).any(|p| p == ["-m", "pytest"]))
+        {
+            return Ok(raw.replace(source.as_ref(), "."));
         }
         if tool == "rustfmt" || (tool == "cargo" && args.first() == Some(&"metadata")) {
             Ok(raw)

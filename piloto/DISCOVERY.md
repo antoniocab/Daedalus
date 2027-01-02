@@ -83,3 +83,7 @@ La instantánea omite y cuenta los enlaces ajenos a las fuentes y configuración
 En `/goal --verification manual` se exige una prueba reconocible por componente en `.daedalus/legion.json`. Con `--verification assisted` el coordinador elige índices de comprobaciones opcionales durante el propio reparto. No se admite un asesor separado en el objetivo. La selección queda en el plan y se valida también al reanudar. Las pruebas obligatorias siguen activas. Si no existen opciones adicionales se informa antes de llamar al modelo.
 
 Para medir Cargo ejecuta `cargo test -p legion-runtime --locked --offline rust_workspace_with_cached_dependencies -- --ignored --nocapture` en macOS. Compara dos compilaciones dentro de un mismo laboratorio y comprueba que un segundo laboratorio comienza sin artefactos. Cada intento nuevo sigue usando un directorio privado.
+
+## M4.6.D · Evidencia de pytest
+
+Solo se cuentan pruebas aprobadas en la última línea no vacía de la salida estándar de pytest. Por ejemplo, `2 passed, 1 skipped in 0.05s` acredita dos. Los mensajes previos, las advertencias de stderr y las omisiones no añaden aprobados. Si falta el resumen, es ambiguo o aparece texto después, el resultado no acredita pruebas.

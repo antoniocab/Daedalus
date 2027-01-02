@@ -123,6 +123,8 @@ The demo exercises local handoff rules. A separate live cycle verified the OpenC
 
 **D-020.3 · Recovery and loop detection.** If the host stops during local checks, use `/goal resume ID` to verify the saved edits again. Completed groups stay complete. If a provider may have received a request or the same failure returns after a repair, Legion blocks retries. Inspect the history and use `/goal clear ID` to close the goal.
 
+**M4.6.D · Format retries.** In `/goal`, each invalid response costs one call. If attempts remain and the budget covers completion and review, Legion requests only the failed plan, subtask, diagnosis or repair again. Successful siblings stay complete. A replacement must match `before` exactly once. A malformed review cannot authorize a change. [Diagnostics and limits (Spanish)](../piloto/CICLO.md#diagnostico-m46d).
+
 **D-020.4 · Measuring autonomous goals.** Run `python3 piloto/comparar_ciclos.py` on macOS with cached dependencies to compare the fixed cycle with `/goal`. The [clock benchmark](../piloto/CICLO.md#d-0204) uses simulated providers and real Rust checks. It measures calls, payload sizes and local time. A targeted repair can add a coordinator call even when the worker receives less context.
 
 **D-020.5 · Adaptive execution.** Opt in with `--delegation adaptive` on a hosted team run or `/goal`, or set `cycle policy adaptive` for the project. Legion uses a local heuristic to choose the fixed cycle, one autonomous task or a bounded parallel plan. The decision and call limit appear in `history ID`. Use `--delegation propose` to approve the plan before execution. [Routing and limits](../piloto/CICLO.md#d-0205).

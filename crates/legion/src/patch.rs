@@ -247,6 +247,15 @@ pub fn editable(root: &Path, base: &Sources, paths: &[String]) -> Result<Sources
     Ok(files)
 }
 
+#[derive(Debug)]
+pub struct FragmentMismatch(String);
+impl std::fmt::Display for FragmentMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "El fragmento no coincide una sola vez en {}", self.0)
+    }
+}
+impl std::error::Error for FragmentMismatch {}
+
 pub fn edit(base: &Sources, edits: &[Edit]) -> Result<Sources> {
     ensure!(
         (1..=64).contains(&edits.len()),
@@ -260,8 +269,7 @@ pub fn edit(base: &Sources, edits: &[Edit]) -> Result<Sources> {
         ensure!(
             (change.before.is_empty() && text.is_empty() && !change.after.trim().is_empty())
                 || (!change.before.is_empty() && text.matches(&change.before).count() == 1),
-            "El fragmento no coincide una sola vez en {}",
-            change.file
+            FragmentMismatch(change.file.clone())
         );
         ensure!(
             !change

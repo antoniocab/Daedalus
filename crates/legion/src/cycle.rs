@@ -232,6 +232,7 @@ pub enum Barrier {
 #[derive(Serialize, Deserialize)]
 pub enum GoalBoundary {
     Plan,
+    RetryPlan,
     Wave(Vec<usize>),
     Diagnose,
     Repair(usize),

@@ -327,6 +327,8 @@ mod hosted {
 
     #[derive(PartialEq)]
     enum Scenario {
+        RetryChild,
+        TwoCauses,
         ChildTimeout,
         GoalTimeout,
         Cancel,
@@ -355,7 +357,15 @@ mod hosted {
             include_str!("../../../piloto/ciclo/Cargo.lock"),
         )
         .unwrap();
-        let original = "mod b; pub fn value()->u8 { b::value() + 1 }\n#[test] fn check(){ assert_eq!(value(),7); }\n";
+        let original = if case == Scenario::TwoCauses {
+            fs::write(root.join("causes"), "").unwrap();
+            "mod b; pub fn value()->u8 { b::value() + 1 }\n#[test] fn check(){ assert_eq!(value()-b::value(),4,\"first cause\"); assert_eq!(b::value(),5,\"second cause\"); }\n"
+        } else {
+            "mod b; pub fn value()->u8 { b::value() + 1 }\n#[test] fn check(){ assert_eq!(value(),7); }\n"
+        };
+        if case == Scenario::RetryChild {
+            fs::write(root.join("retry-child"), "").unwrap();
+        }
         fs::write(root.join("src/lib.rs"), original).unwrap();
         fs::write(root.join("src/b.rs"), "pub fn value()->u8 { 1 }\n").unwrap();
         for name in ["opencode", "codex", "claude"] {
@@ -376,6 +386,10 @@ if exe.name=='opencode':
    dict(task='one',files=['src/lib.rs'],after=[],slot=0),
    dict(task='two',files=['src/b.rs'],after=[],slot=1),
    dict(task='three',files=['src/lib.rs'],after=[0,1],slot=0)])
+ elif 'Diagnostica el fallo' in msg:
+  assert (root/'causes').exists()
+  record('diagnose')
+  reply=dict(task_id=2 if 'first cause' in json.loads(msg.splitlines()[-1])['diagnostico'] else 1,instruction='fix')
  else:
   assert 'diff --git' in msg and 'prueba superada' in msg
   record('review')
@@ -386,7 +400,7 @@ else:
  name=data['encargo']
  record(name)
  assert 'memoria_sintetica' not in msg
- assert len(data['editables'])==1 and set(data)=={'editables','encargo'}
+ assert len(data['editables'])==1 and set(data)-{'correccion'}=={'editables','encargo'}
  if name!='three':
   if (root/'descendants').exists():
    import subprocess
@@ -397,8 +411,12 @@ else:
    if (root/'one').exists() and (root/'two').exists() and (root/'go').exists():break
    time.sleep(.04)
   else:raise Exception('not parallel')
- if name=='three':assert '+ 2' in data['editables']['src/lib.rs']
+ if name=='three' and 'correccion' not in data:assert '+ 2' in data['editables']['src/lib.rs']
  a,b={'one':('+ 1','+ 2'),'two':('{ 1 }','{ 4 }'),'three':('+ 2','+ 3')}[name]
+ if 'correccion' in data:
+  a,b={'three':('+ 3','+ 4'),'two':('{ 4 }','{ 5 }')}[name]
+ if name=='one' and (root/'retry-child').exists():
+  if 'Repite solo' not in msg:a='missing fragment'
  answer=json.dumps([dict(file=next(iter(data['editables'])),before=a,after=b)])
  if exe.name=='codex':
   pathlib.Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(answer)
@@ -423,7 +441,10 @@ else:
             true,
         );
         let mut args = vec![
-            if case == Scenario::GoalTimeout {
+            if matches!(
+                case,
+                Scenario::GoalTimeout | Scenario::RetryChild | Scenario::TwoCauses
+            ) {
                 "/goal"
             } else {
                 "run"
@@ -444,7 +465,12 @@ else:
             "--agent",
             "claude/sonnet",
             "--call-budget",
-            if case == Scenario::Budget { "4" } else { "5" },
+            match case {
+                Scenario::Budget => "4",
+                Scenario::RetryChild => "6",
+                Scenario::TwoCauses => "9",
+                _ => "5",
+            },
         ];
         if memory {
             cli(
@@ -467,7 +493,10 @@ else:
             fs::write(root.join("descendants"), "").unwrap();
         }
         let h = host(root, &["run"; 7]);
-        if case != Scenario::GoalTimeout {
+        if !matches!(
+            case,
+            Scenario::GoalTimeout | Scenario::RetryChild | Scenario::TwoCauses
+        ) {
             call(root, &h.1[0], &args, false);
         }
         assert!(!root.join("calls").exists());
@@ -640,11 +669,32 @@ else:
         let calls = fs::read_to_string(root.join("calls")).unwrap();
         let mut lines = calls.lines().collect::<Vec<_>>();
         lines[1..3].sort();
-        assert_eq!(lines, ["plan", "one", "two", "three", "review"]);
+        match case {
+            Scenario::RetryChild => {
+                assert_eq!(lines, ["plan", "one", "two", "one", "three", "review"])
+            }
+            Scenario::TwoCauses => assert_eq!(
+                lines,
+                [
+                    "plan", "one", "two", "three", "diagnose", "three", "diagnose", "two", "review"
+                ]
+            ),
+            _ => assert_eq!(lines, ["plan", "one", "two", "three", "review"]),
+        }
         assert_eq!(
             fs::read_to_string(root.join("src/lib.rs")).unwrap(),
             original
         );
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn diagnostic_child_retries_without_replaying_sibling() {
+        branching(Scenario::RetryChild)
+    }
+    #[test]
+    #[ignore = "Host y tres proveedores simulados en macOS"]
+    fn diagnostic_two_causes_same_test() {
+        branching(Scenario::TwoCauses)
     }
     #[test]
     #[ignore = "Host y tres proveedores simulados en macOS"]
@@ -679,6 +729,8 @@ else:
 
     #[derive(PartialEq)]
     enum GoalCase {
+        InvalidReply,
+        NoRetryBudget,
         Recover,
         Stall,
         Crash,
@@ -739,6 +791,7 @@ if exe.name=='opencode':
  if 'Planifica sin herramientas' in msg:
   record('plan')
   reply=dict(reason='direct',tasks=[dict(task='fix',files=['src/lib.rs'],after=[],slot=0)])
+  if (root/'bad-reply').exists() and 'Corrige el formato del plan' not in msg:reply='bad plan'
   if (root/'assisted').exists():
    assert 'checks' in msg and 'cargo' in msg
    reply['checks']=[0]
@@ -746,6 +799,7 @@ if exe.name=='opencode':
   assert 'diagnostico' in msg and ('failed' in msg.lower() or 'remove_export' in msg)
   record('diagnose')
   reply=dict(task_id=0,instruction='fix the value')
+  if (root/'bad-reply').exists() and 'Responde solo con el objeto' not in msg:reply='invalid'
  else:
   assert 'diff --git' in msg and 'prueba superada' in msg and '+    3' in msg
   record('review')
@@ -765,6 +819,7 @@ else:
   if (root/'reject').exists():a,b='pub use value as extra;',''
   if (root/'repeat').exists():b='{ 2 }'
   if (root/'stall').exists():b='{ 4 }'
+  if (root/'bad-reply').exists() and 'Repite solo' not in msg:a='missing'
   for _ in range(300):
    if not (root/'hold').exists():break
    time.sleep(.04)
@@ -804,7 +859,11 @@ else:
             "--context",
             "src/private.rs",
             "--call-budget",
-            if case == GoalCase::Stall {
+            if case == GoalCase::InvalidReply {
+                "8"
+            } else if case == GoalCase::NoRetryBudget {
+                "6"
+            } else if case == GoalCase::Stall {
                 "7"
             } else if case == GoalCase::Budget {
                 "4"
@@ -828,6 +887,9 @@ else:
             GoalCase::Review | GoalCase::ReviewBudget => {
                 fs::write(root.join("reject"), "").unwrap()
             }
+            GoalCase::InvalidReply | GoalCase::NoRetryBudget => {
+                fs::write(root.join("bad-reply"), "").unwrap()
+            }
             GoalCase::Scope => fs::write(root.join("scope"), "").unwrap(),
             GoalCase::Repeat => fs::write(root.join("repeat"), "").unwrap(),
             GoalCase::Stall => fs::write(root.join("stall"), "").unwrap(),
@@ -849,7 +911,21 @@ else:
         call(root, "", &args, false);
         assert!(calls().is_empty());
         call(root, &h.1[0], &args, true);
-        if case == GoalCase::Recover {
+        if case == GoalCase::InvalidReply {
+            until("review");
+            assert_eq!(
+                calls(),
+                "plan\nplan\nimplement\ndiagnose\ndiagnose\nrepair\nrepair\nreview\n"
+            );
+        } else if case == GoalCase::NoRetryBudget {
+            until("failed");
+            assert_eq!(calls(), "plan\nplan\nimplement\ndiagnose\n");
+            assert!(
+                history(root)
+                    .to_string()
+                    .contains("Presupuesto insuficiente")
+            );
+        } else if case == GoalCase::Recover {
             wait(|| history(root).to_string().contains("verificación 1/"));
             drop(h);
             let h = host(root, &["run"; 2]);
@@ -952,6 +1028,16 @@ else:
             fs::read_to_string(root.join("src/lib.rs")).unwrap(),
             original
         );
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn diagnostic_retries_malformed_step_only() {
+        autonomous_goal(GoalCase::InvalidReply)
+    }
+    #[test]
+    #[ignore = "Host y CLI simuladas en macOS"]
+    fn diagnostic_reserves_final_review_before_retry() {
+        autonomous_goal(GoalCase::NoRetryBudget)
     }
     #[test]
     #[ignore = "Host y CLI simuladas en macOS"]
